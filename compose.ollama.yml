@@ -35,7 +35,7 @@ services:
       # of ~11 GB. Allow up to four models because a run can use generation,
       # decision, vision, and OCR at the same time.
       OLLAMA_MAX_LOADED_MODELS: 4
-      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_KEEP_ALIVE: 30m
       OLLAMA_NUM_PARALLEL: 1
       OLLAMA_CONTEXT_LENGTH: 16384
       LD_LIBRARY_PATH: /usr/lib/wsl/lib

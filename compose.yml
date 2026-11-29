@@ -19,7 +19,7 @@ services:
       - model_files:/root/.ollama
       - /usr/lib/wsl/lib:/usr/lib/wsl/lib
     environment:
-      - OLLAMA_KEEP_ALIVE=5m
+      - OLLAMA_KEEP_ALIVE=30m
       - OLLAMA_NUM_PARALLEL=1
       - OLLAMA_CONTEXT_LENGTH=16384
       - OLLAMA_MAX_LOADED_MODELS=4

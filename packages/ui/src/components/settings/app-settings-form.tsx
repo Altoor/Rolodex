@@ -164,8 +164,8 @@ export function AppSettingsForm({
             How long Ollama keeps a model in memory after a request, for example
             <code>30m</code> or <code>1h</code>. Leave empty to use the server's
             own <code>OLLAMA_KEEP_ALIVE</code> value; the bundled compose files
-            set 5m. Use <code>-1</code> to keep models loaded until Ollama needs
-            the memory.
+            set 30m. Use <code>-1</code> to keep models loaded until Ollama
+            needs the memory.
           </FieldDescription>
         </Field>
 

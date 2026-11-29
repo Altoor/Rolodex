@@ -189,7 +189,7 @@ The `/settings` page stores installation-wide endpoints in the singleton
   at once. Allowed range 1–50, default 5.
 - **Ollama keep-alive** — optional `keep_alive` sent with Ollama requests, for
   example `30m` or `1h`. Leave it empty to use the Ollama server's own
-  `OLLAMA_KEEP_ALIVE`; the bundled compose files set 5m, and the app does not
+  `OLLAMA_KEEP_ALIVE`; the bundled compose files set 30m, and the app does not
   override that unless this field is filled in. `-1` keeps models loaded until
   Ollama needs the memory.
 - **Preload models before they run** — on by default. When a queued step needs
