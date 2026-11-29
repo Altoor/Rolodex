@@ -22,6 +22,7 @@ export async function indexFileTreeForApi(
     const report = await filterScanReportForViewer(
       await syncFileTree({
         path: options.path ?? undefined,
+        viewerId: userId,
         apply: options.apply ?? true,
       }),
       userId,

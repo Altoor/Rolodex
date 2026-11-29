@@ -3,8 +3,11 @@ import {
   parseImageQuality,
   parseMaxImageEdge,
   parseVisionExecution,
+  recordVisionText,
+  runModelLoads,
   settleSequentially,
   shouldDownscale,
+  type VisionTextFields,
 } from "./vision-config";
 
 describe("parseVisionExecution", () => {
@@ -29,8 +32,11 @@ describe("parseMaxImageEdge", () => {
     expect(parseMaxImageEdge("0")).toBe(0);
   });
 
-  it("rejects negative and non-numeric values", () => {
-    expect(parseMaxImageEdge("-5")).toBe(1600);
+  it("treats a negative value as disabled", () => {
+    expect(parseMaxImageEdge("-5")).toBe(-5);
+  });
+
+  it("rejects non-numeric values", () => {
     expect(parseMaxImageEdge("wide")).toBe(1600);
   });
 
@@ -59,6 +65,94 @@ describe("shouldDownscale", () => {
 
   it("is disabled when the limit is zero", () => {
     expect(shouldDownscale(4032, 3024, 0)).toBe(false);
+  });
+
+  it("is disabled for a negative limit", () => {
+    expect(shouldDownscale(4032, 3024, -1)).toBe(false);
+  });
+});
+
+describe("recordVisionText", () => {
+  it("records a description and its model", () => {
+    const text: VisionTextFields = {};
+    recordVisionText(text, {
+      kind: "description",
+      model: "vision-a",
+      text: "A cat",
+    });
+
+    expect(text).toEqual({ description: "A cat", visionModel: "vision-a" });
+  });
+
+  it("keeps visionModel as an alias for OCR-only runs", () => {
+    const text: VisionTextFields = {};
+    recordVisionText(text, {
+      kind: "ocr",
+      model: "ocr-a",
+      text: "hello",
+    });
+
+    expect(text).toEqual({
+      ocr: "hello",
+      ocrModel: "ocr-a",
+      visionModel: "ocr-a",
+    });
+  });
+
+  it("prefers the description model when both run", () => {
+    const text: VisionTextFields = {};
+    recordVisionText(text, {
+      kind: "ocr",
+      model: "ocr-a",
+      text: "hello",
+    });
+    recordVisionText(text, {
+      kind: "description",
+      model: "vision-a",
+      text: "A cat",
+    });
+
+    expect(text.visionModel).toBe("vision-a");
+    expect(text.ocrModel).toBe("ocr-a");
+  });
+});
+
+describe("runModelLoads", () => {
+  it("loads models one at a time in serial mode", async () => {
+    const events: string[] = [];
+
+    await runModelLoads(
+      ["vision", "ocr"],
+      async (model) => {
+        events.push(`start ${model}`);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        events.push(`end ${model}`);
+      },
+      "serial",
+    );
+
+    expect(events).toEqual([
+      "start vision",
+      "end vision",
+      "start ocr",
+      "end ocr",
+    ]);
+  });
+
+  it("may overlap loads in parallel mode", async () => {
+    const events: string[] = [];
+
+    await runModelLoads(
+      ["vision", "ocr"],
+      async (model) => {
+        events.push(`start ${model}`);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        events.push(`end ${model}`);
+      },
+      "parallel",
+    );
+
+    expect(events.slice(0, 2)).toEqual(["start vision", "start ocr"]);
   });
 });
 

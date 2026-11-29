@@ -19,7 +19,7 @@ export function hasInputKey(
 /** Loads a parent folder by id, or returns null for the root. */
 export async function resolveParentFolderById(
   id: number | null,
-  viewerId?: number,
+  viewerId: number,
 ): Promise<FileEntryRow | null> {
   if (id === null) return null;
 
@@ -34,7 +34,7 @@ export async function resolveParentFolderById(
 /** Loads a parent folder by relative path, or returns null for the root. */
 export async function resolveParentFolderByPath(
   path: string,
-  viewerId?: number,
+  viewerId: number,
 ): Promise<FileEntryRow | null> {
   if (!path.trim()) return null;
 

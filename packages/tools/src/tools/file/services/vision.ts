@@ -13,8 +13,11 @@ import {
   parseImageQuality,
   parseMaxImageEdge,
   parseVisionExecution,
+  recordVisionText,
+  runModelLoads,
   settleSequentially,
   shouldDownscale,
+  type VisionTextFields,
 } from "./vision-config";
 
 function envInt(name: string, fallback: number): number {
@@ -52,7 +55,7 @@ export interface ImageVisionResult {
   kind: "description" | "ocr";
 }
 
-export interface ImageVisionText {
+export interface ImageVisionText extends VisionTextFields {
   description?: string;
   ocr?: string;
   visionModel?: string;
@@ -227,8 +230,11 @@ export async function describeImageTexts(
 
   // Load before starting the inference timer, so a slow first load no longer
   // looks like an inference timeout. If warmup fails we still try the request.
-  await Promise.all(
-    [...new Set(modelByKind.values())].map(async (model) => {
+  // Serial execution loads one model at a time so vision and OCR do not both
+  // occupy memory on small hosts.
+  await runModelLoads(
+    [...new Set(modelByKind.values())],
+    async (model) => {
       try {
         await ensureModelLoaded(model, { timeoutMs: MODEL_LOAD_TIMEOUT_MS });
       } catch (err) {
@@ -236,7 +242,8 @@ export async function describeImageTexts(
           `[vision] could not load model "${model}": ${errorMessage(err)}`,
         );
       }
-    }),
+    },
+    VISION_EXECUTION,
   );
 
   const image = buffer.toString("base64");
@@ -279,12 +286,7 @@ export async function describeImageTexts(
     }
 
     const { kind, model, text: responseText } = result.value;
-    text[kind] = responseText;
-    if (kind === "ocr") {
-      text.ocrModel = model;
-    } else {
-      text.visionModel = model;
-    }
+    recordVisionText(text, { kind, model, text: responseText });
   }
 
   return {

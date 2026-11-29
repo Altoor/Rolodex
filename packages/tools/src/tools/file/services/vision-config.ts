@@ -20,7 +20,7 @@ export function parseMaxImageEdge(
   if (!raw) return fallback;
 
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  if (!Number.isFinite(parsed)) return fallback;
   return Math.floor(parsed);
 }
 
@@ -44,6 +44,58 @@ export function shouldDownscale(
 ): boolean {
   if (maxEdge <= 0) return false;
   return Math.max(width, height) > maxEdge;
+}
+
+/** Shape written back into the tool output for each successful model call. */
+export interface VisionTextFields {
+  description?: string;
+  ocr?: string;
+  visionModel?: string;
+  ocrModel?: string;
+}
+
+export interface VisionResultFields {
+  kind: "description" | "ocr";
+  model: string;
+  text: string;
+}
+
+/**
+ * Records one vision result. OCR-only runs also fill `visionModel` so existing
+ * tasks that read that field keep working; a description result always wins
+ * when both were requested.
+ */
+export function recordVisionText(
+  text: VisionTextFields,
+  result: VisionResultFields,
+): void {
+  text[result.kind] = result.text;
+
+  if (result.kind === "description") {
+    text.visionModel = result.model;
+    return;
+  }
+
+  text.ocrModel = result.model;
+  text.visionModel ??= result.model;
+}
+
+/**
+ * Loads models in the same order the requests will run. Serial execution must
+ * not preload both the vision and OCR models at once on memory-constrained
+ * hosts.
+ */
+export async function runModelLoads(
+  models: readonly string[],
+  load: (model: string) => Promise<void>,
+  execution: VisionExecution,
+): Promise<void> {
+  if (execution === "parallel") {
+    await Promise.all(models.map(load));
+    return;
+  }
+
+  await settleSequentially(models, load);
 }
 
 /**

@@ -15,8 +15,8 @@ interface CreateFolderEntryArgs {
   description?: string;
   /** Return an existing folder instead of failing when the path exists. */
   reuseExisting?: boolean;
-  /** When set, folders private to other users are treated as unavailable. */
-  viewerId?: number;
+  /** Folders private to other users are treated as unavailable. */
+  viewerId: number;
 }
 
 /**
@@ -45,10 +45,10 @@ export async function createFolderEntry({
 
   // The path may belong to another user's private folder. Do not reuse it;
   // report the same generic conflict a public folder would produce.
-  if (viewerId !== undefined) {
-    const hidden = await getFileEntryByPath(relativePath);
-    if (hidden) throw new ToolInputError(`"${relativePath}" already exists`);
-  }
+  const hidden = await getFileEntryByPath(relativePath, {
+    bypassAccess: true,
+  });
+  if (hidden) throw new ToolInputError(`"${relativePath}" already exists`);
 
   const existing = await statEntry(relativePath);
   if (existing) {

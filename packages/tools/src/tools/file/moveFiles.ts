@@ -7,6 +7,7 @@ import {
   readString,
 } from "../../utils";
 import { asToolInputError } from "./services/errors";
+import { subtreeHasForeignPrivateEntries } from "./services/access";
 import { toFileEntryRef, type FileEntryRef } from "./services/dto";
 import {
   getFileEntryById,
@@ -319,6 +320,17 @@ export const moveFilesTool: Tool = {
         const changed = targetPath !== source.relativePath;
 
         if (changed) {
+          if (
+            await subtreeHasForeignPrivateEntries(
+              source.relativePath,
+              context.userId,
+            )
+          ) {
+            throw new ToolInputError(
+              `"${source.relativePath}" contains private entries owned by another user`,
+            );
+          }
+
           if (plannedTargets.has(targetPath)) {
             throw new ToolInputError(
               `multiple entries would be moved to "${targetPath}"`,
@@ -374,6 +386,7 @@ export const moveFilesTool: Tool = {
               name: plan.source.name,
               parentId: destination?.id ?? null,
             },
+            { viewerId: context.userId },
           );
         } catch (err) {
           // Best-effort rollback so disk and DB do not drift apart.

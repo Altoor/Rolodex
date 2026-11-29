@@ -10,7 +10,14 @@ import {
 import { Spinner } from "#components/ui/spinner";
 import { useAuth } from "../auth/auth-provider";
 
-const NAV_ITEMS = [
+interface NavItem {
+  href: string;
+  label: string;
+  requiresAuth: boolean;
+  adminOnly?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Main", requiresAuth: false },
   { href: "/todos", label: "Todos", requiresAuth: true },
   { href: "/files", label: "Files", requiresAuth: true },
@@ -20,6 +27,7 @@ const NAV_ITEMS = [
   { href: "/tools", label: "Tools", requiresAuth: true },
   { href: "/models", label: "Models", requiresAuth: true },
   { href: "/settings", label: "Settings", requiresAuth: true },
+  { href: "/admin", label: "Admin", requiresAuth: true, adminOnly: true },
   { href: "/user", label: "User", requiresAuth: false },
 ];
 
@@ -37,7 +45,9 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
   const { user, loading } = useAuth();
 
   const visibleItems = NAV_ITEMS.filter(
-    (item) => !item.requiresAuth || Boolean(user),
+    (item) =>
+      (!item.requiresAuth || Boolean(user)) &&
+      (!item.adminOnly || user?.isAdmin === true),
   );
 
   return (

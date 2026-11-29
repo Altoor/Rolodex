@@ -2,7 +2,7 @@ import { GraphQLError } from "graphql";
 import { db } from "../builder";
 import bcrypt from "bcrypt";
 import { users, userSettings } from "@repo/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 export const getUser = async (id: number) => {
   const user = await db.query.users.findFirst({ where: { id: id } });
@@ -47,29 +47,54 @@ export const createUser = async (
   const salt = bcrypt.genSaltSync(saltRounds);
   const hash = bcrypt.hashSync(password, salt);
 
-  const user = await db
-    .insert(users)
-    .values({ email: email, name: name, hashedPassword: hash })
-    .returning();
-
-  if (!user[0]) {
-    throw new GraphQLError(
-      "Something went wrong when creating user. Please try again.",
-      {
-        extensions: {
-          code: "BAD_USER_INPUT",
-        },
-      },
+  // The first account owns the installation. The advisory lock serialises the
+  // count+insert pair so two concurrent sign-ups cannot both become admin.
+  const user = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('rolodex:first-admin'))`,
     );
-  }
 
-  await db
-    .insert(userSettings)
-    .values({ userId: user[0].id })
-    .onConflictDoNothing();
+    const [existing] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users);
+    const isAdmin = (existing?.count ?? 0) === 0;
 
-  return user[0];
+    const inserted = await tx
+      .insert(users)
+      .values({ email, name, hashedPassword: hash, isAdmin })
+      .returning();
+
+    if (!inserted[0]) {
+      throw new GraphQLError(
+        "Something went wrong when creating user. Please try again.",
+        {
+          extensions: {
+            code: "BAD_USER_INPUT",
+          },
+        },
+      );
+    }
+
+    await tx
+      .insert(userSettings)
+      .values({ userId: inserted[0].id })
+      .onConflictDoNothing();
+
+    return inserted[0];
+  });
+
+  return user;
 };
+
+/** True when the account is an installation administrator. */
+export async function isUserAdmin(id: number): Promise<boolean> {
+  const user = await db.query.users.findFirst({
+    where: { id },
+    columns: { isAdmin: true },
+  });
+
+  return user?.isAdmin === true;
+}
 
 export const updateUser = async (
   id: number,

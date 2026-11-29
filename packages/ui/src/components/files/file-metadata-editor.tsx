@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { ErrorState } from "#components/feedback/error-state";
 import { Button } from "#components/ui/button";
-import { Checkbox } from "#components/ui/checkbox";
+import { CheckboxField } from "#components/ui/checkbox-field";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { Textarea } from "#components/ui/textarea";
@@ -27,8 +27,6 @@ export function FileMetadataEditor({
 }: FileMetadataEditorProps) {
   const nameId = useId();
   const descriptionId = useId();
-  const privateId = useId();
-  const rootId = useId();
   const [name, setName] = useState(entry.name);
   const [description, setDescription] = useState(entry.description);
   const [isPrivate, setIsPrivate] = useState(entry.private);
@@ -93,38 +91,21 @@ export function FileMetadataEditor({
 
       {isFolder ? (
         <div className="flex flex-col gap-2 rounded-md border p-3">
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id={privateId}
-              checked={isPrivate}
-              onCheckedChange={(checked) => setIsPrivate(checked === true)}
-              disabled={saving}
-            />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor={privateId}>Private folder</Label>
-              <p className="text-xs text-muted-foreground">
-                Only you can see this folder and anything inside it. Other users
-                and their task flows cannot access it.
-              </p>
-            </div>
-          </div>
+          <CheckboxField
+            checked={isPrivate}
+            onCheckedChange={setIsPrivate}
+            disabled={saving}
+            label="Private folder"
+            description="Only you can see this folder and anything inside it. Other users and their task flows cannot access it."
+          />
 
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id={rootId}
-              checked={isRoot}
-              onCheckedChange={(checked) => setIsRoot(checked === true)}
-              disabled={saving}
-            />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor={rootId}>Root folder</Label>
-              <p className="text-xs text-muted-foreground">
-                Task and flow file searches use this folder as their root and
-                only search inside it. Only one folder can be the root; marking
-                this one clears the previous root.
-              </p>
-            </div>
-          </div>
+          <CheckboxField
+            checked={isRoot}
+            onCheckedChange={setIsRoot}
+            disabled={saving}
+            label="Root folder"
+            description="Installation-wide search and create root. Only one public root can exist, and only administrators can change it."
+          />
         </div>
       ) : null}
 

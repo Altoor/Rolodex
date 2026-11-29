@@ -2,6 +2,7 @@ import type { Tool, ToolDefinition } from "../../model";
 import { ToolInputError } from "../../model";
 import { mergeToolInput, readString } from "../../utils";
 import { asToolInputError } from "./services/errors";
+import { subtreeHasForeignPrivateEntries } from "./services/access";
 import { toFileEntryRef } from "./services/dto";
 import {
   getFileEntryByPath,
@@ -117,6 +118,17 @@ export const updateFileMetadataTool: Tool = {
       let updatedRows: FileEntryRow[];
 
       if (newPath !== row.relativePath) {
+        if (
+          await subtreeHasForeignPrivateEntries(
+            row.relativePath,
+            context.userId,
+          )
+        ) {
+          throw new ToolInputError(
+            `"${row.relativePath}" contains private entries owned by another user`,
+          );
+        }
+
         await moveEntry(row.relativePath, newPath);
 
         try {
@@ -125,6 +137,7 @@ export const updateFileMetadataTool: Tool = {
             row.relativePath,
             newPath,
             { name, parentId, description },
+            { viewerId: context.userId },
           );
         } catch (err) {
           // Best-effort rollback so disk and DB do not drift apart.

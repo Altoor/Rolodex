@@ -21,6 +21,75 @@ function internalPathCondition(): SQL {
   )`;
 }
 
+export interface PrivateFolder {
+  relativePath: string;
+  ownerId: number | null;
+  deletedAt: Date | null;
+}
+
+/** Loads every private folder, optionally including soft-deleted ones. */
+export async function loadPrivateFolders(
+  options: { includeDeleted?: boolean } = {},
+): Promise<PrivateFolder[]> {
+  return db
+    .select({
+      relativePath: fileEntries.relativePath,
+      ownerId: fileEntries.ownerId,
+      deletedAt: fileEntries.deletedAt,
+    })
+    .from(fileEntries)
+    .where(
+      and(
+        eq(fileEntries.kind, "folder"),
+        eq(fileEntries.isPrivate, true),
+        options.includeDeleted ? undefined : isNull(fileEntries.deletedAt),
+      ),
+    );
+}
+
+/**
+ * Returns the private folder closest to `relativePath` (including the path
+ * itself). Privacy is inherited through the path, but the *nearest* private
+ * folder owns the decision: a private folder nested inside another user's
+ * private folder must still be visible to its own owner.
+ */
+export function nearestPrivateAncestor(
+  relativePath: string,
+  folders: readonly PrivateFolder[],
+): PrivateFolder | null {
+  let nearest: PrivateFolder | null = null;
+
+  for (const folder of folders) {
+    const isSelf = relativePath === folder.relativePath;
+    const isDescendant = relativePath.startsWith(`${folder.relativePath}/`);
+    if (!isSelf && !isDescendant) continue;
+
+    if (
+      nearest === null ||
+      folder.relativePath.length > nearest.relativePath.length
+    ) {
+      nearest = folder;
+    }
+  }
+
+  return nearest;
+}
+
+/**
+ * True when the viewer may see the path. Internal paths are always hidden.
+ * The nearest private ancestor must be owned by the viewer (or not exist).
+ */
+export function isPathVisibleToViewer(
+  relativePath: string,
+  folders: readonly PrivateFolder[],
+  viewerId: number,
+): boolean {
+  if (isInternalPath(relativePath)) return false;
+
+  const nearest = nearestPrivateAncestor(relativePath, folders);
+  return nearest === null || nearest.ownerId === viewerId;
+}
+
 /**
  * File-tree visibility rules.
  *
@@ -28,6 +97,9 @@ function internalPathCondition(): SQL {
  * path, so every descendant of a private folder is only visible to that
  * folder's owner. Keeping the rule path-based means moving a folder into or
  * out of a private tree automatically updates what its descendants expose.
+ *
+ * Only the nearest private ancestor matters, which keeps a user's own private
+ * folder visible even when it is nested inside another user's private folder.
  */
 export function accessibleFileEntryCondition(viewerId: number): SQL {
   return sql`${internalPathCondition()} AND NOT EXISTS (
@@ -45,27 +117,44 @@ export function accessibleFileEntryCondition(viewerId: number): SQL {
           "accessAncestor"."relativePath" || '/'
         )
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM "fileEntries" AS "closerAncestor"
+        WHERE "closerAncestor"."isPrivate" = TRUE
+          AND (
+            "closerAncestor"."deletedAt" IS NULL
+            OR "fileEntries"."deletedAt" IS NOT NULL
+          )
+          AND (
+            "fileEntries"."relativePath" = "closerAncestor"."relativePath"
+            OR starts_with(
+              "fileEntries"."relativePath",
+              "closerAncestor"."relativePath" || '/'
+            )
+          )
+          AND length("closerAncestor"."relativePath") >
+            length("accessAncestor"."relativePath")
+      )
   )`;
 }
 
-/** Private folders that belong to someone other than the viewer. */
+/**
+ * Private folders that belong to someone other than the viewer and are
+ * actually hidden (not shielded by a nearer private folder of their own).
+ */
 export async function hiddenPrivateFolderPaths(
   viewerId: number,
   options: { includeDeleted?: boolean } = {},
 ): Promise<string[]> {
-  const rows = await db
-    .select({ path: fileEntries.relativePath })
-    .from(fileEntries)
-    .where(
-      and(
-        eq(fileEntries.kind, "folder"),
-        eq(fileEntries.isPrivate, true),
-        options.includeDeleted ? undefined : isNull(fileEntries.deletedAt),
-        sql`${fileEntries.ownerId} IS DISTINCT FROM ${viewerId}`,
-      ),
-    );
+  const folders = await loadPrivateFolders(options);
 
-  return rows.map((row) => row.path);
+  return folders
+    .filter(
+      (folder) =>
+        folder.ownerId !== viewerId &&
+        isPathVisibleToViewer(folder.relativePath, folders, viewerId) ===
+          false,
+    )
+    .map((folder) => folder.relativePath);
 }
 
 /** True when a path is a hidden private folder or one of its descendants. */
@@ -79,40 +168,65 @@ export function isPathHidden(
   );
 }
 
+/**
+ * Drops warnings that mention a hidden path. Warnings often embed relative
+ * paths (for example `Could not update "private/notes"`), so filtering only
+ * the entry list would still leak the existence and names of private folders.
+ */
+export function redactScanWarnings(
+  warnings: readonly string[],
+  hiddenFolders: readonly string[],
+): string[] {
+  const internalNames = [TRIALS_DIR_NAME, TEMP_DIR_NAME];
+
+  return warnings.filter((warning) => {
+    // Internal directory names are distinctive; a substring check is safe and
+    // avoids running the path normalizer over free-form warning text.
+    if (internalNames.some((name) => warning.includes(name))) return false;
+
+    return !hiddenFolders
+      .filter((path) => path.trim().length > 0)
+      .some(
+        (path) =>
+          warning.includes(`${path}/`) ||
+          warning.includes(`"${path}"`) ||
+          warning.includes(`'${path}'`) ||
+          warning === path ||
+          warning.includes(` ${path} `),
+      );
+  });
+}
+
 /** Drops entries that the viewer may not see from a scan report. */
 export async function filterScanReportForViewer(
   report: ScanReport,
   viewerId: number,
 ): Promise<ScanReport> {
-  const liveHidden = await hiddenPrivateFolderPaths(viewerId);
-  const allHidden = await hiddenPrivateFolderPaths(viewerId, {
+  const liveFolders = await loadPrivateFolders();
+  const allFolders = await loadPrivateFolders({ includeDeleted: true });
+  const hidden = await hiddenPrivateFolderPaths(viewerId, {
     includeDeleted: true,
   });
 
   const entries = report.entries.filter((entry) => {
-    // Internal paths are never reported, even when they are not below a
-    // private folder.
-    if (isInternalPath(entry.path)) return false;
-    if (entry.fromPath && isInternalPath(entry.fromPath)) return false;
-
     // Deleted report entries may point below a private folder that was also
     // deleted, so they need the deleted-folder list. Live entries use only
     // live folders so a reused path does not stay hidden.
-    const pathHidden =
-      entry.change === "deleted"
-        ? isPathHidden(entry.path, allHidden)
-        : isPathHidden(entry.path, liveHidden);
-    const fromHidden = entry.fromPath
-      ? isPathHidden(entry.fromPath, allHidden)
-      : false;
+    const folders = entry.change === "deleted" ? allFolders : liveFolders;
 
-    return !pathHidden && !fromHidden;
+    const pathVisible = isPathVisibleToViewer(entry.path, folders, viewerId);
+    const fromVisible = entry.fromPath
+      ? isPathVisibleToViewer(entry.fromPath, folders, viewerId)
+      : true;
+
+    return pathVisible && fromVisible;
   });
 
   return {
     ...report,
     entries,
     counts: countScanChanges(entries),
+    warnings: redactScanWarnings(report.warnings, hidden),
   };
 }
 
@@ -125,12 +239,39 @@ export async function isPathAccessibleToViewer(
   if (!relativePath || !relativePath.trim()) return true;
   if (isInternalPath(relativePath)) return false;
 
-  return !isPathHidden(
+  return isPathVisibleToViewer(
     relativePath,
-    await hiddenPrivateFolderPaths(viewerId, {
-      includeDeleted: options.includeDeleted,
-    }),
+    await loadPrivateFolders({ includeDeleted: options.includeDeleted }),
+    viewerId,
   );
+}
+
+/**
+ * True when a folder/file subtree contains a private entry owned by a
+ * different user. Such subtrees must not be privatized, moved or deleted,
+ * because the actor cannot see the entries that would be affected.
+ */
+export async function subtreeHasForeignPrivateEntries(
+  relativePath: string,
+  viewerId: number,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: fileEntries.id })
+    .from(fileEntries)
+    .where(
+      and(
+        isNull(fileEntries.deletedAt),
+        eq(fileEntries.isPrivate, true),
+        sql`${fileEntries.ownerId} IS DISTINCT FROM ${viewerId}`,
+        or(
+          eq(fileEntries.relativePath, relativePath),
+          sql`starts_with(${fileEntries.relativePath}, ${`${relativePath}/`})`,
+        ),
+      ),
+    )
+    .limit(1);
+
+  return row !== undefined;
 }
 
 /** Live folders the viewer marked as search roots, ordered by path. */
@@ -144,6 +285,7 @@ export async function accessibleRootFolders(
       and(
         eq(fileEntries.kind, "folder"),
         eq(fileEntries.isRoot, true),
+        eq(fileEntries.isPrivate, false),
         isNull(fileEntries.deletedAt),
         accessibleFileEntryCondition(viewerId),
       ),
@@ -152,9 +294,9 @@ export async function accessibleRootFolders(
 }
 
 /**
- * Search scope for task/flow tools. When the viewer owns at least one
- * accessible root folder, searches are limited to those subtrees. Otherwise
- * the whole accessible tree is searched.
+ * Search scope for task/flow tools. When an accessible root folder exists,
+ * searches are limited to that subtree. Otherwise the whole accessible tree is
+ * searched.
  */
 export async function fileSearchScopeCondition(
   viewerId: number,

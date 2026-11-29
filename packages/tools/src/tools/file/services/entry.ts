@@ -1,10 +1,17 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { db, fileEntries } from "@repo/db";
 import { fileEntryEmbeddingText, tryEmbedText } from "@repo/ai";
 import { accessibleFileEntryCondition } from "./access";
 
 export type FileEntryRow = typeof fileEntries.$inferSelect;
 export type NewFileEntryRow = typeof fileEntries.$inferInsert;
+
+/**
+ * Every read of the shared file tree must state whose eyes it is using.
+ * `bypassAccess` is reserved for trusted internal work (sync after the viewer
+ * filter, cleanup of a row this call just created, scripts).
+ */
+export type FileEntryAccess = { viewerId: number } | { bypassAccess: true };
 
 export interface FileEntryEmbeddingSource {
   id: number;
@@ -13,16 +20,25 @@ export interface FileEntryEmbeddingSource {
   description: string;
 }
 
-export interface FileEntryLookupOptions {
+export type FileEntryLookupOptions = FileEntryAccess & {
   includeDeleted?: boolean;
-  /** When set, private folders owned by other users are excluded. */
-  viewerId?: number;
+};
+
+export type ListFileEntriesOptions = FileEntryAccess & {
+  parentId?: number | null;
+  includeDeleted?: boolean;
+};
+
+function accessCondition(access: FileEntryAccess): SQL | undefined {
+  return "viewerId" in access
+    ? accessibleFileEntryCondition(access.viewerId)
+    : undefined;
 }
 
 /** Loads one live (or optionally deleted) entry by id. */
 export async function getFileEntryById(
   id: number,
-  options: FileEntryLookupOptions = {},
+  options: FileEntryLookupOptions,
 ): Promise<FileEntryRow | null> {
   const rows = await db
     .select()
@@ -31,9 +47,7 @@ export async function getFileEntryById(
       and(
         eq(fileEntries.id, id),
         options.includeDeleted ? undefined : isNull(fileEntries.deletedAt),
-        options.viewerId === undefined
-          ? undefined
-          : accessibleFileEntryCondition(options.viewerId),
+        accessCondition(options),
       ),
     )
     .limit(1);
@@ -44,7 +58,7 @@ export async function getFileEntryById(
 /** Loads one live (or optionally deleted) entry by relative path. */
 export async function getFileEntryByPath(
   relativePath: string,
-  options: FileEntryLookupOptions = {},
+  options: FileEntryLookupOptions,
 ): Promise<FileEntryRow | null> {
   const rows = await db
     .select()
@@ -53,9 +67,7 @@ export async function getFileEntryByPath(
       and(
         eq(fileEntries.relativePath, relativePath),
         options.includeDeleted ? undefined : isNull(fileEntries.deletedAt),
-        options.viewerId === undefined
-          ? undefined
-          : accessibleFileEntryCondition(options.viewerId),
+        accessCondition(options),
       ),
     )
     .limit(1);
@@ -68,18 +80,11 @@ export async function getFileEntryByPath(
  * the whole tree. Results are ordered for deterministic tree rendering.
  */
 export async function listFileEntries(
-  options: {
-    parentId?: number | null;
-    includeDeleted?: boolean;
-    /** When set, private folders owned by other users are excluded. */
-    viewerId?: number;
-  } = {},
+  options: ListFileEntriesOptions,
 ): Promise<FileEntryRow[]> {
   const conditions = [
     options.includeDeleted ? undefined : isNull(fileEntries.deletedAt),
-    options.viewerId === undefined
-      ? undefined
-      : accessibleFileEntryCondition(options.viewerId),
+    accessCondition(options),
   ];
 
   if (options.parentId !== undefined) {
@@ -100,9 +105,9 @@ export async function listFileEntries(
 /** Returns direct children of a folder, or root entries when id is null. */
 export async function listFileEntryChildren(
   parentId: number | null,
-  viewerId?: number,
+  access: FileEntryAccess,
 ): Promise<FileEntryRow[]> {
-  return listFileEntries({ parentId, viewerId });
+  return listFileEntries({ parentId, ...access });
 }
 
 /** Inserts a new entry and returns the stored row. */
@@ -149,8 +154,9 @@ export async function saveFileEntryWithEmbedding(
 /** Loads an entry and refreshes its embedding from the current row. */
 export async function refreshFileEntryEmbedding(
   id: number,
+  access: FileEntryAccess,
 ): Promise<FileEntryRow | null> {
-  const row = await getFileEntryById(id);
+  const row = await getFileEntryById(id, access);
   if (!row) return null;
 
   await saveFileEntryWithEmbedding(row);
@@ -166,12 +172,13 @@ export async function moveFileEntryTree(
   fromPath: string,
   toPath: string,
   rootValues: Partial<NewFileEntryRow>,
+  access: FileEntryAccess,
 ): Promise<FileEntryRow[]> {
   return db.transaction(async (tx) => {
     const liveRows = await tx
       .select()
       .from(fileEntries)
-      .where(isNull(fileEntries.deletedAt));
+      .where(and(isNull(fileEntries.deletedAt), accessCondition(access)));
 
     const subtree = liveRows
       .filter(
@@ -208,18 +215,19 @@ export async function moveFileEntryTree(
 }
 
 /**
- * Soft-deletes an entry and every descendant path. Returns how many rows were
- * touched.
+ * Soft-deletes an entry and every descendant path the actor can see. Returns
+ * how many rows were touched. Hidden rows are never rewritten.
  */
 export async function softDeleteFileEntryTree(
   fromPath: string,
+  access: FileEntryAccess,
   when: Date = new Date(),
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const liveRows = await tx
       .select()
       .from(fileEntries)
-      .where(isNull(fileEntries.deletedAt));
+      .where(and(isNull(fileEntries.deletedAt), accessCondition(access)));
 
     const subtree = liveRows.filter(
       (row) =>

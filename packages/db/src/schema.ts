@@ -26,6 +26,11 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").unique().notNull(),
   hashedPassword: text("hashedPassword").notNull(),
+  /**
+   * Installation administrators. The first account created becomes an admin
+   * and can promote/demote other accounts from the admin page.
+   */
+  isAdmin: boolean("isAdmin").default(false).notNull(),
 });
 
 export const todos = pgTable(

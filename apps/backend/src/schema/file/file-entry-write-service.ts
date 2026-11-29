@@ -1,4 +1,5 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
+import { GraphQLError } from "graphql";
 import { db, fileEntries } from "@repo/db";
 import {
   deleteEntry,
@@ -17,6 +18,7 @@ import {
   folderContentHash,
   hashFile,
 } from "@repo/tools/tools/file/services/hash";
+import { subtreeHasForeignPrivateEntries } from "@repo/tools/tools/file/services/access";
 import { detectFileTypeFromName } from "@repo/tools/tools/file/services/type";
 import {
   getFileEntryByPath,
@@ -33,6 +35,7 @@ import { publishFileEvent } from "./file-events";
 import { asGraphQLError, badInput } from "./file-errors";
 import { requireLiveEntry, resolveParent } from "./file-entry-service";
 import { indexCreatedFile } from "./file-index-service";
+import { isUserAdmin } from "../user/user-service";
 
 function assertNameAvailable(
   relativePath: string,
@@ -48,9 +51,9 @@ interface ClearedRoot {
 }
 
 /**
- * The workspace has at most one root folder. Marking a new root clears every
- * other live root so searches and implicit create destinations stay
- * unambiguous.
+ * The installation has at most one root folder. Marking a new root clears
+ * every other live root so searches and implicit create destinations stay
+ * unambiguous. Root folders are always public and only admins can set them.
  */
 async function clearOtherRootFolders(rootId: number): Promise<ClearedRoot[]> {
   return db
@@ -78,6 +81,35 @@ function publishClearedRoots(roots: ClearedRoot[]): void {
       parentId: root.parentId,
       path: root.relativePath,
     });
+  }
+}
+
+/**
+ * The root folder is installation-wide and must stay public, so every account
+ * resolves the same search/create workspace. Only admins may change it.
+ */
+async function assertCanManageRoot(userId: number): Promise<void> {
+  if (await isUserAdmin(userId)) return;
+
+  throw new GraphQLError("Only administrators can change the root folder", {
+    extensions: { code: "FORBIDDEN" },
+  });
+}
+
+/**
+ * Refuse operations that would rewrite a subtree containing another user's
+ * private entries. The actor cannot see those rows, so silently moving or
+ * deleting them would violate the other user's privacy.
+ */
+async function assertNoForeignPrivateSubtree(
+  relativePath: string,
+  userId: number,
+): Promise<void> {
+  if (await subtreeHasForeignPrivateEntries(relativePath, userId)) {
+    throw new GraphQLError(
+      `"${relativePath}" contains private entries owned by another user`,
+      { extensions: { code: "FORBIDDEN" } },
+    );
   }
 }
 
@@ -123,6 +155,12 @@ export async function createFileEntryForApi(input: {
 
       const isPrivate = input.private ?? false;
       const isRoot = input.root ?? false;
+
+      if (isRoot && isPrivate) {
+        throw badInput("the root folder must be public");
+      }
+      if (isRoot) await assertCanManageRoot(input.userId);
+
       await ensureDirectory(relativePath);
       const stat = await statEntry(relativePath);
       const now = stat?.mtime ?? new Date();
@@ -158,7 +196,9 @@ export async function createFileEntryForApi(input: {
         await deleteEntry(relativePath, { recursive: false }).catch(
           () => undefined,
         );
-        await softDeleteFileEntryTree(relativePath).catch(() => undefined);
+        await softDeleteFileEntryTree(relativePath, {
+          viewerId: input.userId,
+        }).catch(() => undefined);
         throw err;
       }
     }
@@ -242,12 +282,29 @@ export async function updateFileEntryForApi(input: {
         throw badInput("only the folder owner can make it public");
       }
 
+      if (nextPrivate && !row.isPrivate) {
+        await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
+      }
+
       isPrivate = nextPrivate;
       ownerId = nextPrivate ? (row.ownerId ?? input.userId) : null;
     }
 
     if (isFolder && input.rootProvided) {
-      isRoot = input.root ?? false;
+      const nextRoot = input.root ?? false;
+
+      if (nextRoot !== row.isRoot) {
+        await assertCanManageRoot(input.userId);
+        if (nextRoot) {
+          await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
+        }
+      }
+
+      isRoot = nextRoot;
+    }
+
+    if (isFolder && isRoot && isPrivate) {
+      throw badInput("the root folder must be public");
     }
 
     let parentId = row.parentId;
@@ -270,6 +327,8 @@ export async function updateFileEntryForApi(input: {
     }
 
     if (newPath !== row.relativePath) {
+      await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
+
       const destination = await getFileEntryByPath(newPath, {
         viewerId: input.userId,
       });
@@ -286,10 +345,13 @@ export async function updateFileEntryForApi(input: {
           row.relativePath,
           newPath,
           { name, parentId, description, isPrivate, ownerId, isRoot },
+          { viewerId: input.userId },
         );
 
         for (const changed of updated) {
-          await refreshFileEntryEmbedding(changed.id);
+          await refreshFileEntryEmbedding(changed.id, {
+            viewerId: input.userId,
+          });
         }
 
         root = updated.find((candidate) => candidate.id === row.id) ?? row;
@@ -333,7 +395,7 @@ export async function updateFileEntryForApi(input: {
       publishClearedRoots(await clearOtherRootFolders(updated.id));
     }
 
-    await refreshFileEntryEmbedding(updated.id);
+    await refreshFileEntryEmbedding(updated.id, { viewerId: input.userId });
     publishFileEvent({
       type: "updated",
       id: updated.id,
@@ -354,6 +416,8 @@ export async function deleteFileEntryForApi(
   try {
     const row = await requireLiveEntry(id, userId);
 
+    await assertNoForeignPrivateSubtree(row.relativePath, userId);
+
     if (
       row.kind === "folder" &&
       !recursive &&
@@ -368,7 +432,7 @@ export async function deleteFileEntryForApi(
       await deleteEntry(row.relativePath, { recursive: recursive ?? false });
     }
 
-    await softDeleteFileEntryTree(row.relativePath);
+    await softDeleteFileEntryTree(row.relativePath, { viewerId: userId });
 
     publishFileEvent({
       type: "deleted",

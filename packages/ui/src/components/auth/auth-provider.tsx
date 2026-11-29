@@ -8,6 +8,7 @@ export interface CurrentUser {
   id: number;
   name: string;
   email: string;
+  isAdmin: boolean;
   settings: {
     defaultTaskId: number | null;
     autoImprovement: boolean;

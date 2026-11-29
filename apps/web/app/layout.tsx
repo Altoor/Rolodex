@@ -1,8 +1,9 @@
 import "@repo/ui/styles.css";
 import "./globals.css";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { GeistSans } from "geist/font/sans";
-import { normalizeApiOrigin } from "@repo/ui/lib/apiOrigin";
+import { resolveApiOrigin } from "@repo/ui/lib/apiOrigin";
 import App from "./App";
 
 export const metadata: Metadata = {
@@ -14,12 +15,42 @@ export const metadata: Metadata = {
 // deployment-specific URL into the static HTML.
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({
+/**
+ * Turns the incoming request headers into the same location shape the browser
+ * sees. Without this, SSR falls back to localhost while the browser derives a
+ * different origin, and components that render API URLs hydrate with a
+ * mismatch when API_PUBLIC_ORIGIN is unset.
+ */
+function originLocationFromHeaders(requestHeaders: Headers) {
+  const host =
+    requestHeaders.get("x-forwarded-host")?.split(",")[0]?.trim() ??
+    requestHeaders.get("host")?.split(",")[0]?.trim();
+  if (!host) return undefined;
+
+  const protocol = (
+    requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim() || "http"
+  ).replace(/:$/, "");
+
+  const [hostname, port = ""] = host.split(":");
+  if (!hostname) return undefined;
+
+  return {
+    protocol: `${protocol}:`,
+    hostname,
+    port,
+    origin: `${protocol}://${host}`,
+  };
+}
+
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const apiOrigin = normalizeApiOrigin(process.env.API_PUBLIC_ORIGIN) ?? "";
+  const apiOrigin = resolveApiOrigin({
+    configured: process.env.API_PUBLIC_ORIGIN,
+    location: originLocationFromHeaders(await headers()),
+  });
 
   return (
     <html lang="en">

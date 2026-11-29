@@ -8,14 +8,13 @@ import {
   FileText,
   FileVideo,
   Folder,
-  FolderRoot,
-  Lock,
 } from "lucide-react";
 import {
   FileTree,
   FileTreeFile,
   FileTreeFolder,
 } from "#components/ui/file-tree";
+import { FolderBadges } from "./atoms/folder-badges";
 import { FileDownloadButton } from "./file-download-button";
 import type { FileEntry, FileTreeNode } from "./types";
 
@@ -49,36 +48,6 @@ function FileEntryIcon({ entry }: { entry: FileEntry }) {
     default:
       return <File className="size-4" />;
   }
-}
-
-/** Badges shown at the far right of a folder row. */
-function FolderBadges({ entry }: { entry: FileEntry }) {
-  if (!entry.private && !entry.root) return null;
-
-  return (
-    <>
-      {entry.private ? (
-        <span
-          className="flex shrink-0 items-center text-muted-foreground"
-          title="Private folder"
-          role="img"
-          aria-label="Private folder"
-        >
-          <Lock className="size-3.5" aria-hidden="true" />
-        </span>
-      ) : null}
-      {entry.root ? (
-        <span
-          className="flex shrink-0 items-center text-muted-foreground"
-          title="Root folder"
-          role="img"
-          aria-label="Root folder"
-        >
-          <FolderRoot className="size-3.5" aria-hidden="true" />
-        </span>
-      ) : null}
-    </>
-  );
 }
 
 function flattenNodes(nodes: FileTreeNode[]): FileTreeNode[] {

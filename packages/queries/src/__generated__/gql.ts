@@ -78,10 +78,12 @@ type Documents = {
     "\n  mutation TestTool(\n    $key: String!\n    $state: String!\n    $toolConfig: JSON\n    $model: String\n    $decisionModel: String\n    $toolState: JSON\n    $outputType: String\n  ) {\n    testTool(\n      key: $key\n      state: $state\n      toolConfig: $toolConfig\n      model: $model\n      decisionModel: $decisionModel\n      toolState: $toolState\n      outputType: $outputType\n    ) {\n      output\n      summary\n      state\n      toolState\n    }\n  }\n": typeof types.TestToolDocument,
     "\n  query GetTools {\n    tools {\n      key\n      name\n      description\n      category\n      inputMode\n      inputSchema\n      outputDescription\n      usesModel\n      outputTypes\n      foreachOutputDescription\n      exampleConfig\n    }\n  }\n": typeof types.GetToolsDocument,
     "\n  query GetTool($key: String!) {\n    getTool(key: $key) {\n      key\n      name\n      description\n      category\n      inputMode\n      inputSchema\n      outputDescription\n      usesModel\n      outputTypes\n      foreachOutputDescription\n      exampleConfig\n    }\n  }\n": typeof types.GetToolDocument,
+    "\n  query AdminUsers {\n    adminUsers {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n": typeof types.AdminUsersDocument,
+    "\n  mutation SetUserAdmin($id: Int!, $isAdmin: Boolean!) {\n    setUserAdmin(id: $id, isAdmin: $isAdmin) {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n": typeof types.SetUserAdminDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password)\n  }\n": typeof types.LoginDocument,
     "\n  mutation MyMutation($email: String!, $name: String!, $password: String!) {\n    createUser(email: $email, name: $name, password: $password)\n  }\n": typeof types.MyMutationDocument,
     "\n  mutation UpdateUserSettings(\n    $defaultTaskId: Int\n    $autoImprovement: Boolean\n    $defaultModelName: String\n    $defaultDecisionModelName: String\n    $defaultVisionModelName: String\n    $defaultOcrModelName: String\n  ) {\n    updateUserSettings(\n      defaultTaskId: $defaultTaskId\n      autoImprovement: $autoImprovement\n      defaultModelName: $defaultModelName\n      defaultDecisionModelName: $defaultDecisionModelName\n      defaultVisionModelName: $defaultVisionModelName\n      defaultOcrModelName: $defaultOcrModelName\n    ) {\n      userId\n      defaultTaskId\n      autoImprovement\n      defaultModelName\n      defaultDecisionModelName\n      defaultVisionModelName\n      defaultOcrModelName\n    }\n  }\n": typeof types.UpdateUserSettingsDocument,
-    "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n": typeof types.GetMeDocument,
+    "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      isAdmin\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n": typeof types.GetMeDocument,
 };
 const documents: Documents = {
     "\n  query ApiEndpoints {\n    apiEndpoints {\n      id\n      name\n      description\n      slug\n      taskId\n      keyPrefix\n      keyLastFour\n      stateField\n      enabled\n      createdAt\n      updatedAt\n      task {\n        id\n        name\n      }\n    }\n  }\n": types.ApiEndpointsDocument,
@@ -148,10 +150,12 @@ const documents: Documents = {
     "\n  mutation TestTool(\n    $key: String!\n    $state: String!\n    $toolConfig: JSON\n    $model: String\n    $decisionModel: String\n    $toolState: JSON\n    $outputType: String\n  ) {\n    testTool(\n      key: $key\n      state: $state\n      toolConfig: $toolConfig\n      model: $model\n      decisionModel: $decisionModel\n      toolState: $toolState\n      outputType: $outputType\n    ) {\n      output\n      summary\n      state\n      toolState\n    }\n  }\n": types.TestToolDocument,
     "\n  query GetTools {\n    tools {\n      key\n      name\n      description\n      category\n      inputMode\n      inputSchema\n      outputDescription\n      usesModel\n      outputTypes\n      foreachOutputDescription\n      exampleConfig\n    }\n  }\n": types.GetToolsDocument,
     "\n  query GetTool($key: String!) {\n    getTool(key: $key) {\n      key\n      name\n      description\n      category\n      inputMode\n      inputSchema\n      outputDescription\n      usesModel\n      outputTypes\n      foreachOutputDescription\n      exampleConfig\n    }\n  }\n": types.GetToolDocument,
+    "\n  query AdminUsers {\n    adminUsers {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n": types.AdminUsersDocument,
+    "\n  mutation SetUserAdmin($id: Int!, $isAdmin: Boolean!) {\n    setUserAdmin(id: $id, isAdmin: $isAdmin) {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n": types.SetUserAdminDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password)\n  }\n": types.LoginDocument,
     "\n  mutation MyMutation($email: String!, $name: String!, $password: String!) {\n    createUser(email: $email, name: $name, password: $password)\n  }\n": types.MyMutationDocument,
     "\n  mutation UpdateUserSettings(\n    $defaultTaskId: Int\n    $autoImprovement: Boolean\n    $defaultModelName: String\n    $defaultDecisionModelName: String\n    $defaultVisionModelName: String\n    $defaultOcrModelName: String\n  ) {\n    updateUserSettings(\n      defaultTaskId: $defaultTaskId\n      autoImprovement: $autoImprovement\n      defaultModelName: $defaultModelName\n      defaultDecisionModelName: $defaultDecisionModelName\n      defaultVisionModelName: $defaultVisionModelName\n      defaultOcrModelName: $defaultOcrModelName\n    ) {\n      userId\n      defaultTaskId\n      autoImprovement\n      defaultModelName\n      defaultDecisionModelName\n      defaultVisionModelName\n      defaultOcrModelName\n    }\n  }\n": types.UpdateUserSettingsDocument,
-    "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n": types.GetMeDocument,
+    "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      isAdmin\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n": types.GetMeDocument,
 };
 
 /**
@@ -427,6 +431,14 @@ export function gql(source: "\n  query GetTool($key: String!) {\n    getTool(key
 /**
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function gql(source: "\n  query AdminUsers {\n    adminUsers {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n"): (typeof documents)["\n  query AdminUsers {\n    adminUsers {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n"];
+/**
+ * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function gql(source: "\n  mutation SetUserAdmin($id: Int!, $isAdmin: Boolean!) {\n    setUserAdmin(id: $id, isAdmin: $isAdmin) {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n"): (typeof documents)["\n  mutation SetUserAdmin($id: Int!, $isAdmin: Boolean!) {\n    setUserAdmin(id: $id, isAdmin: $isAdmin) {\n      id\n      name\n      email\n      isAdmin\n    }\n  }\n"];
+/**
+ * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function gql(source: "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password)\n  }\n"): (typeof documents)["\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password)\n  }\n"];
 /**
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -439,7 +451,7 @@ export function gql(source: "\n  mutation UpdateUserSettings(\n    $defaultTaskI
 /**
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function gql(source: "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetMe {\n    me {\n      email\n      id\n      name\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n"];
+export function gql(source: "\n  query GetMe {\n    me {\n      email\n      id\n      name\n      isAdmin\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetMe {\n    me {\n      email\n      id\n      name\n      isAdmin\n      settings {\n        defaultTaskId\n        autoImprovement\n        defaultModelName\n        defaultDecisionModelName\n        defaultVisionModelName\n        defaultOcrModelName\n      }\n    }\n  }\n"];
 
 export function gql(source: string) {
   return (documents as any)[source] ?? {};

@@ -1,13 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "@apollo/client/react";
-import { INSTALLED_MODELS } from "@repo/queries/model/model-queries";
-import { UPDATE_APP_SETTINGS } from "@repo/queries/settings/app-settings-mutations";
-import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
 import { ErrorState } from "#components/feedback/error-state";
 import { Button } from "#components/ui/button";
-import { Checkbox } from "#components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -16,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "#components/ui/card";
+import { CheckboxField } from "#components/ui/checkbox-field";
 import { Field, FieldDescription, FieldLabel } from "#components/ui/field";
 import { Input } from "#components/ui/input";
 import {
@@ -27,6 +23,10 @@ import {
   SelectValue,
 } from "#components/ui/select";
 import { Spinner } from "#components/ui/spinner";
+import {
+  ModelSelectField,
+  type ModelOption,
+} from "./molecules/model-select-field";
 
 const NONE = "__none__";
 
@@ -47,12 +47,28 @@ export interface AppSettingsValues {
 
 interface AppSettingsFormProps {
   initial: AppSettingsValues;
+  models: readonly ModelOption[];
+  modelsLoading?: boolean;
+  modelsError?: unknown;
+  saving?: boolean;
+  saveError?: unknown;
+  onSave: (values: AppSettingsValues) => void | Promise<void>;
   onSaved?: () => void;
   onDirty?: () => void;
 }
 
+/**
+ * Presentational installation settings form. Data fetching and mutation live
+ * in `AppSettingsContainer`; this component only edits and submits values.
+ */
 export function AppSettingsForm({
   initial,
+  models,
+  modelsLoading,
+  modelsError,
+  saving = false,
+  saveError,
+  onSave,
   onSaved,
   onDirty,
 }: AppSettingsFormProps) {
@@ -85,48 +101,34 @@ export function AppSettingsForm({
     initial.defaultOcrModelName ?? NONE,
   );
 
-  const {
-    data: modelsData,
-    loading: modelsLoading,
-    error: modelsError,
-  } = useQuery(INSTALLED_MODELS);
-  const models = modelsData?.installedModels ?? [];
-
-  const [updateSettings, { loading: saving, error: saveError }] = useMutation(
-    UPDATE_APP_SETTINGS,
-    { refetchQueries: [APP_SETTINGS] },
-  );
-
   const save = async () => {
-    const { error } = await updateSettings({
-      variables: {
-        ollamaBaseUrl,
-        transcriberBackend,
-        whisperApiUrl,
-        whisperModel: whisperModel.trim() || null,
-        maxParallelTasks: Number(maxParallelTasks),
-        ollamaKeepAlive: ollamaKeepAlive.trim() || null,
-        preloadModels,
-        warmModelsOnStartup,
-        defaultModelName: defaultModelName === NONE ? null : defaultModelName,
-        defaultDecisionModelName:
-          defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
-        defaultVisionModelName:
-          defaultVisionModelName === NONE ? null : defaultVisionModelName,
-        defaultOcrModelName:
-          defaultOcrModelName === NONE ? null : defaultOcrModelName,
-      },
+    await onSave({
+      ollamaBaseUrl,
+      transcriberBackend,
+      whisperApiUrl,
+      whisperModel: whisperModel.trim() || null,
+      maxParallelTasks: Number(maxParallelTasks),
+      ollamaKeepAlive: ollamaKeepAlive.trim() || null,
+      preloadModels,
+      warmModelsOnStartup,
+      defaultModelName: defaultModelName === NONE ? null : defaultModelName,
+      defaultDecisionModelName:
+        defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
+      defaultVisionModelName:
+        defaultVisionModelName === NONE ? null : defaultVisionModelName,
+      defaultOcrModelName:
+        defaultOcrModelName === NONE ? null : defaultOcrModelName,
     });
-
-    if (!error) onSaved?.();
+    onSaved?.();
   };
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Services</CardTitle>
+        <CardTitle>Installation settings</CardTitle>
         <CardDescription>
-          Endpoints shared by every user on this installation.
+          Endpoints and defaults shared by every user on this installation.
+          Only administrators can change these values.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -177,130 +179,84 @@ export function AppSettingsForm({
           </p>
         </div>
 
-        <Field>
-          <FieldLabel htmlFor="app-default-model">Generation model</FieldLabel>
-          <Select
-            value={defaultModelName}
-            onValueChange={(value) => {
-              setDefaultModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="app-default-model" className="w-full">
-              <SelectValue placeholder="Use the built-in default" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use the built-in default</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by prompt-style tools and todo field extraction when a user has
-            not chosen their own model.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="app-default-model"
+          label="Generation model"
+          value={defaultModelName}
+          noneValue={NONE}
+          noneLabel="Use the built-in default"
+          placeholder="Use the built-in default"
+          description="Used by prompt-style tools and todo field extraction when a user has not chosen their own model."
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultModelName(value);
+            onDirty?.();
+          }}
+        />
 
-        <Field>
-          <FieldLabel htmlFor="app-default-decision-model">
-            Decision model
-          </FieldLabel>
-          <Select
-            value={defaultDecisionModelName}
-            onValueChange={(value) => {
-              setDefaultDecisionModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="app-default-decision-model" className="w-full">
-              <SelectValue placeholder="Use the built-in default" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use the built-in default</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by decision tasks and todo selection (System One) when a user
-            has not chosen their own model.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="app-default-decision-model"
+          label="Decision model"
+          value={defaultDecisionModelName}
+          noneValue={NONE}
+          noneLabel="Use the built-in default"
+          placeholder="Use the built-in default"
+          description="Used by decision tasks and todo selection (System One) when a user has not chosen their own model."
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultDecisionModelName(value);
+            onDirty?.();
+          }}
+        />
 
-        <Field>
-          <FieldLabel htmlFor="app-default-vision-model">
-            Vision model
-          </FieldLabel>
-          <Select
-            value={defaultVisionModelName}
-            onValueChange={(value) => {
-              setDefaultVisionModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="app-default-vision-model" className="w-full">
-              <SelectValue placeholder="Use VISION_MODEL" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use VISION_MODEL</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used to describe images. There is no built-in text-only fallback;
-            when this is empty the backend uses <code>VISION_MODEL</code>.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="app-default-vision-model"
+          label="Vision model"
+          value={defaultVisionModelName}
+          noneValue={NONE}
+          noneLabel="Use VISION_MODEL"
+          placeholder="Use VISION_MODEL"
+          description={
+            <>
+              Used to describe images. There is no built-in text-only fallback;
+              when this is empty the backend uses <code>VISION_MODEL</code>.
+            </>
+          }
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultVisionModelName(value);
+            onDirty?.();
+          }}
+        />
 
-        <Field>
-          <FieldLabel htmlFor="app-default-ocr-model">OCR model</FieldLabel>
-          <Select
-            value={defaultOcrModelName}
-            onValueChange={(value) => {
-              setDefaultOcrModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="app-default-ocr-model" className="w-full">
-              <SelectValue placeholder="Use the vision model" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use the vision model</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by <code>read_image_file</code> when extracting text. When
-            empty, the backend uses <code>OCR_MODEL</code> and then falls back
-            to the vision model.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="app-default-ocr-model"
+          label="OCR model"
+          value={defaultOcrModelName}
+          noneValue={NONE}
+          noneLabel="Use the vision model"
+          placeholder="Use the vision model"
+          description={
+            <>
+              Used by <code>read_image_file</code> when extracting text. When
+              empty, the backend uses <code>OCR_MODEL</code> and then falls back
+              to the vision model.
+            </>
+          }
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultOcrModelName(value);
+            onDirty?.();
+          }}
+        />
 
         <Field>
           <FieldLabel htmlFor="transcriber-backend">Whisper backend</FieldLabel>
@@ -394,56 +350,34 @@ export function AppSettingsForm({
           </FieldDescription>
         </Field>
 
-        <Field orientation="horizontal">
-          <Checkbox
-            id="preload-models"
-            checked={preloadModels}
-            onCheckedChange={(checked) => {
-              setPreloadModels(checked === true);
-              onDirty?.();
-            }}
-            disabled={saving}
-          />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="preload-models">
-              Preload models before they run
-            </FieldLabel>
-            <FieldDescription>
-              Load a model as soon as a queued step that needs it is added, and
-              while the queue waits for earlier work. This avoids first-request
-              timeouts for large vision models.
-            </FieldDescription>
-          </div>
-        </Field>
+        <CheckboxField
+          label="Preload models before they run"
+          description="Load a model as soon as a queued step that needs it is added, and while the queue waits for earlier work. This avoids first-request timeouts for large vision models."
+          checked={preloadModels}
+          onCheckedChange={(checked) => {
+            setPreloadModels(checked);
+            onDirty?.();
+          }}
+          disabled={saving}
+        />
 
-        <Field orientation="horizontal">
-          <Checkbox
-            id="warm-models-on-startup"
-            checked={warmModelsOnStartup}
-            onCheckedChange={(checked) => {
-              setWarmModelsOnStartup(checked === true);
-              onDirty?.();
-            }}
-            disabled={saving || !preloadModels}
-          />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="warm-models-on-startup">
-              Preload configured models on startup
-            </FieldLabel>
-            <FieldDescription>
-              Warms the configured generation, decision, and vision models once
-              after the backend starts. Keep this off if VRAM is limited or the
-              Ollama instance is shared.
-            </FieldDescription>
-          </div>
-        </Field>
+        <CheckboxField
+          label="Preload configured models on startup"
+          description="Warms the configured generation, decision, and vision models once after the backend starts. Keep this off if VRAM is limited or the Ollama instance is shared."
+          checked={warmModelsOnStartup}
+          onCheckedChange={(checked) => {
+            setWarmModelsOnStartup(checked);
+            onDirty?.();
+          }}
+          disabled={saving || !preloadModels}
+        />
 
         {modelsError ? (
           <ErrorState title="Could not load models" error={modelsError} />
         ) : null}
         {saveError ? (
           <p className="text-sm text-destructive" role="alert">
-            {saveError.message}
+            {saveError instanceof Error ? saveError.message : String(saveError)}
           </p>
         ) : null}
       </CardContent>

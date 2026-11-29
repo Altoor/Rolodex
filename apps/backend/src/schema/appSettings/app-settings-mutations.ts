@@ -1,6 +1,6 @@
 import { resetModelWarmupCache } from "@repo/ai";
 import { builder } from "../builder";
-import { requireUserId } from "../auth";
+import { requireAdmin } from "../auth";
 import { AppSettings, TranscriberBackend } from "./app-settings";
 import { updateAppSettingsForApi } from "./app-settings-service";
 
@@ -26,7 +26,7 @@ builder.mutationType({
         defaultOcrModelName: t.arg.string({ required: false }),
       },
       resolve: async (_root, args, ctx) => {
-        requireUserId(ctx);
+        requireAdmin(ctx);
         const updated = await updateAppSettingsForApi({
           ollamaBaseUrl: args.ollamaBaseUrl ?? undefined,
           transcriberBackend: args.transcriberBackend ?? undefined,

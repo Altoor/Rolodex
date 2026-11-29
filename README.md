@@ -27,12 +27,13 @@ tools, downloads, uploads, or live updates. Other users' task flows cannot
 search or resolve it. Privacy is inherited through the path, so moving a folder
 into or out of a private tree updates its descendants automatically.
 
-A folder can also be marked **Root**. There is at most one root folder: marking
-a folder as Root clears the previous root. When a root exists, `find_file`,
-`find_files`, `find_folder`, and `find_folders` treat it as the workspace root
-and only search inside its subtree. With no root folder they search the whole
-accessible tree. Explicit ids and paths in tool state still work, subject to the
-private-folder check.
+A folder can also be marked **Root**. There is at most one root folder and it
+must be public: marking a folder as Root clears the previous root, and only an
+administrator can change it. When a root exists, `find_file`, `find_files`,
+`find_folder`, and `find_folders` treat it as the workspace root and only search
+inside its subtree. With no root folder they search the whole accessible tree.
+Explicit ids and paths in tool state still work, subject to the private-folder
+check.
 
 `create_file` and `create_folder` use the same root folder as their default
 destination. With a root they create inside it; with no root they use the
@@ -171,10 +172,17 @@ in parallel. If a prioritized task is non-parallel, the queue stops starting new
 parallel work, lets the in-flight steps drain, then runs the prioritized task
 alone. Ordering is prioritize, then parallel-capable, then oldest first.
 
+## Accounts and administrators
+
+The first account created on a fresh installation becomes an administrator.
+Administrators can promote or demote other accounts from the `/admin` page.
+The last administrator cannot be demoted, so installation access is never
+locked out. The Admin nav item and the `/settings` form are admin-only.
+
 ## Service settings
 
 The `/settings` page stores installation-wide endpoints in the singleton
-`appSettings` table:
+`appSettings` table. Only administrators can change them:
 
 - **Ollama API URL** — used by prompts, embeddings, decision models, and model
   management. This can point at a remote Ollama instance.
@@ -386,9 +394,10 @@ See `packages/api/README.md` for authentication, limits and operational notes.
 ## Docker Compose
 
 Four standalone compose files are available. All of them include PostgreSQL,
-the backend, and the web app; the backend applies schema changes with
-`drizzle-kit push --force` on startup. In a local checkout, run
-`pnpm --filter backend push` after pulling a schema change.
+the backend, and the web app. On startup the backend runs an additive,
+idempotent schema check (fresh databases get a one-time `drizzle-kit push`);
+existing data is never dropped. In a local checkout, run
+`pnpm --filter backend migrate` after pulling a schema change.
 
 ```sh
 # Frontend + backend (+ PostgreSQL)
@@ -509,8 +518,8 @@ docker compose up -d
 
 `latest` follows `main`. Pin `ROLODEX_TAG=sha-…` or a version tag for
 reproducible deployments; changing the tag is also the rollback path. The
-backend applies schema changes with `drizzle-kit push --force` on startup, so
-take a Postgres backup before updating:
+backend applies additive schema changes on startup, so take a Postgres backup
+before updating:
 
 ```sh
 docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > rolodex-backup.sql
@@ -519,7 +528,7 @@ docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB
 Changing `API_PUBLIC_ORIGIN` needs both the web and backend containers
 recreated (the backend uses it for outward REST links); the web bundle itself is
 deployment-agnostic. The web service waits for the backend health endpoint, which
-only answers after the startup `drizzle-kit push` has finished, so the first page
+only answers after the startup schema check has finished, so the first page
 load cannot race the schema update.
 
 ## What's inside?

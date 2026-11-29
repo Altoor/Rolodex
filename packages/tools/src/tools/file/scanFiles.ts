@@ -110,6 +110,7 @@ export const scanFilesTool: Tool = {
     const report = await filterScanReportForViewer(
       await syncFileTree({
         path: readString(input, "path"),
+        viewerId: context.userId,
         apply: readBoolean(input, "apply") ?? true,
         // A foreach run exists to process entries one by one, so unchanged
         // entries are included unless the task explicitly opts out. Otherwise
