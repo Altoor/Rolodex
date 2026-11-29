@@ -45,7 +45,9 @@ function AuthenticatedUserPage({ user }: { user: CurrentUser }) {
     user.settings?.autoImprovement ? "assisted" : "standard"
   }-${user.settings?.defaultModelName ?? "none"}-${
     user.settings?.defaultDecisionModelName ?? "none"
-  }-${user.settings?.defaultVisionModelName ?? "none"}`;
+  }-${user.settings?.defaultVisionModelName ?? "none"}-${
+    user.settings?.defaultOcrModelName ?? "none"
+  }`;
 
   return (
     <PageContainer>
@@ -65,9 +67,7 @@ function AuthenticatedUserPage({ user }: { user: CurrentUser }) {
       <UserSettingsForm
         key={settingsKey}
         initialDefaultTaskId={user.settings?.defaultTaskId ?? null}
-        initialAutoImprovement={
-          user.settings?.autoImprovement ?? false
-        }
+        initialAutoImprovement={user.settings?.autoImprovement ?? false}
         initialDefaultModelName={user.settings?.defaultModelName ?? null}
         initialDefaultDecisionModelName={
           user.settings?.defaultDecisionModelName ?? null
@@ -75,6 +75,7 @@ function AuthenticatedUserPage({ user }: { user: CurrentUser }) {
         initialDefaultVisionModelName={
           user.settings?.defaultVisionModelName ?? null
         }
+        initialDefaultOcrModelName={user.settings?.defaultOcrModelName ?? null}
         onSaved={() => setSaved(true)}
         onDirty={() => setSaved(false)}
       />

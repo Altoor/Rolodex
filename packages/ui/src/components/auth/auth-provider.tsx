@@ -14,6 +14,7 @@ export interface CurrentUser {
     defaultModelName: string | null;
     defaultDecisionModelName: string | null;
     defaultVisionModelName: string | null;
+    defaultOcrModelName: string | null;
   } | null;
 }
 

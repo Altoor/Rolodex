@@ -560,6 +560,29 @@ export const appSettings = pgTable("appSettings", {
   // Warm model-backed steps before they run, and optionally at startup.
   preloadModels: boolean("preloadModels").default(true).notNull(),
   warmModelsOnStartup: boolean("warmModelsOnStartup").default(false).notNull(),
+  // Installation-wide model defaults. Users may override any of these in their
+  // own settings; null falls back to the built-in or environment default.
+  defaultModelName: text("defaultModelName").references(() => models.name, {
+    onDelete: "set null",
+  }),
+  defaultDecisionModelName: text("defaultDecisionModelName").references(
+    () => models.name,
+    {
+      onDelete: "set null",
+    },
+  ),
+  defaultVisionModelName: text("defaultVisionModelName").references(
+    () => models.name,
+    {
+      onDelete: "set null",
+    },
+  ),
+  defaultOcrModelName: text("defaultOcrModelName").references(
+    () => models.name,
+    {
+      onDelete: "set null",
+    },
+  ),
   updatedAt: timestamp("updatedAt", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -584,6 +607,12 @@ export const userSettings = pgTable("userSettings", {
     },
   ),
   defaultVisionModelName: text("defaultVisionModelName").references(
+    () => models.name,
+    {
+      onDelete: "set null",
+    },
+  ),
+  defaultOcrModelName: text("defaultOcrModelName").references(
     () => models.name,
     {
       onDelete: "set null",

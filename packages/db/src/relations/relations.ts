@@ -190,5 +190,9 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.userSettings.defaultVisionModelName,
       to: r.models.name,
     }),
+    defaultOcrModel: r.one.models({
+      from: r.userSettings.defaultOcrModelName,
+      to: r.models.name,
+    }),
   },
 }));

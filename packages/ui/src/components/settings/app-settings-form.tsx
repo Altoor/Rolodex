@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "@apollo/client/react";
+import { useMutation, useQuery } from "@apollo/client/react";
+import { INSTALLED_MODELS } from "@repo/queries/model/model-queries";
 import { UPDATE_APP_SETTINGS } from "@repo/queries/settings/app-settings-mutations";
 import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
+import { ErrorState } from "#components/feedback/error-state";
 import { Button } from "#components/ui/button";
 import { Checkbox } from "#components/ui/checkbox";
 import {
@@ -26,6 +28,8 @@ import {
 } from "#components/ui/select";
 import { Spinner } from "#components/ui/spinner";
 
+const NONE = "__none__";
+
 export interface AppSettingsValues {
   ollamaBaseUrl: string;
   transcriberBackend: "whisper_cpp" | "faster_whisper";
@@ -35,6 +39,10 @@ export interface AppSettingsValues {
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
   warmModelsOnStartup: boolean;
+  defaultModelName: string | null;
+  defaultDecisionModelName: string | null;
+  defaultVisionModelName: string | null;
+  defaultOcrModelName: string | null;
 }
 
 interface AppSettingsFormProps {
@@ -64,6 +72,25 @@ export function AppSettingsForm({
   const [warmModelsOnStartup, setWarmModelsOnStartup] = useState(
     initial.warmModelsOnStartup,
   );
+  const [defaultModelName, setDefaultModelName] = useState(
+    initial.defaultModelName ?? NONE,
+  );
+  const [defaultDecisionModelName, setDefaultDecisionModelName] = useState(
+    initial.defaultDecisionModelName ?? NONE,
+  );
+  const [defaultVisionModelName, setDefaultVisionModelName] = useState(
+    initial.defaultVisionModelName ?? NONE,
+  );
+  const [defaultOcrModelName, setDefaultOcrModelName] = useState(
+    initial.defaultOcrModelName ?? NONE,
+  );
+
+  const {
+    data: modelsData,
+    loading: modelsLoading,
+    error: modelsError,
+  } = useQuery(INSTALLED_MODELS);
+  const models = modelsData?.installedModels ?? [];
 
   const [updateSettings, { loading: saving, error: saveError }] = useMutation(
     UPDATE_APP_SETTINGS,
@@ -81,6 +108,13 @@ export function AppSettingsForm({
         ollamaKeepAlive: ollamaKeepAlive.trim() || null,
         preloadModels,
         warmModelsOnStartup,
+        defaultModelName: defaultModelName === NONE ? null : defaultModelName,
+        defaultDecisionModelName:
+          defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
+        defaultVisionModelName:
+          defaultVisionModelName === NONE ? null : defaultVisionModelName,
+        defaultOcrModelName:
+          defaultOcrModelName === NONE ? null : defaultOcrModelName,
       },
     });
 
@@ -130,8 +164,141 @@ export function AppSettingsForm({
             How long Ollama keeps a model in memory after a request, for example
             <code>30m</code> or <code>1h</code>. Leave empty to use the server's
             own <code>OLLAMA_KEEP_ALIVE</code> value; the bundled compose files
-            set 30m. Use <code>-1</code> to keep models loaded until Ollama
-            needs the memory.
+            set 5m. Use <code>-1</code> to keep models loaded until Ollama needs
+            the memory.
+          </FieldDescription>
+        </Field>
+
+        <div className="flex flex-col gap-1 border-t pt-5">
+          <p className="text-sm font-medium">Model defaults</p>
+          <p className="text-xs text-muted-foreground">
+            Installation-wide models. Users can override any of these on their
+            account page.
+          </p>
+        </div>
+
+        <Field>
+          <FieldLabel htmlFor="app-default-model">Generation model</FieldLabel>
+          <Select
+            value={defaultModelName}
+            onValueChange={(value) => {
+              setDefaultModelName(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={modelsLoading || saving}
+          >
+            <SelectTrigger id="app-default-model" className="w-full">
+              <SelectValue placeholder="Use the built-in default" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={NONE}>Use the built-in default</SelectItem>
+                {models.map((model) => (
+                  <SelectItem key={model.name} value={model.name}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Used by prompt-style tools and todo field extraction when a user has
+            not chosen their own model.
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="app-default-decision-model">
+            Decision model
+          </FieldLabel>
+          <Select
+            value={defaultDecisionModelName}
+            onValueChange={(value) => {
+              setDefaultDecisionModelName(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={modelsLoading || saving}
+          >
+            <SelectTrigger id="app-default-decision-model" className="w-full">
+              <SelectValue placeholder="Use the built-in default" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={NONE}>Use the built-in default</SelectItem>
+                {models.map((model) => (
+                  <SelectItem key={model.name} value={model.name}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Used by decision tasks and todo selection (System One) when a user
+            has not chosen their own model.
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="app-default-vision-model">
+            Vision model
+          </FieldLabel>
+          <Select
+            value={defaultVisionModelName}
+            onValueChange={(value) => {
+              setDefaultVisionModelName(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={modelsLoading || saving}
+          >
+            <SelectTrigger id="app-default-vision-model" className="w-full">
+              <SelectValue placeholder="Use VISION_MODEL" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={NONE}>Use VISION_MODEL</SelectItem>
+                {models.map((model) => (
+                  <SelectItem key={model.name} value={model.name}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Used to describe images. There is no built-in text-only fallback;
+            when this is empty the backend uses <code>VISION_MODEL</code>.
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="app-default-ocr-model">OCR model</FieldLabel>
+          <Select
+            value={defaultOcrModelName}
+            onValueChange={(value) => {
+              setDefaultOcrModelName(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={modelsLoading || saving}
+          >
+            <SelectTrigger id="app-default-ocr-model" className="w-full">
+              <SelectValue placeholder="Use the vision model" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={NONE}>Use the vision model</SelectItem>
+                {models.map((model) => (
+                  <SelectItem key={model.name} value={model.name}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Used by <code>read_image_file</code> when extracting text. When
+            empty, the backend uses <code>OCR_MODEL</code> and then falls back
+            to the vision model.
           </FieldDescription>
         </Field>
 
@@ -271,6 +438,9 @@ export function AppSettingsForm({
           </div>
         </Field>
 
+        {modelsError ? (
+          <ErrorState title="Could not load models" error={modelsError} />
+        ) : null}
         {saveError ? (
           <p className="text-sm text-destructive" role="alert">
             {saveError.message}

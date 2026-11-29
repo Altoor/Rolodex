@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { INSTALLED_MODELS } from "@repo/queries/model/model-queries";
+import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
 import { TASKS } from "@repo/queries/tasks/task-queries";
 import { UPDATE_USER_SETTINGS } from "@repo/queries/user/user-mutations";
 import { ME } from "@repo/queries/user/users-queries";
@@ -36,6 +37,7 @@ interface UserSettingsFormProps {
   initialDefaultModelName: string | null;
   initialDefaultDecisionModelName: string | null;
   initialDefaultVisionModelName: string | null;
+  initialDefaultOcrModelName: string | null;
   onSaved?: () => void;
   onDirty?: () => void;
 }
@@ -50,6 +52,7 @@ export function UserSettingsForm({
   initialDefaultModelName,
   initialDefaultDecisionModelName,
   initialDefaultVisionModelName,
+  initialDefaultOcrModelName,
   onSaved,
   onDirty,
 }: UserSettingsFormProps) {
@@ -63,6 +66,7 @@ export function UserSettingsForm({
     loading: modelsLoading,
     error: modelsError,
   } = useQuery(INSTALLED_MODELS);
+  const { data: appSettingsData } = useQuery(APP_SETTINGS);
   const [updateSettings, { loading: saving, error: saveError }] = useMutation(
     UPDATE_USER_SETTINGS,
     { refetchQueries: [ME] },
@@ -83,9 +87,18 @@ export function UserSettingsForm({
   const [defaultVisionModelName, setDefaultVisionModelName] = useState(
     initialDefaultVisionModelName ?? NONE,
   );
+  const [defaultOcrModelName, setDefaultOcrModelName] = useState(
+    initialDefaultOcrModelName ?? NONE,
+  );
 
   const tasks = tasksData?.tasks ?? [];
   const models = modelsData?.installedModels ?? [];
+  const appDefaults = appSettingsData?.appSettings;
+
+  const installationLabel = (
+    model: string | null | undefined,
+    fallback: string,
+  ): string => (model ? `Use installation default (${model})` : fallback);
 
   const save = async () => {
     const { error } = await updateSettings({
@@ -97,6 +110,8 @@ export function UserSettingsForm({
           defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
         defaultVisionModelName:
           defaultVisionModelName === NONE ? null : defaultVisionModelName,
+        defaultOcrModelName:
+          defaultOcrModelName === NONE ? null : defaultOcrModelName,
       },
     });
 
@@ -108,7 +123,7 @@ export function UserSettingsForm({
       <CardHeader>
         <CardTitle>Queue defaults</CardTitle>
         <CardDescription>
-          These settings apply only to your account.
+          These settings override the installation defaults for your account.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -178,7 +193,12 @@ export function UserSettingsForm({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={NONE}>Use the backend default</SelectItem>
+                <SelectItem value={NONE}>
+                  {installationLabel(
+                    appDefaults?.defaultModelName,
+                    "Use the built-in default",
+                  )}
+                </SelectItem>
                 {models.map((model) => (
                   <SelectItem key={model.name} value={model.name}>
                     {model.name}
@@ -188,7 +208,8 @@ export function UserSettingsForm({
             </SelectContent>
           </Select>
           <FieldDescription>
-            Used by prompt-style tools and todo field extraction.
+            Used by prompt-style tools and todo field extraction. Overrides the
+            installation default.
           </FieldDescription>
         </Field>
 
@@ -209,7 +230,12 @@ export function UserSettingsForm({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={NONE}>Use the backend default</SelectItem>
+                <SelectItem value={NONE}>
+                  {installationLabel(
+                    appDefaults?.defaultDecisionModelName,
+                    "Use the built-in default",
+                  )}
+                </SelectItem>
                 {models.map((model) => (
                   <SelectItem key={model.name} value={model.name}>
                     {model.name}
@@ -219,7 +245,8 @@ export function UserSettingsForm({
             </SelectContent>
           </Select>
           <FieldDescription>
-            Used by decision tasks and todo selection (System One).
+            Used by decision tasks and todo selection (System One). Overrides
+            the installation default.
           </FieldDescription>
         </Field>
 
@@ -238,7 +265,12 @@ export function UserSettingsForm({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={NONE}>Use VISION_MODEL</SelectItem>
+                <SelectItem value={NONE}>
+                  {installationLabel(
+                    appDefaults?.defaultVisionModelName,
+                    "Use VISION_MODEL",
+                  )}
+                </SelectItem>
                 {models.map((model) => (
                   <SelectItem key={model.name} value={model.name}>
                     {model.name}
@@ -248,8 +280,45 @@ export function UserSettingsForm({
             </SelectContent>
           </Select>
           <FieldDescription>
-            Used by image description and OCR. There is no built-in default;
-            configure one here or set <code>VISION_MODEL</code>.
+            Used to describe images. Overrides the installation default. There
+            is no built-in text-only fallback; set a model here, in Settings, or
+            with <code>VISION_MODEL</code>.
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="default-ocr-model">OCR model</FieldLabel>
+          <Select
+            value={defaultOcrModelName}
+            onValueChange={(value) => {
+              setDefaultOcrModelName(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={modelsLoading || saving}
+          >
+            <SelectTrigger id="default-ocr-model" className="w-full">
+              <SelectValue placeholder="Use the vision model" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={NONE}>
+                  {appDefaults?.defaultOcrModelName
+                    ? `Use installation default (${appDefaults.defaultOcrModelName})`
+                    : appDefaults?.defaultVisionModelName
+                      ? `Use vision model (${appDefaults.defaultVisionModelName})`
+                      : "Use the vision model"}
+                </SelectItem>
+                {models.map((model) => (
+                  <SelectItem key={model.name} value={model.name}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Used by <code>read_image_file</code> when extracting text. Overrides
+            the installation default; when unset it uses the vision model.
           </FieldDescription>
         </Field>
 

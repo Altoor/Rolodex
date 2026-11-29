@@ -10,6 +10,10 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
     $ollamaKeepAlive: String
     $preloadModels: Boolean
     $warmModelsOnStartup: Boolean
+    $defaultModelName: String
+    $defaultDecisionModelName: String
+    $defaultVisionModelName: String
+    $defaultOcrModelName: String
   ) {
     updateAppSettings(
       ollamaBaseUrl: $ollamaBaseUrl
@@ -20,6 +24,10 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       ollamaKeepAlive: $ollamaKeepAlive
       preloadModels: $preloadModels
       warmModelsOnStartup: $warmModelsOnStartup
+      defaultModelName: $defaultModelName
+      defaultDecisionModelName: $defaultDecisionModelName
+      defaultVisionModelName: $defaultVisionModelName
+      defaultOcrModelName: $defaultOcrModelName
     ) {
       ollamaBaseUrl
       transcriberBackend
@@ -29,6 +37,10 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       ollamaKeepAlive
       preloadModels
       warmModelsOnStartup
+      defaultModelName
+      defaultDecisionModelName
+      defaultVisionModelName
+      defaultOcrModelName
       updatedAt
     }
   }

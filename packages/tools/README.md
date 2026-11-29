@@ -336,16 +336,18 @@ text. Both are opt-in:
 
 You can also pass a custom `prompt`, which implies vision even when `describe`
 and `ocr` are false. `describe` writes a `description` string, `ocr` writes an
-`ocr` string, and setting both makes two vision calls so the fields stay
+`ocr` string, and setting both makes two model calls so the fields stay
 separate. The run's user state is prepended to each vision prompt by default;
 set `includeState: false` to use only the prompt and the image. A custom prompt replaces the description prompt, or the OCR prompt
-when OCR is the only requested output. Vision output also includes
-`visionModel`.
+when OCR is the only requested output. Description output includes
+`visionModel`; OCR output includes `ocrModel`.
 
-The model resolves from the user's **Vision model** setting
-(the `/user` page), then the `VISION_MODEL` environment variable. There is no
-silent fallback to a text-only generation model; if neither is configured, the
-tool returns a warning that explains what to set.
+Descriptions resolve the user's **Vision model** setting (the `/user` page),
+then the installation default on `/settings`, then `VISION_MODEL`. OCR resolves
+the user's **OCR model**, then the installation OCR default, then `OCR_MODEL`,
+and finally falls back to the vision model. There is no silent fallback to a
+text-only generation model; if no vision or OCR model is configured, the tool
+returns a warning that explains what to set.
 
 A typical image flow writes the description and OCR into one metadata field
 without an extra model call:

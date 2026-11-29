@@ -13,12 +13,18 @@ export const UserSettings = builder.drizzleObject("userSettings", {
     defaultVisionModelName: t.exposeString("defaultVisionModelName", {
       nullable: true,
     }),
+    defaultOcrModelName: t.exposeString("defaultOcrModelName", {
+      nullable: true,
+    }),
     defaultTask: t.relation("defaultTask", { nullable: true }),
     defaultModel: t.relation("defaultModel", { nullable: true }),
     defaultDecisionModel: t.relation("defaultDecisionModel", {
       nullable: true,
     }),
     defaultVisionModel: t.relation("defaultVisionModel", {
+      nullable: true,
+    }),
+    defaultOcrModel: t.relation("defaultOcrModel", {
       nullable: true,
     }),
     updatedAt: t.field({

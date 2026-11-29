@@ -9,7 +9,8 @@ export type ToolInputMode = "text" | "json";
 export type ToolOutputType = "normal" | "foreach";
 
 /** Ollama model slots a tool may call while executing. */
-export type ToolModelRole = "generation" | "decision" | "vision" | "embedding";
+export type ToolModelRole =
+  "generation" | "decision" | "vision" | "ocr" | "embedding";
 
 export interface ToolDefinition {
   /** Stable identifier stored on tasks, e.g. "prompt" or "find_todo". */

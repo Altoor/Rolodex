@@ -189,14 +189,20 @@ The `/settings` page stores installation-wide endpoints in the singleton
   at once. Allowed range 1–50, default 5.
 - **Ollama keep-alive** — optional `keep_alive` sent with Ollama requests, for
   example `30m` or `1h`. Leave it empty to use the Ollama server's own
-  `OLLAMA_KEEP_ALIVE`; the bundled compose files set 30m, and the app does not
+  `OLLAMA_KEEP_ALIVE`; the bundled compose files set 5m, and the app does not
   override that unless this field is filled in. `-1` keeps models loaded until
   Ollama needs the memory.
 - **Preload models before they run** — on by default. When a queued step needs
   a model, the backend asks Ollama to load it while earlier work finishes.
-- **Preload configured models on startup** — off by default. Warms the users'
-  configured generation, decision, and vision models plus the embedding model
-  once after startup. Keep it off on shared hosts or when VRAM is limited.
+- **Model defaults** — generation, decision, vision, and OCR models used by
+  every account. These are installation-wide defaults; each user can override
+  any of them on `/user`. The generation and decision selects fall back to the
+  built-in models, vision falls back to `VISION_MODEL`, and OCR falls back to
+  `OCR_MODEL` and then the vision model.
+- **Preload configured models on startup** — off by default. Warms the
+  installation and per-user generation, decision, vision, and OCR models plus
+  the embedding model once after startup. Keep it off on shared hosts or when
+  VRAM is limited.
 
 `read_audio_file` accepts `transcribe: true` to send the file to that endpoint.
 By default the run's user state is sent as transcription context too; set
@@ -208,12 +214,14 @@ user. If the table is empty, the backend falls back to `OLLAMA_BASE_URL`,
 
 `read_image_file` supports `describe: true`, `ocr: true`, or a custom `prompt`.
 `describe` writes a `description` string, `ocr` writes an `ocr` string, and
-setting both makes two vision calls so later tools can reference the fields
-separately. The model comes from the user's **Vision model** setting on `/user`,
-then the `VISION_MODEL` environment variable. There is no built-in text-only
-fallback: if neither is configured, the tool reports a clear warning and still
-returns the image metadata and preview URL. Vision errors never fail the task,
-and image bytes only enter toolState when `includeBase64: true`.
+setting both makes two model calls so later tools can reference the fields
+separately. Descriptions use the **Vision model**; OCR uses the **OCR model**.
+Both resolve the user's override on `/user`, then the installation default on
+`/settings`, then an environment variable (`VISION_MODEL` or `OCR_MODEL`). OCR
+falls back to the vision model, so a single vision model still covers both. If
+no model is configured, the tool reports a clear warning and still returns the
+image metadata and preview URL. Vision errors never fail the task, and image
+bytes only enter toolState when `includeBase64: true`.
 
 The run's user state is included in the vision prompt by default, so instructions
 such as “These are from Aamans Grønne køkken. Write the book name and page number
@@ -221,12 +229,13 @@ in the description.” reach the vision model. Set `includeState: false` on the
 `read_image_file` task to use only the image and the tool's own prompt.
 
 Ollama loads models lazily, and a cold large vision model can take longer than
-the inference timeout. The backend therefore preloads the vision model as soon
-as an image task is queued (and while the queue is waiting), then waits for the
-load separately before starting the 120s inference timer. The load budget is
-controlled by `MODEL_LOAD_TIMEOUT_MS` (default 300000) and the inference budget
-by `VISION_TIMEOUT_MS` (default 120000). Warmup is deduplicated per model, so
-description and OCR share one load, and a failed warmup is only logged.
+the inference timeout. The backend therefore preloads the vision and OCR models
+as soon as an image task is queued (and while the queue is waiting), then waits
+for each load separately before starting the 120s inference timer. The load
+budget is controlled by `MODEL_LOAD_TIMEOUT_MS` (default 300000) and the
+inference budget by `VISION_TIMEOUT_MS` (default 120000). Warmup is
+deduplicated per model, so description and OCR share a load when they use the
+same model, and a failed warmup is only logged.
 
 ### Tool config templates
 

@@ -1,5 +1,6 @@
 import {
   ensureModelLoaded,
+  getOcrModelForUser,
   getOllamaClient,
   getOllamaKeepAlive,
   getVisionModelForUser,
@@ -30,7 +31,8 @@ export interface ImageVisionResult {
 export interface ImageVisionText {
   description?: string;
   ocr?: string;
-  model?: string;
+  visionModel?: string;
+  ocrModel?: string;
 }
 
 export interface ImageVisionRequest {
@@ -78,33 +80,39 @@ export function defaultVisionPrompt(kind: "description" | "ocr"): string {
 }
 
 interface VisionPreparation {
-  model: string;
   buffer: Buffer;
   client: Awaited<ReturnType<typeof getOllamaClient>>;
   keepAlive: Awaited<ReturnType<typeof getOllamaKeepAlive>>;
 }
 
 /**
- * Resolves the model, image bytes, client, and keep-alive once for all
- * requested outputs. Previously each request repeated this work.
+ * Resolves the image bytes, client, and keep-alive once for all requested
+ * outputs. Models are resolved per request kind, because descriptions and OCR
+ * can use different models.
  */
 async function prepareVision(
   file: ImageFile,
-  options: { userId: number; maxBytes?: number },
+  options: { maxBytes?: number },
 ): Promise<VisionPreparation> {
-  const model = await getVisionModelForUser(options.userId);
   const buffer = await readFileBuffer(file.relativePath, {
     maxBytes: options.maxBytes,
   });
   const client = await getOllamaClient();
   const keepAlive = await getOllamaKeepAlive();
 
-  return { model, buffer, client, keepAlive };
+  return { buffer, client, keepAlive };
+}
+
+function modelForKind(kind: ImageVisionResult["kind"], userId: number) {
+  return kind === "ocr"
+    ? getOcrModelForUser(userId)
+    : getVisionModelForUser(userId);
 }
 
 /**
  * Runs the requested vision reads. A failure in one request does not discard
- * the other, so description and OCR can succeed independently.
+ * the other, so description and OCR can succeed independently. Each kind uses
+ * its own model: the vision model for descriptions and the OCR model for text.
  */
 export async function describeImageTexts(
   file: ImageFile,
@@ -132,23 +140,47 @@ export async function describeImageTexts(
     };
   }
 
-  const { model, buffer, client, keepAlive } = prepared;
+  const modelByKind = new Map<ImageVisionResult["kind"], string>();
+  for (const request of options.requests) {
+    if (modelByKind.has(request.kind)) continue;
+
+    try {
+      modelByKind.set(
+        request.kind,
+        await modelForKind(request.kind, options.userId),
+      );
+    } catch (err) {
+      failures.push(`${request.kind}: ${errorMessage(err)}`);
+    }
+  }
+
+  const activeRequests = options.requests.filter((request) =>
+    modelByKind.has(request.kind),
+  );
+
+  const { buffer, client, keepAlive } = prepared;
   const keepAliveOption =
     keepAlive !== undefined ? { keep_alive: keepAlive } : {};
 
   // Load before starting the inference timer, so a slow first load no longer
   // looks like an inference timeout. If warmup fails we still try the request.
-  try {
-    await ensureModelLoaded(model, { timeoutMs: MODEL_LOAD_TIMEOUT_MS });
-  } catch (err) {
-    console.warn(
-      `[vision] could not load model "${model}": ${errorMessage(err)}`,
-    );
-  }
+  await Promise.all(
+    [...new Set(modelByKind.values())].map(async (model) => {
+      try {
+        await ensureModelLoaded(model, { timeoutMs: MODEL_LOAD_TIMEOUT_MS });
+      } catch (err) {
+        console.warn(
+          `[vision] could not load model "${model}": ${errorMessage(err)}`,
+        );
+      }
+    }),
+  );
 
   const results = await Promise.allSettled(
-    options.requests.map(async (request) => {
-      const prompt = request.prompt?.trim() || defaultVisionPrompt(request.kind);
+    activeRequests.map(async (request) => {
+      const model = modelByKind.get(request.kind)!;
+      const prompt =
+        request.prompt?.trim() || defaultVisionPrompt(request.kind);
       const response = await withTimeout(
         client.generate({
           model,
@@ -173,13 +205,18 @@ export async function describeImageTexts(
   for (const [index, result] of results.entries()) {
     if (result.status === "rejected") {
       failures.push(
-        `${options.requests[index]!.kind}: ${errorMessage(result.reason)}`,
+        `${activeRequests[index]!.kind}: ${errorMessage(result.reason)}`,
       );
       continue;
     }
 
-    text[result.value.kind] = result.value.text;
-    text.model ??= result.value.model;
+    const { kind, model, text: responseText } = result.value;
+    text[kind] = responseText;
+    if (kind === "ocr") {
+      text.ocrModel = model;
+    } else {
+      text.visionModel = model;
+    }
   }
 
   return {

@@ -123,3 +123,25 @@ Uploads under `.tmp` are staging artifacts and must never be user-visible.
       or open the private folder/child, cannot attach the private id or a live
       trial copy, and can still attach a public file; the owner sees the
       private entries while internal paths stay hidden from everyone.
+
+## Installation model defaults + OCR model
+
+Move model selection to installation-wide defaults on `/settings`, keep the
+per-user fields as overrides, and split OCR from image description.
+
+- [x] Add `defaultModelName`, `defaultDecisionModelName`,
+      `defaultVisionModelName`, and `defaultOcrModelName` to `appSettings`.
+- [x] Add `defaultOcrModelName` as a per-user override.
+- [x] Resolve models as user override → installation default → built-in or
+      environment value; OCR falls back to the vision model.
+- [x] Use the OCR model for `read_image_file` OCR requests while descriptions
+      keep using the vision model.
+- [x] Expose the new fields in GraphQL and the settings/account forms.
+- [x] Warm installation defaults, per-user overrides, and both vision/OCR models.
+- [x] Add `OCR_MODEL` to the Unraid compose file, docs, and Turbo env list.
+- [x] Regenerate GraphQL types.
+- [x] Apply the additive model-default columns to the local dev database.
+- [x] Run `pnpm test` (180 passed), `pnpm check-types` (11/11 tasks), and
+      `pnpm lint` (8/8 tasks).
+- [x] Verify against a temporary database: installation defaults apply to users
+      without overrides, user overrides win, and OCR falls back to vision.

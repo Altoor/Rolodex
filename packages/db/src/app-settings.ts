@@ -14,6 +14,11 @@ export interface AppSettingsValues {
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
   warmModelsOnStartup: boolean;
+  /** Installation-wide model defaults; users may override them. */
+  defaultModelName: string | null;
+  defaultDecisionModelName: string | null;
+  defaultVisionModelName: string | null;
+  defaultOcrModelName: string | null;
   updatedAt: Date | null;
 }
 
@@ -26,6 +31,10 @@ export interface UpdateAppSettingsInput {
   ollamaKeepAlive?: string | null;
   preloadModels?: boolean;
   warmModelsOnStartup?: boolean;
+  defaultModelName?: string | null;
+  defaultDecisionModelName?: string | null;
+  defaultVisionModelName?: string | null;
+  defaultOcrModelName?: string | null;
 }
 
 export const DEFAULT_MAX_PARALLEL_TASKS = 5;
@@ -54,6 +63,10 @@ function defaults(): AppSettingsValues {
     ollamaKeepAlive: null,
     preloadModels: true,
     warmModelsOnStartup: false,
+    defaultModelName: null,
+    defaultDecisionModelName: null,
+    defaultVisionModelName: null,
+    defaultOcrModelName: null,
     updatedAt: null,
   };
 }
@@ -82,6 +95,10 @@ export async function getAppSettings(): Promise<AppSettingsValues> {
     preloadModels: row.preloadModels ?? fallback.preloadModels,
     warmModelsOnStartup:
       row.warmModelsOnStartup ?? fallback.warmModelsOnStartup,
+    defaultModelName: row.defaultModelName?.trim() || null,
+    defaultDecisionModelName: row.defaultDecisionModelName?.trim() || null,
+    defaultVisionModelName: row.defaultVisionModelName?.trim() || null,
+    defaultOcrModelName: row.defaultOcrModelName?.trim() || null,
     updatedAt: row.updatedAt,
   };
 }
@@ -125,6 +142,22 @@ export async function updateAppSettings(
       input.warmModelsOnStartup === undefined
         ? current.warmModelsOnStartup
         : input.warmModelsOnStartup,
+    defaultModelName:
+      input.defaultModelName === undefined
+        ? current.defaultModelName
+        : input.defaultModelName?.trim() || null,
+    defaultDecisionModelName:
+      input.defaultDecisionModelName === undefined
+        ? current.defaultDecisionModelName
+        : input.defaultDecisionModelName?.trim() || null,
+    defaultVisionModelName:
+      input.defaultVisionModelName === undefined
+        ? current.defaultVisionModelName
+        : input.defaultVisionModelName?.trim() || null,
+    defaultOcrModelName:
+      input.defaultOcrModelName === undefined
+        ? current.defaultOcrModelName
+        : input.defaultOcrModelName?.trim() || null,
     updatedAt: new Date(),
   };
 
@@ -154,6 +187,10 @@ export async function updateAppSettings(
     preloadModels: row.preloadModels ?? defaults().preloadModels,
     warmModelsOnStartup:
       row.warmModelsOnStartup ?? defaults().warmModelsOnStartup,
+    defaultModelName: row.defaultModelName?.trim() || null,
+    defaultDecisionModelName: row.defaultDecisionModelName?.trim() || null,
+    defaultVisionModelName: row.defaultVisionModelName?.trim() || null,
+    defaultOcrModelName: row.defaultOcrModelName?.trim() || null,
     updatedAt: row.updatedAt,
   };
 }

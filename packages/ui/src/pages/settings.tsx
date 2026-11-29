@@ -62,7 +62,7 @@ function SettingsPageContent() {
     <PageContainer>
       <PageHeader
         title="Settings"
-        description="Configure the Ollama and Whisper services used by this installation."
+        description="Configure the Ollama and Whisper services and the default models used by every account."
       />
 
       <AppSettingsForm
@@ -79,6 +79,10 @@ function SettingsPageContent() {
           ollamaKeepAlive: settings.ollamaKeepAlive ?? null,
           preloadModels: settings.preloadModels ?? true,
           warmModelsOnStartup: settings.warmModelsOnStartup ?? false,
+          defaultModelName: settings.defaultModelName ?? null,
+          defaultDecisionModelName: settings.defaultDecisionModelName ?? null,
+          defaultVisionModelName: settings.defaultVisionModelName ?? null,
+          defaultOcrModelName: settings.defaultOcrModelName ?? null,
         }}
         onSaved={() => setSaved(true)}
         onDirty={() => setSaved(false)}

@@ -31,10 +31,13 @@ services:
       # Linux host without /dev/dxg.
       - /usr/lib/wsl/lib:/usr/lib/wsl/lib
     environment:
+      # One slot at 16k context keeps vision/OCR models around 3-4 GB instead
+      # of ~11 GB. Allow up to four models because a run can use generation,
+      # decision, vision, and OCR at the same time.
       OLLAMA_MAX_LOADED_MODELS: 4
-      OLLAMA_KEEP_ALIVE: 30m
-      OLLAMA_NUM_PARALLEL: 2
-      OLLAMA_CONTEXT_LENGTH: 64000
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_CONTEXT_LENGTH: 16384
       LD_LIBRARY_PATH: /usr/lib/wsl/lib
     devices:
       - /dev/dxg:/dev/dxg

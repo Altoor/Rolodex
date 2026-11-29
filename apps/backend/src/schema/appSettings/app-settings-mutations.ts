@@ -20,6 +20,10 @@ builder.mutationType({
         ollamaKeepAlive: t.arg.string({ required: false }),
         preloadModels: t.arg.boolean({ required: false }),
         warmModelsOnStartup: t.arg.boolean({ required: false }),
+        defaultModelName: t.arg.string({ required: false }),
+        defaultDecisionModelName: t.arg.string({ required: false }),
+        defaultVisionModelName: t.arg.string({ required: false }),
+        defaultOcrModelName: t.arg.string({ required: false }),
       },
       resolve: async (_root, args, ctx) => {
         requireUserId(ctx);
@@ -32,6 +36,10 @@ builder.mutationType({
           ollamaKeepAlive: args.ollamaKeepAlive,
           preloadModels: args.preloadModels ?? undefined,
           warmModelsOnStartup: args.warmModelsOnStartup ?? undefined,
+          defaultModelName: args.defaultModelName,
+          defaultDecisionModelName: args.defaultDecisionModelName,
+          defaultVisionModelName: args.defaultVisionModelName,
+          defaultOcrModelName: args.defaultOcrModelName,
         });
 
         // Endpoint/keep-alive changes invalidate the in-process warm state.

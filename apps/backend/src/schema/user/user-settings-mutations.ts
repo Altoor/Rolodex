@@ -13,6 +13,7 @@ builder.mutationType({
         defaultModelName: t.arg.string(),
         defaultDecisionModelName: t.arg.string(),
         defaultVisionModelName: t.arg.string(),
+        defaultOcrModelName: t.arg.string(),
       },
       resolve: async (_root, args, ctx) => {
         const user = (ctx as any).user;
@@ -29,6 +30,7 @@ builder.mutationType({
           defaultModelName: args.defaultModelName,
           defaultDecisionModelName: args.defaultDecisionModelName,
           defaultVisionModelName: args.defaultVisionModelName,
+          defaultOcrModelName: args.defaultOcrModelName,
         });
       },
     }),

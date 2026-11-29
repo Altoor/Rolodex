@@ -12,6 +12,7 @@ export const ME = gql(/* GraphQL */ `
         defaultModelName
         defaultDecisionModelName
         defaultVisionModelName
+        defaultOcrModelName
       }
     }
   }

@@ -23,6 +23,16 @@ export const AppSettings = builder
       ollamaKeepAlive: t.exposeString("ollamaKeepAlive", { nullable: true }),
       preloadModels: t.exposeBoolean("preloadModels"),
       warmModelsOnStartup: t.exposeBoolean("warmModelsOnStartup"),
+      defaultModelName: t.exposeString("defaultModelName", { nullable: true }),
+      defaultDecisionModelName: t.exposeString("defaultDecisionModelName", {
+        nullable: true,
+      }),
+      defaultVisionModelName: t.exposeString("defaultVisionModelName", {
+        nullable: true,
+      }),
+      defaultOcrModelName: t.exposeString("defaultOcrModelName", {
+        nullable: true,
+      }),
       updatedAt: t.field({
         type: "DateTime",
         nullable: true,

@@ -11,6 +11,10 @@ export const APP_SETTINGS = gql(/* GraphQL */ `
       ollamaKeepAlive
       preloadModels
       warmModelsOnStartup
+      defaultModelName
+      defaultDecisionModelName
+      defaultVisionModelName
+      defaultOcrModelName
       updatedAt
     }
   }
