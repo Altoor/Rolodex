@@ -5,9 +5,17 @@ import {
   getOllamaKeepAlive,
   getVisionModelForUser,
 } from "@repo/ai";
+import sharp from "sharp";
 import { ToolInputError } from "../../../model";
 import { readFileBuffer } from "./storage";
 import { withUserState } from "./user-state";
+import {
+  parseImageQuality,
+  parseMaxImageEdge,
+  parseVisionExecution,
+  settleSequentially,
+  shouldDownscale,
+} from "./vision-config";
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -21,6 +29,22 @@ const VISION_TIMEOUT_MS = envInt("VISION_TIMEOUT_MS", 120_000);
 
 /** Loading a large vision model can take much longer than one inference. */
 const MODEL_LOAD_TIMEOUT_MS = envInt("MODEL_LOAD_TIMEOUT_MS", 300_000);
+
+/**
+ * Two different models running concurrently divide the CPU and are slower than
+ * running them one after the other. Parallel stays opt-in for hosts with a GPU
+ * and enough memory for both models.
+ */
+const VISION_EXECUTION = parseVisionExecution(process.env.VISION_EXECUTION);
+
+/** Longest edge before an image is downscaled for the model. Zero disables it. */
+const VISION_MAX_IMAGE_EDGE = parseMaxImageEdge(
+  process.env.VISION_MAX_IMAGE_EDGE,
+);
+
+const VISION_IMAGE_QUALITY = parseImageQuality(
+  process.env.VISION_IMAGE_QUALITY,
+);
 
 export interface ImageVisionResult {
   model: string;
@@ -86,6 +110,44 @@ interface VisionPreparation {
 }
 
 /**
+ * Shrinks an image before inference. Ollama resizes to the model's vision
+ * budget anyway, so sending a 12 MP phone photo only adds decode time. Stored
+ * files are never modified; failures fall back to the original bytes.
+ */
+async function downscaleImage(buffer: Buffer): Promise<Buffer> {
+  if (VISION_MAX_IMAGE_EDGE <= 0) return buffer;
+
+  try {
+    const image = sharp(buffer, { failOn: "none" });
+    const metadata = await image.metadata();
+
+    if (
+      !shouldDownscale(
+        metadata.width ?? 0,
+        metadata.height ?? 0,
+        VISION_MAX_IMAGE_EDGE,
+      )
+    ) {
+      return buffer;
+    }
+
+    return await image
+      .rotate()
+      .resize({
+        width: VISION_MAX_IMAGE_EDGE,
+        height: VISION_MAX_IMAGE_EDGE,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: VISION_IMAGE_QUALITY })
+      .toBuffer();
+  } catch (err) {
+    console.warn(`[vision] could not downscale image: ${errorMessage(err)}`);
+    return buffer;
+  }
+}
+
+/**
  * Resolves the image bytes, client, and keep-alive once for all requested
  * outputs. Models are resolved per request kind, because descriptions and OCR
  * can use different models.
@@ -94,9 +156,10 @@ async function prepareVision(
   file: ImageFile,
   options: { maxBytes?: number },
 ): Promise<VisionPreparation> {
-  const buffer = await readFileBuffer(file.relativePath, {
+  const original = await readFileBuffer(file.relativePath, {
     maxBytes: options.maxBytes,
   });
+  const buffer = await downscaleImage(original);
   const client = await getOllamaClient();
   const keepAlive = await getOllamaKeepAlive();
 
@@ -176,31 +239,36 @@ export async function describeImageTexts(
     }),
   );
 
-  const results = await Promise.allSettled(
-    activeRequests.map(async (request) => {
-      const model = modelByKind.get(request.kind)!;
-      const prompt =
-        request.prompt?.trim() || defaultVisionPrompt(request.kind);
-      const response = await withTimeout(
-        client.generate({
-          model,
-          prompt: withUserState(prompt, options.userState),
-          images: [buffer.toString("base64")],
-          stream: false,
-          ...keepAliveOption,
-        }),
-        VISION_TIMEOUT_MS,
-        `vision request timed out after ${VISION_TIMEOUT_MS / 1000}s`,
-      );
+  const image = buffer.toString("base64");
+  const runRequest = async (
+    request: ImageVisionRequest,
+  ): Promise<ImageVisionResult> => {
+    const model = modelByKind.get(request.kind)!;
+    const prompt = request.prompt?.trim() || defaultVisionPrompt(request.kind);
+    const response = await withTimeout(
+      client.generate({
+        model,
+        prompt: withUserState(prompt, options.userState),
+        images: [image],
+        stream: false,
+        ...keepAliveOption,
+      }),
+      VISION_TIMEOUT_MS,
+      `vision request timed out after ${VISION_TIMEOUT_MS / 1000}s`,
+    );
 
-      const responseText = response.response?.trim();
-      if (!responseText) {
-        throw new ToolInputError(`Vision model "${model}" returned no text`);
-      }
+    const responseText = response.response?.trim();
+    if (!responseText) {
+      throw new ToolInputError(`Vision model "${model}" returned no text`);
+    }
 
-      return { model, text: responseText, kind: request.kind };
-    }),
-  );
+    return { model, text: responseText, kind: request.kind };
+  };
+
+  const results =
+    VISION_EXECUTION === "parallel"
+      ? await Promise.allSettled(activeRequests.map(runRequest))
+      : await settleSequentially(activeRequests, runRequest);
 
   for (const [index, result] of results.entries()) {
     if (result.status === "rejected") {

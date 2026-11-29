@@ -237,6 +237,23 @@ inference budget by `VISION_TIMEOUT_MS` (default 120000). Warmup is
 deduplicated per model, so description and OCR share a load when they use the
 same model, and a failed warmup is only logged.
 
+Descriptions and OCR run **one after the other** by default. Two different
+models running at once divide the CPU and are measurably slower on a CPU-only
+host, so concurrency is opt-in for hosts with a GPU and enough memory for both
+models:
+
+- `VISION_EXECUTION=serial|parallel` (default `serial`). Parallel only helps
+  when the description and OCR models are different; `OLLAMA_NUM_PARALLEL=1`
+  already serializes requests to the same model.
+- `VISION_MAX_IMAGE_EDGE` (default `1600`). Images are downscaled to this
+  longest edge before inference, which cuts vision-token and decode time. Set
+  `0` to send originals. On a small host try `1024`; extract quality is
+  usually unchanged because Ollama caps vision tokens anyway.
+- `VISION_IMAGE_QUALITY` (default `88`). JPEG quality for re-encoded images.
+
+Downscaling only affects the bytes sent to the model; the stored file is never
+modified, and a resize failure falls back to the original image.
+
 ### Tool config templates
 
 Every tool config string can reference earlier toolState with `{{path}}`, for

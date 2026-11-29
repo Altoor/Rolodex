@@ -145,3 +145,23 @@ per-user fields as overrides, and split OCR from image description.
       `pnpm lint` (8/8 tasks).
 - [x] Verify against a temporary database: installation defaults apply to users
       without overrides, user overrides win, and OCR falls back to vision.
+
+## Vision execution and image downscaling
+
+Description and OCR currently ran concurrently, which is slower on CPU-only
+hosts because two models compete for cores. Serial is the safer default across
+an 8 GB Raspberry Pi and a NAS with a GTX 1070.
+
+- [x] Run vision requests sequentially by default; add
+      `VISION_EXECUTION=parallel` as an opt-in for GPU hosts.
+- [x] Downscale images before inference with `sharp`
+      (`VISION_MAX_IMAGE_EDGE`, default 1600; `0` disables) and
+      `VISION_IMAGE_QUALITY` (default 88). Stored files are untouched.
+- [x] Fall back to the original bytes if resizing fails.
+- [x] Add `vision-config` unit tests for execution, edge, quality, and
+      sequential settlement.
+- [x] Document the new environment variables and allow `sharp` builds.
+- [x] Run `pnpm install`, `pnpm test` (192 passed), `pnpm check-types` (11/11),
+      and `pnpm lint` (8/8).
+- [x] End-to-end check against the dev database: serial description + OCR on
+      `recipe/Opskrift.jpeg` returned both fields with no warning.

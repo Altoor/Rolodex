@@ -15,7 +15,8 @@
     "@repo/ai": "workspace:*",
     "@repo/db": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.4",
-    "ollama": "^0.6.4"
+    "ollama": "^0.6.4",
+    "sharp": "^0.35.4"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

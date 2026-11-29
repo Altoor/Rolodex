@@ -349,6 +349,14 @@ and finally falls back to the vision model. There is no silent fallback to a
 text-only generation model; if no vision or OCR model is configured, the tool
 returns a warning that explains what to set.
 
+When both outputs are requested, they run sequentially by default. Two
+different models competing for the same CPU are slower than running them one at
+a time; set `VISION_EXECUTION=parallel` only when the host has a GPU and room
+for both models. Images are downscaled to `VISION_MAX_IMAGE_EDGE` (default
+`1600`, `0` disables) before being sent, which reduces vision tokens without
+changing the stored file. `VISION_IMAGE_QUALITY` controls the re-encode quality
+(default `88`).
+
 A typical image flow writes the description and OCR into one metadata field
 without an extra model call:
 
