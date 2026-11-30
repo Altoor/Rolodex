@@ -210,7 +210,7 @@ hardcoded list of additive DDL.
 
 ### 8. Choice option defaults
 
-**Status:** `🔵 Ready` — branch: `feature/choice-option-defaults`
+**Status:** `🟢 Done` — branch: `feature/choice-option-defaults` — merged PR to main: (pending)
 
 - [ ] When an option is added to a choice decision, automatically create the
       matching result branch on the referencing choice task.
