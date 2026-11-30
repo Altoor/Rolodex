@@ -16,6 +16,7 @@ export interface FileEntry {
   path: string;
   ownerId: number | null;
   private: boolean;
+  readOnly: boolean;
   root: boolean;
   fileType: FileType | null;
   mimeType: string | null;
@@ -58,6 +59,7 @@ export function toFileEntry(
     path: fragment.path,
     ownerId: fragment.ownerId ?? null,
     private: fragment.private ?? false,
+    readOnly: fragment.readOnly ?? false,
     root: fragment.root ?? false,
     fileType: fragment.fileType,
     mimeType: fragment.mimeType,

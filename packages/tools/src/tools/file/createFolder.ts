@@ -1,7 +1,12 @@
 import type { Tool, ToolDefinition } from "../../model";
+import { ToolInputError } from "../../model";
 import { mergeToolInput, readString, requireNonEmptyString } from "../../utils";
 import { asToolInputError } from "./services/errors";
 import { toFileEntryRef } from "./services/dto";
+import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+} from "./services/access";
 import { createFolderEntry } from "./services/folders";
 import { resolveParentFolderFromInput } from "./services/resolve";
 
@@ -55,6 +60,17 @@ export const createFolderTool: Tool = {
       const name = requireNonEmptyString(readString(input, "name"), "name");
       const description = readString(input, "description") ?? "";
       const parent = await resolveParentFolderFromInput(context, input);
+
+      // Check the parent folder is writable.
+      if (parent) {
+        const locks = await loadReadOnlyLocks();
+        if (!canWriteFileEntry(parent.relativePath, locks, context.userId)) {
+          throw new ToolInputError(
+            `"${parent.relativePath}" is read-only; only its owner can change it`,
+          );
+        }
+      }
+
       const folder = await createFolderEntry({
         parent,
         name,

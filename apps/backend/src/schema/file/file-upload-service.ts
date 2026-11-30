@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { GraphQLError } from "graphql";
 import {
   deleteEntry,
   ensureTempDirectory,
@@ -13,6 +14,10 @@ import {
   type FileEntryRow,
 } from "@repo/tools/tools/file/services/entry";
 import { publishFileEvent } from "./file-events";
+import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+} from "@repo/tools/tools/file/services/access";
 import { asGraphQLError, badInput } from "./file-errors";
 import { resolveParent } from "./file-entry-service";
 import { indexCreatedFile } from "./file-index-service";
@@ -105,6 +110,17 @@ export async function uploadFilesForApi(
 
   const createdRows: FileEntryRow[] = [];
   const createdPaths: string[] = [];
+
+  // Pre-check the parent folder is writable.
+  if (parent) {
+    const locks = await loadReadOnlyLocks();
+    if (!canWriteFileEntry(parent.relativePath, locks, userId)) {
+      throw new GraphQLError(
+        `"${parent.relativePath}" is read-only; only its owner can change it`,
+        { extensions: { code: "FORBIDDEN" } },
+      );
+    }
+  }
 
   try {
     for (const file of files) {

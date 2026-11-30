@@ -21,6 +21,7 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         content: t.arg.string({ required: false }),
         private: t.arg.boolean({ required: false }),
+        readOnly: t.arg.boolean({ required: false }),
         root: t.arg.boolean({ required: false }),
       },
       resolve: (_root, args, ctx) => {
@@ -32,6 +33,7 @@ builder.mutationType({
           description: args.description,
           content: args.content,
           private: args.private,
+          readOnly: args.readOnly,
           root: args.root,
           userId,
         });
@@ -46,6 +48,7 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         parentId: t.arg.int({ required: false }),
         private: t.arg.boolean({ required: false }),
+        readOnly: t.arg.boolean({ required: false }),
         root: t.arg.boolean({ required: false }),
       },
       resolve: (_root, args, ctx) => {
@@ -58,6 +61,8 @@ builder.mutationType({
           parentIdProvided: "parentId" in args,
           private: args.private,
           privateProvided: "private" in args,
+          readOnly: args.readOnly,
+          readOnlyProvided: "readOnly" in args,
           root: args.root,
           rootProvided: "root" in args,
           userId,
