@@ -103,8 +103,13 @@ jobs:
             echo "Run 'pnpm --filter backend generate' after changing schema.ts"
             exit 1
           fi
-          # Ensure the committed drizzle/ meta/_journal.json exists.
-          test -f drizzle/meta/_journal.json || { echo "missing drizzle/meta/_journal.json"; exit 1; }
+          # Drizzle 1.0-rc5 uses per-folder migrations (migration.sql +
+          # snapshot.json) with no meta/_journal.json. Ensure the baseline
+          # snapshot is present.
+          test -f drizzle/20261130120554_chief_cardiac/snapshot.json || {
+            echo "missing baseline snapshot drizzle/20261130120554_chief_cardiac/snapshot.json";
+            exit 1;
+          }
 
   publish:
     if: github.event_name != 'pull_request'
