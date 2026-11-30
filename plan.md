@@ -152,6 +152,180 @@ hardcoded list of additive DDL.
       it.
 - [ ] Add tests for the automatic branch creation and defaults.
 
+### Read-only files and folders
+
+**Goal:** let an owner mark a file or folder read-only, alongside the existing
+private flag. Other users can still see the entry and read it, but cannot
+rename, move, delete, overwrite its contents, upload into it, or change its
+metadata. The owner keeps write access and can clear the lock. Private keeps its
+current meaning: only the owner can see it at all.
+
+**Current state:**
+
+- `fileEntries` has `isPrivate` and `isRoot`, but no read-only flag.
+- `ownerId` is only populated for private folders
+  (`ownerId: isPrivate ? input.userId : null`); public entries have
+  `ownerId = null`, so there is no record of who created them.
+- `updateFileEntryForApi`, `deleteFileEntryForApi`, and `writeFileTextForApi`
+  only check visibility (`requireLiveEntry`) and foreign private subtrees. Any
+  signed-in user who can see a public entry can rename, move, delete, or
+  overwrite it today.
+- The assistant file tools (`createFile`, `createFolder`, `moveFiles`,
+  `deleteFileEntry`, `updateFileMetadata`, and other writable file tools) use the
+  same two checks, so a GraphQL-only fix would leave the tools able to bypass it.
+- The UI `FileEntry` type and `FolderBadges` know `private` and `root` only.
+
+**Plan:**
+
+- [ ] Add `isReadOnly boolean not null default false` to `fileEntries` in
+      `packages/db/src/schema.ts`, with an `ensure-schema` entry now and a real
+      migration once Drizzle migrations are adopted.
+- [ ] Decide how ownership is recorded for non-private entries. Recommended:
+      always set `ownerId` on create (or add a separate `createdById` so
+      `ownerId` keeps its privacy meaning) and backfill existing rows. Until
+      then, decide whether `ownerId IS NULL` means "anyone may edit" (preserves
+      today's behaviour) or "only admins may edit" (safer), and document it.
+- [ ] Define inheritance: a read-only folder locks its whole subtree for
+      non-owners, using the same path-based ancestor lookup as privacy. Mirror
+      the privacy rule: the nearest ancestor decides, so a writable folder nested
+      inside a read-only tree stays writable.
+- [ ] Support the flag on both files and folders. Keep root rules consistent:
+      only admins manage the root, and decide whether the shared root can be
+      read-only for non-admins.
+- [ ] Add a pure `canWriteFileEntry` rule (viewer, owner, own flag, nearest
+      ancestor lock, admin) next to the existing access rules, and unit test
+      owner, non-owner, admin, null-owner, file, and inherited-folder cases.
+- [ ] Enforce the rule in every write path:
+  - backend: `updateFileEntryForApi` (rename, move, description, privacy, root,
+    read-only), `deleteFileEntryForApi`, `writeFileTextForApi`, and
+    create/upload into a locked folder.
+  - tools: `createFile`, `createFolder`, `moveFiles`, `deleteFileEntry`,
+    `updateFileMetadata`, and any other file tool that writes.
+- [ ] Return a clear `FORBIDDEN` / tool error, for example
+      `"<path>" is read-only; only its owner can change it`.
+- [ ] Expose `readOnly` on the GraphQL `FileEntry`, add it to the
+      `FileEntryFields` fragment, extend the UI `FileEntry` type, and pass it
+      through create/update mutations.
+- [ ] Add the toggle to the file metadata editor next to private/root, visible
+      to the owner only.
+- [ ] Show a lock badge for read-only entries and disable/hide rename, move,
+      delete, overwrite, upload-here, and privacy/root/read-only controls for
+      non-owners, with a tooltip explaining who can unlock it.
+- [ ] Keep private and read-only independent: private read-only is visible only
+      to the owner and writable only by the owner; public read-only is visible
+      to everyone and writable only by the owner.
+- [ ] Add tests for private read-only, public read-only, descendants of a
+      read-only folder, owner bypass, admin behaviour, moving/renaming a locked
+      subtree, and the tool write paths.
+- [ ] Update `README.md`, `plan.md`, and the Files page copy.
+
+**Open questions:**
+
+- The request says read-only applies "for me, as well as all" but also that the
+  owner still can. Default to a shared lock with owner bypass. If an owner-side
+  voluntary lock is also wanted, model it separately (`lockedForOwner`) rather
+  than overloading the same flag.
+- Should admins override read-only? Privacy currently has no admin override, so
+  default to no override unless explicitly requested.
+- Nearest locked ancestor governs, matching privacy. Confirm that a writable
+  folder inside a read-only parent should remain writable by its owner.
+
+**Acceptance criteria:**
+
+- [ ] A non-owner can see a public read-only file/folder and its contents, but
+      every mutating action is rejected by the API and by the assistant tools.
+- [ ] The owner can still rename, move, delete, overwrite, and clear read-only.
+- [ ] Renaming or moving a locked subtree preserves the locks on its descendants.
+- [ ] No write path bypasses the rule (GraphQL, uploads, tools, sync/indexing).
+- [ ] Existing public entries keep working under the chosen null-owner policy.
+
+### Prompt awareness of users and todo assignment
+
+**Goal:** let the `prompt` tool include a compact directory of the other
+accounts (id and display name, no emails) so a model can resolve a name from the
+task state and assign work. Example: the state "remind Maria to pick up the
+trash" should produce a todo whose `actorId` is Maria's, while the caller stays
+the author.
+
+**Current state:**
+
+- The `prompt` tool supports `system`, `includeCurrentTime`/`timeZone`,
+  `useToolState`, and `fields`, but has no account context.
+- `create_todo` always sets both `authorId` and `actorId` to `context.userId`; it
+  has no actor input.
+- The GraphQL `users` query already returns `SimpleUser { id name }` to any
+  signed-in account, so id and name are not new data exposure. Emails are only
+  exposed through `me` and the admin queries.
+- The GraphQL `createTodo` mutation accepts `actor_id`, and `updateTodo` can
+  reassign it. The tools do not expose either behaviour.
+- `todos.actorId` is the assignee; visibility is author-or-actor.
+
+**Plan:**
+
+- [ ] Add a `user-directory` service to `@repo/tools` that returns
+      `{ id, name }[]` sorted deterministically, plus `resolveUserByName`
+      (trimmed, case-insensitive, unique match) and `resolveUserRef` accepting
+      either an id or a name.
+- [ ] Add `formatUserDirectoryContext` / `withUserDirectory` next to
+      `withCurrentTime`. Emit a clearly delimited "Known users" block with
+      `id: name` lines, the caller's own identity, and an instruction to use
+      only the listed ids. Escape newlines and control characters, and treat
+      names as data rather than instructions.
+- [ ] Add `includeUsers: boolean` to the prompt definition and tool, default
+      `false`. When enabled, append the directory to the system prompt; allow it
+      to combine with `includeCurrentTime`. Keep it opt-in to avoid token cost
+      and accidental exposure.
+- [ ] Include the caller as "You are <name>, id <id>" so "remind me" and
+      "assign to me" resolve correctly. Never include emails, admin flags, or
+      password material.
+- [ ] Add optional `actorId` and `actorName` inputs to `create_todo`, defaulting
+      to the caller. `authorId` always stays the caller. Validate ids exist and
+      resolve names uniquely; fail clearly on unknown or ambiguous names instead
+      of silently falling back to self.
+- [ ] Consider the same actor inputs on `update_todo` so an existing todo can be
+      reassigned, matching the GraphQL `updateTodo` mutation.
+- [ ] Return actor id and name in the tool output. `toToolTodo` currently returns
+      only `actorId`; add the name if assignees are shown in the UI.
+- [ ] Document and seed a standard-flow example: state → prompt with
+      `includeUsers: true` and a `fields.actorId` output → `create_todo` with
+      `actorId: "{{actorId}}"`. Document the `actorName` alternative for models
+      that return names.
+- [ ] Update the prompt hints (`promptFieldsHint.tsx`, `toolTaskHints.ts`) and
+      the README/plan docs with the new option.
+- [ ] Add tests:
+  - directory formatting: ordering, caller identity, newline escaping, no email,
+    empty list, and duplicate names.
+  - prompt tool: `includeUsers` on and off, alone and combined with
+    `includeCurrentTime`.
+  - `create_todo`: default self, explicit actor id, name resolution, unknown or
+    ambiguous name, and that the author cannot be spoofed.
+  - an end-to-end flow test for "remind Maria..." assigning Maria.
+- [ ] Keep the directory bounded: cap the list with an explicit truncation note,
+      and fall back to a dedicated `find_user` tool if installations grow large.
+- [ ] Query the directory only when `includeUsers` is enabled.
+
+**Open questions:**
+
+- Should the directory include every account or only accounts the caller may
+  assign? GraphQL already lists every account and accepts any actor id, so
+  default to every account; confirm.
+- Display names are not unique. For duplicates, require an id or ask for
+  clarification rather than guessing.
+- Should exposing the full directory be opt-in per prompt (recommended) or a
+  global setting?
+- Should assigning a todo notify the actor? Out of scope here unless wanted.
+
+**Acceptance criteria:**
+
+- [ ] With `includeUsers: true`, a prompt receives id and name for every account
+      (or the configured subset) plus the caller's identity, with no emails.
+- [ ] Without the flag, prompts are unchanged.
+- [ ] A flow can create a todo whose `actorId` is Maria's while the author is the
+      caller.
+- [ ] Unknown or ambiguous names produce a clear error and never silently assign
+      to the caller.
+- [ ] Existing tools and flows are unaffected.
+
 ### Suggested order
 
 1. Navigation and page cleanup.
@@ -160,3 +334,6 @@ hardcoded list of additive DDL.
 4. Standard flow seeding and versioning.
 5. Evaluation harness.
 6. Choice option defaults (independent; can ship at any point).
+7. Read-only file/folder locks (independent; can ship at any point).
+8. Prompt user-directory context and todo actor assignment (independent; can
+   ship at any point).
