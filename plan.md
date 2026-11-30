@@ -160,7 +160,7 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🔴 Blocked` — branch: `feature/standard-flow-seeding`
+**Status:** `🟡 Doing` — branch: `feature/standard-flow-seeding`
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
 
 - [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
