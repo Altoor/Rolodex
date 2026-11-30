@@ -129,7 +129,7 @@ hardcoded list of additive DDL.
 
 ### 3. Clean up the Tools and Task queue pages
 
-**Status:** `🟡 Doing` — branch: `feature/tools-task-queue-cleanup`
+**Status:** `🟢 Done` — branch: `feature/tools-task-queue-cleanup` — merge into `feature/navigation` first
 **Depends on:** `feature/navigation` (merge into navigation branch)
 
 - [ ] Tools: group and search/filter by category, replace the card grid with a
