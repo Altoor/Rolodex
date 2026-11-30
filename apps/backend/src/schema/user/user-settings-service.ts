@@ -41,6 +41,7 @@ type UpdateSettingsInput = {
   defaultModelName?: string | null;
   defaultDecisionModelName?: string | null;
   defaultVisionModelName?: string | null;
+  defaultOcrModelName?: string | null;
 };
 
 export const updateUserSettings = async (
@@ -65,6 +66,7 @@ export const updateUserSettings = async (
     input.defaultModelName,
     input.defaultDecisionModelName,
     input.defaultVisionModelName,
+    input.defaultOcrModelName,
   ]) {
     if (modelName === undefined || modelName === null) continue;
 
@@ -102,6 +104,9 @@ export const updateUserSettings = async (
         : {}),
       ...(input.defaultVisionModelName !== undefined
         ? { defaultVisionModelName: input.defaultVisionModelName }
+        : {}),
+      ...(input.defaultOcrModelName !== undefined
+        ? { defaultOcrModelName: input.defaultOcrModelName }
         : {}),
       updatedAt: new Date(),
     })

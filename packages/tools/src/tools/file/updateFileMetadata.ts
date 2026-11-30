@@ -2,6 +2,7 @@ import type { Tool, ToolDefinition } from "../../model";
 import { ToolInputError } from "../../model";
 import { mergeToolInput, readString } from "../../utils";
 import { asToolInputError } from "./services/errors";
+import { subtreeHasForeignPrivateEntries } from "./services/access";
 import { toFileEntryRef } from "./services/dto";
 import {
   getFileEntryByPath,
@@ -87,7 +88,10 @@ export const updateFileMetadataTool: Tool = {
           throw new ToolInputError('"parentId" must be a number or null');
         }
 
-        const parent = await resolveParentFolderById(value as number | null);
+        const parent = await resolveParentFolderById(
+          value as number | null,
+          context.userId,
+        );
         parentId = parent?.id ?? null;
         parentPath = parent?.relativePath ?? "";
       }
@@ -103,7 +107,9 @@ export const updateFileMetadataTool: Tool = {
       }
 
       if (newPath !== row.relativePath) {
-        const destination = await getFileEntryByPath(newPath);
+        const destination = await getFileEntryByPath(newPath, {
+          viewerId: context.userId,
+        });
         if (destination && destination.id !== row.id) {
           throw new ToolInputError(`"${newPath}" already exists`);
         }
@@ -112,6 +118,17 @@ export const updateFileMetadataTool: Tool = {
       let updatedRows: FileEntryRow[];
 
       if (newPath !== row.relativePath) {
+        if (
+          await subtreeHasForeignPrivateEntries(
+            row.relativePath,
+            context.userId,
+          )
+        ) {
+          throw new ToolInputError(
+            `"${row.relativePath}" contains private entries owned by another user`,
+          );
+        }
+
         await moveEntry(row.relativePath, newPath);
 
         try {
@@ -120,6 +137,7 @@ export const updateFileMetadataTool: Tool = {
             row.relativePath,
             newPath,
             { name, parentId, description },
+            { viewerId: context.userId },
           );
         } catch (err) {
           // Best-effort rollback so disk and DB do not drift apart.
@@ -153,6 +171,7 @@ export const updateFileMetadataTool: Tool = {
 
       const updatedRow =
         updatedRows.find((candidate) => candidate.id === row.id) ?? row;
+      updatedRow.isRootForViewer = row.isRootForViewer;
       const ref = toFileEntryRef(updatedRow);
 
       if (updatedRow.kind === "file") {

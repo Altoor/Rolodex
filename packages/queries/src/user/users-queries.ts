@@ -6,12 +6,14 @@ export const ME = gql(/* GraphQL */ `
       email
       id
       name
+      isAdmin
       settings {
         defaultTaskId
         autoImprovement
         defaultModelName
         defaultDecisionModelName
         defaultVisionModelName
+        defaultOcrModelName
       }
     }
   }

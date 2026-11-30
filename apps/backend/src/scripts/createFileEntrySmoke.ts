@@ -102,7 +102,9 @@ async function main(): Promise<void> {
   });
   await saveFileEntryWithEmbedding(fileRow);
 
-  const readBack = await getFileEntryByPath(filePath);
+  const readBack = await getFileEntryByPath(filePath, {
+    bypassAccess: true,
+  });
   if (!readBack) throw new Error("file entry was not persisted");
 
   console.info(
@@ -128,7 +130,10 @@ async function main(): Promise<void> {
   await hardDeleteFileEntryRow(folderRow.id);
   await deleteEntry(folderPath, { recursive: true });
 
-  const after = await getFileEntryByPath(filePath, { includeDeleted: true });
+  const after = await getFileEntryByPath(filePath, {
+    includeDeleted: true,
+    bypassAccess: true,
+  });
   if (after) throw new Error("cleanup left a DB row behind");
 
   console.info("Smoke test complete.");

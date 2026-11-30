@@ -7,6 +7,11 @@ export type HashMode = "auto" | "always" | "never";
 export interface SyncFileTreeOptions {
   /** Optional subtree relative to FILES_ROOT. Defaults to the whole root. */
   path?: string;
+  /**
+   * Viewer used to scope the disk manifest and DB snapshot. When omitted the
+   * sync runs with system access (scripts and trusted internal work only).
+   */
+  viewerId?: number;
   /** Persist changes to the database. Defaults to true. */
   apply?: boolean;
   /** Include unchanged entries in the report list. Defaults to false. */
@@ -59,6 +64,8 @@ export interface SyncOptions {
   maxEntries: number;
   maxHashBytes: number;
   rootPath: string;
+  /** Undefined means system access. */
+  viewerId?: number;
 }
 
 export interface InBoth {

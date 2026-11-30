@@ -1,13 +1,18 @@
-import { isNull } from "drizzle-orm";
+import { and, isNull } from "drizzle-orm";
 import { db, fileEntries } from "@repo/db";
 import type { FileEntryRow } from "../entry";
+import {
+  accessibleFileEntryCondition,
+  isPathVisibleToViewer,
+  loadPrivateFolders,
+} from "../access";
+import { isInternalPath, normalizeRelativePath } from "../paths";
 import {
   DEFAULT_MAX_ENTRIES,
   buildManifest,
   type ManifestEntry,
   type ManifestResult,
 } from "../manifest";
-import { normalizeRelativePath } from "../paths";
 import type { DetectedFileType } from "../type";
 import type {
   FileMove,
@@ -65,6 +70,7 @@ export async function createSyncContext(
     maxEntries: options.maxEntries ?? DEFAULT_MAX_ENTRIES,
     maxHashBytes: options.maxHashBytes ?? DEFAULT_MAX_HASH_BYTES,
     rootPath: options.path ? normalizeRelativePath(options.path) : "",
+    viewerId: options.viewerId,
   };
 
   const manifest = await buildManifest({
@@ -72,16 +78,27 @@ export async function createSyncContext(
     maxEntries: resolved.maxEntries,
   });
 
-  const manifestByPath = new Map(
-    manifest.entries.map((entry) => [entry.relativePath, entry]),
+  // Hide private/internal paths before hashing, type detection, moves and
+  // apply. Filtering only the final report would still read other users'
+  // files and rewrite their rows.
+  const visibleManifest = await filterManifestForViewer(
+    manifest,
+    resolved.viewerId,
   );
-  const snapshotRows = await loadLiveEntries(manifest.rootPath);
+
+  const manifestByPath = new Map(
+    visibleManifest.entries.map((entry) => [entry.relativePath, entry]),
+  );
+  const snapshotRows = await loadLiveEntries(
+    resolved.rootPath,
+    resolved.viewerId,
+  );
   const dbByPath = new Map(snapshotRows.map((row) => [row.relativePath, row]));
   const idByPath = new Map(
     snapshotRows.map((row) => [row.relativePath, row.id]),
   );
   const { diskOnly, dbOnly, inBothByPath, kindChangeByPath } = classify(
-    manifest.entries,
+    visibleManifest.entries,
     snapshotRows,
     dbByPath,
     manifestByPath,
@@ -89,7 +106,7 @@ export async function createSyncContext(
 
   return {
     options: resolved,
-    manifest,
+    manifest: visibleManifest,
     manifestByPath,
     snapshotRows,
     dbByPath,
@@ -112,16 +129,56 @@ export async function createSyncContext(
     report: {
       counts: { added: 0, changed: 0, moved: 0, deleted: 0, unchanged: 0 },
       entries: [],
-      warnings: [...manifest.warnings],
+      warnings: [...visibleManifest.warnings],
     },
   };
 }
 
-async function loadLiveEntries(rootPath: string): Promise<FileEntryRow[]> {
+/**
+ * Removes internal and hidden private paths from the manifest. The manifest is
+ * the input for hashing, type detection, move matching and apply, so this is
+ * the earliest point that keeps a scan from touching another user's files.
+ */
+async function filterManifestForViewer(
+  manifest: ManifestResult,
+  viewerId: number | undefined,
+): Promise<ManifestResult> {
+  if (viewerId === undefined) {
+    return {
+      ...manifest,
+      entries: manifest.entries.filter(
+        (entry) => !isInternalPath(entry.relativePath),
+      ),
+    };
+  }
+
+  const folders = await loadPrivateFolders();
+
+  return {
+    ...manifest,
+    entries: manifest.entries.filter(
+      (entry) =>
+        !isInternalPath(entry.relativePath) &&
+        isPathVisibleToViewer(entry.relativePath, folders, viewerId),
+    ),
+  };
+}
+
+async function loadLiveEntries(
+  rootPath: string,
+  viewerId?: number,
+): Promise<FileEntryRow[]> {
   const rows = await db
     .select()
     .from(fileEntries)
-    .where(isNull(fileEntries.deletedAt));
+    .where(
+      and(
+        isNull(fileEntries.deletedAt),
+        viewerId === undefined
+          ? undefined
+          : accessibleFileEntryCondition(viewerId),
+      ),
+    );
 
   if (!rootPath) return rows;
 

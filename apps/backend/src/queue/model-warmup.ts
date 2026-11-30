@@ -3,6 +3,7 @@ import {
   EMBEDDING_MODEL,
   getDecisionModelForUser,
   getModelForUser,
+  getOcrModelForUser,
   getVisionModelForUser,
   warmModelInBackground,
   type WarmupKind,
@@ -113,6 +114,16 @@ async function resolveModel(
         // No vision model configured; the tool will report that itself.
         return undefined;
       }
+    case "ocr":
+      try {
+        return {
+          model: await getOcrModelForUser(row.queued_by),
+          kind: "generate",
+        };
+      } catch {
+        // No OCR/vision model configured; the tool will report that itself.
+        return undefined;
+      }
     case "generation":
       return {
         model:
@@ -143,21 +154,28 @@ export async function warmConfiguredModels(): Promise<void> {
     const settings = await getAppSettings();
     if (!settings.preloadModels || !settings.warmModelsOnStartup) return;
 
-    const users = await db.query.userSettings.findMany();
     const warmups: ModelWarmup[] = [];
 
+    // Installation-wide defaults apply when a user has no override, so warm
+    // them even if nobody has saved personal settings yet.
+    for (const model of [
+      settings.defaultModelName,
+      settings.defaultDecisionModelName,
+      settings.defaultVisionModelName,
+      settings.defaultOcrModelName,
+    ]) {
+      if (model) warmups.push({ model, kind: "generate" });
+    }
+
+    const users = await db.query.userSettings.findMany();
     for (const user of users) {
-      if (user.defaultModelName) {
-        warmups.push({ model: user.defaultModelName, kind: "generate" });
-      }
-      if (user.defaultDecisionModelName) {
-        warmups.push({
-          model: user.defaultDecisionModelName,
-          kind: "generate",
-        });
-      }
-      if (user.defaultVisionModelName) {
-        warmups.push({ model: user.defaultVisionModelName, kind: "generate" });
+      for (const model of [
+        user.defaultModelName,
+        user.defaultDecisionModelName,
+        user.defaultVisionModelName,
+        user.defaultOcrModelName,
+      ]) {
+        if (model) warmups.push({ model, kind: "generate" });
       }
     }
 

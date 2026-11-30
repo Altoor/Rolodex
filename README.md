@@ -14,8 +14,32 @@ npx create-turbo@latest -e with-tailwind
 
 Files live in a shared `files/` directory at the repository root. Set
 `FILES_ROOT` to an absolute path to use a different location; the backend
-creates it on startup. Uploads and tool-created entries are indexed in the
+creates it on startup. In Docker the backend always uses `/app/files`; point
+the host side at another folder or volume with `ROLODEX_FILES_DIR` (for Unraid,
+see `unraid.env.example`). Uploads and tool-created entries are indexed in the
 `fileEntries` table, and the web app at `/files` browses that index.
+
+### Private and root folders
+
+A folder can be marked **Private** by its owner from the file metadata editor.
+Only that user can see the folder or anything below it through GraphQL, file
+tools, downloads, uploads, or live updates. Other users' task flows cannot
+search or resolve it. Privacy is inherited through the path, so moving a folder
+into or out of a private tree updates its descendants automatically.
+
+A folder can also be marked **Root**. Roots are personal: each account can
+select one folder as its own search and create root, and the same folder can be
+the root for several accounts. Marking a new root replaces only that user's
+previous root; another user's selection is unaffected. A root may be public or
+private, because it is only used by the account that selected it. When a root
+exists, `find_file`, `find_files`, `find_folder`, and `find_folders` treat it as
+the workspace root and only search inside its subtree. With no root folder they
+search the whole accessible tree. Explicit ids and paths in tool state still
+work, subject to the private-folder check.
+
+`create_file` and `create_folder` use the caller's root folder as their default
+destination. With a root they create inside it; with no root they use the
+files-tree root.
 
 ### Indexing
 
@@ -67,6 +91,8 @@ subscription drops.
   returned without absolute paths.
 - Browser auth tokens expire after 7 days by default
   (`AUTH_TOKEN_TTL_SECONDS`).
+- Private folders and their descendants are filtered from GraphQL, search,
+  scans, downloads, uploads, and live updates for every other user.
 
 ## Assisted runs
 
@@ -148,10 +174,17 @@ in parallel. If a prioritized task is non-parallel, the queue stops starting new
 parallel work, lets the in-flight steps drain, then runs the prioritized task
 alone. Ordering is prioritize, then parallel-capable, then oldest first.
 
+## Accounts and administrators
+
+The first account created on a fresh installation becomes an administrator.
+Administrators can promote or demote other accounts from the `/admin` page.
+The last administrator cannot be demoted, so installation access is never
+locked out. The Admin nav item and the `/settings` form are admin-only.
+
 ## Service settings
 
 The `/settings` page stores installation-wide endpoints in the singleton
-`appSettings` table:
+`appSettings` table. Only administrators can change them:
 
 - **Ollama API URL** — used by prompts, embeddings, decision models, and model
   management. This can point at a remote Ollama instance.
@@ -171,9 +204,15 @@ The `/settings` page stores installation-wide endpoints in the singleton
   Ollama needs the memory.
 - **Preload models before they run** — on by default. When a queued step needs
   a model, the backend asks Ollama to load it while earlier work finishes.
-- **Preload configured models on startup** — off by default. Warms the users'
-  configured generation, decision, and vision models plus the embedding model
-  once after startup. Keep it off on shared hosts or when VRAM is limited.
+- **Model defaults** — generation, decision, vision, and OCR models used by
+  every account. These are installation-wide defaults; each user can override
+  any of them on `/user`. The generation and decision selects fall back to the
+  built-in models, vision falls back to `VISION_MODEL`, and OCR falls back to
+  `OCR_MODEL` and then the vision model.
+- **Preload configured models on startup** — off by default. Warms the
+  installation and per-user generation, decision, vision, and OCR models plus
+  the embedding model once after startup. Keep it off on shared hosts or when
+  VRAM is limited.
 
 `read_audio_file` accepts `transcribe: true` to send the file to that endpoint.
 By default the run's user state is sent as transcription context too; set
@@ -185,12 +224,14 @@ user. If the table is empty, the backend falls back to `OLLAMA_BASE_URL`,
 
 `read_image_file` supports `describe: true`, `ocr: true`, or a custom `prompt`.
 `describe` writes a `description` string, `ocr` writes an `ocr` string, and
-setting both makes two vision calls so later tools can reference the fields
-separately. The model comes from the user's **Vision model** setting on `/user`,
-then the `VISION_MODEL` environment variable. There is no built-in text-only
-fallback: if neither is configured, the tool reports a clear warning and still
-returns the image metadata and preview URL. Vision errors never fail the task,
-and image bytes only enter toolState when `includeBase64: true`.
+setting both makes two model calls so later tools can reference the fields
+separately. Descriptions use the **Vision model**; OCR uses the **OCR model**.
+Both resolve the user's override on `/user`, then the installation default on
+`/settings`, then an environment variable (`VISION_MODEL` or `OCR_MODEL`). OCR
+falls back to the vision model, so a single vision model still covers both. If
+no model is configured, the tool reports a clear warning and still returns the
+image metadata and preview URL. Vision errors never fail the task, and image
+bytes only enter toolState when `includeBase64: true`.
 
 The run's user state is included in the vision prompt by default, so instructions
 such as “These are from Aamans Grønne køkken. Write the book name and page number
@@ -198,12 +239,30 @@ in the description.” reach the vision model. Set `includeState: false` on the
 `read_image_file` task to use only the image and the tool's own prompt.
 
 Ollama loads models lazily, and a cold large vision model can take longer than
-the inference timeout. The backend therefore preloads the vision model as soon
-as an image task is queued (and while the queue is waiting), then waits for the
-load separately before starting the 120s inference timer. The load budget is
-controlled by `MODEL_LOAD_TIMEOUT_MS` (default 300000) and the inference budget
-by `VISION_TIMEOUT_MS` (default 120000). Warmup is deduplicated per model, so
-description and OCR share one load, and a failed warmup is only logged.
+the inference timeout. The backend therefore preloads the vision and OCR models
+as soon as an image task is queued (and while the queue is waiting), then waits
+for each load separately before starting the 120s inference timer. The load
+budget is controlled by `MODEL_LOAD_TIMEOUT_MS` (default 300000) and the
+inference budget by `VISION_TIMEOUT_MS` (default 120000). Warmup is
+deduplicated per model, so description and OCR share a load when they use the
+same model, and a failed warmup is only logged.
+
+Descriptions and OCR run **one after the other** by default. Two different
+models running at once divide the CPU and are measurably slower on a CPU-only
+host, so concurrency is opt-in for hosts with a GPU and enough memory for both
+models:
+
+- `VISION_EXECUTION=serial|parallel` (default `serial`). Parallel only helps
+  when the description and OCR models are different; `OLLAMA_NUM_PARALLEL=1`
+  already serializes requests to the same model.
+- `VISION_MAX_IMAGE_EDGE` (default `1600`). Images are downscaled to this
+  longest edge before inference, which cuts vision-token and decode time. Set
+  `0` to send originals. On a small host try `1024`; extract quality is
+  usually unchanged because Ollama caps vision tokens anyway.
+- `VISION_IMAGE_QUALITY` (default `88`). JPEG quality for re-encoded images.
+
+Downscaling only affects the bytes sent to the model; the stored file is never
+modified, and a resize failure falls back to the original image.
 
 ### Tool config templates
 
@@ -299,26 +358,33 @@ with preview and download actions. `display_block` can force this with
 ## API origin
 
 File uploads, downloads, media previews, and GraphQL all use one backend
-origin. Set `NEXT_PUBLIC_API_ORIGIN` when the API is not reachable at
+origin. Set `API_PUBLIC_ORIGIN` when the API is not reachable at
 `http://<web-host>:4000`, for example:
 
 ```sh
 # apps/web/.env.local
-NEXT_PUBLIC_API_ORIGIN=http://localhost:5454
+API_PUBLIC_ORIGIN=http://localhost:5454
 ```
 
-Trailing slashes are ignored. `NEXT_PUBLIC_*` values are inlined when the web
-app is built, so rebuild after changing it (`pnpm build`, or
-`docker compose -f compose.app.yml up --build`). With Docker, set
-`NEXT_PUBLIC_API_ORIGIN` in `.env`; the compose files pass it to the web build.
-Turbo lists it in `globalEnv`, so a change also invalidates cached builds.
+The web server reads this at runtime, injects it into the page, and the browser
+uses it for every backend request. The web bundle does not bake the origin in at
+build time, so changing the public URL does not require rebuilding. Recreate
+**both** the web and backend containers, because the backend also uses the value
+for outward REST `statusUrl` and `websocketUrl` links. Trailing slashes are
+ignored. With Docker, set `API_PUBLIC_ORIGIN` in `.env`; the compose files pass
+it to both the web and backend containers.
+
+> Migrating from an older checkout: rename `NEXT_PUBLIC_API_ORIGIN` to
+> `API_PUBLIC_ORIGIN`. The old `NEXT_PUBLIC_*` variable is no longer read, so a
+> split-origin deployment that keeps only the old name will silently fall back
+> to the browser-derived origin.
 
 Without the variable the browser keeps the API on port 4000 on the same host
 as the web app. When the web app is served on port 80 or 443, it instead uses
 its own origin, which suits a reverse proxy in front of both apps. Server
 rendering falls back to `http://localhost:4000`.
 
-The outward REST API has its own settings:
+The same value also configures the outward REST API:
 
 - `API_PUBLIC_ORIGIN` sets the base URL returned in `statusUrl` and
   `websocketUrl`, so a spoofed `Host` cannot change those links.
@@ -330,8 +396,10 @@ See `packages/api/README.md` for authentication, limits and operational notes.
 ## Docker Compose
 
 Four standalone compose files are available. All of them include PostgreSQL,
-the backend, and the web app; the backend applies schema changes with
-`drizzle-kit push --force` on startup.
+the backend, and the web app. On startup the backend runs an additive,
+idempotent schema check (fresh databases get a one-time `drizzle-kit push`);
+existing data is never dropped. In a local checkout, run
+`pnpm --filter backend migrate` after pulling a schema change.
 
 ```sh
 # Frontend + backend (+ PostgreSQL)
@@ -348,9 +416,11 @@ docker compose -f compose.full.yml up --build
 ```
 
 The web app is served at `http://localhost:3001` and the API at
-`http://localhost:4000`. The shared `files/` directory is mounted into the
-backend. Compose reads `.env`; `TOKEN_SECRET` is required. Database URLs inside
-the containers use the `postgres` service hostname.
+`http://localhost:4000`. The files workspace is mounted into the backend at
+`/app/files` from `${ROLODEX_FILES_DIR:-./files}`; set `ROLODEX_FILES_DIR` in
+`.env` to keep the workspace on another disk or share. Compose reads `.env`;
+`TOKEN_SECRET` is required. Database URLs inside the containers use the
+`postgres` service hostname.
 
 The bundled Whisper service is [Speaches](https://github.com/speaches-ai/speaches)
 (`ghcr.io/speaches-ai/speaches:latest-cpu`), an OpenAI-compatible
@@ -363,6 +433,105 @@ To use an NVIDIA GPU, set
 with `WHISPER_COMPUTE_TYPE=float16`. The model cache lives in the
 `whisper_data` volume. The Ollama service keeps the WSL2 `/dev/dxg` passthrough
 from the original `compose.yml`; remove those entries on a native Linux host.
+
+## Unraid (published images)
+
+`.github/workflows/publish-images.yml` publishes two `linux/amd64` images to the
+GitHub Container Registry on every push to `main`, on `v*` tags, and on manual
+dispatch:
+
+- `ghcr.io/<owner>/rolodex-backend`
+- `ghcr.io/<owner>/rolodex-web`
+
+Builds are tagged with the commit (`sha-…`), the git/semver tag when present,
+and `latest` on the default branch. `compose.unraid.yml` pulls these images, so
+the Unraid host only needs Docker and Compose Manager Plus, not this repository
+or a build toolchain.
+
+1. **Publish the images.** Merge to `main`, or open **Actions → Publish images →
+   Run workflow** and pick a branch. The manual run publishes `sha-…` tags only
+   outside the default branch.
+
+2. **Let Unraid pull the images.** GHCR packages are private by default. Either
+   set both packages to public in their GitHub package settings, or create a
+   classic PAT with `read:packages` and log in:
+
+   ```sh
+   echo "$GHCR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USER --password-stdin
+   ```
+
+   `/root` on Unraid is temporary, so repeat the login after a reboot, or make
+   the packages public.
+
+3. **Create the stack.** In Compose Manager Plus, create a stack and paste the
+   contents of `compose.unraid.yml` into the stack's `compose.yml` (or rename it
+   to a standard name: `compose.yaml`, `compose.yml`, `docker-compose.yaml`, or
+   `docker-compose.yml`). Compose Manager Plus does not auto-discover
+   `compose.unraid.yml`. Copy `unraid.env.example` to `.env` beside it, fill in
+   the secrets, and set `ROLODEX_IMAGE_PREFIX=ghcr.io/<owner>`. Use hex values
+   for `POSTGRES_PASSWORD` (`openssl rand -hex 16`) and `TOKEN_SECRET`
+   (`openssl rand -hex 32`).
+
+4. **Create the data directories.** Postgres runs as UID/GID `999`:
+
+   ```sh
+   mkdir -p /mnt/user/appdata/rolodex/{pgdata,ollama}
+   mkdir -p /mnt/user/files/rolodex
+   chown -R 999:999 /mnt/user/appdata/rolodex/pgdata
+   ```
+
+   `ROLODEX_DATA_DIR` holds Postgres and Ollama data; `ROLODEX_FILES_DIR` is the
+   files workspace and can point at any array/cache share. Both are required, so
+   a missing value fails the stack instead of writing to the USB flash under
+   `/boot`.
+
+5. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
+   start the stack. Enable HTTPS certificates for the tailnet in the Tailscale
+   admin console, then publish both ports with Tailscale Serve:
+
+   ```sh
+   tailscale serve --bg --https=443  http://127.0.0.1:3001
+   tailscale serve --bg --https=8443 http://127.0.0.1:4000
+   ```
+
+   Set `API_PUBLIC_ORIGIN=https://<host>.<tailnet>.ts.net:8443` and
+   `API_CORS_ORIGINS=https://<host>.<tailnet>.ts.net`, then open
+   `https://<host>.<tailnet>.ts.net/` from a tailnet device.
+
+For direct tailnet access without Serve, set `ROLODEX_BIND_ADDR=0.0.0.0` and:
+
+```sh
+API_PUBLIC_ORIGIN=http://<host>:4000
+API_CORS_ORIGINS=http://<host>:3001
+```
+
+Do not port-forward either port on the router.
+
+The bundled Ollama container is behind the `ollama` Compose profile. The example
+`.env` enables it with `COMPOSE_PROFILES=ollama`; remove that line to skip it and
+point `OLLAMA_BASE_URL` at an existing Ollama server instead.
+
+### Updating
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+`latest` follows `main`. Pin `ROLODEX_TAG=sha-…` or a version tag for
+reproducible deployments; changing the tag is also the rollback path. The
+backend applies additive schema changes on startup, so take a Postgres backup
+before updating:
+
+```sh
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > rolodex-backup.sql
+```
+
+Changing `API_PUBLIC_ORIGIN` needs both the web and backend containers
+recreated (the backend uses it for outward REST links); the web bundle itself is
+deployment-agnostic. The web service waits for the backend health endpoint, which
+only answers after the startup schema check has finished, so the first page
+load cannot race the schema update.
 
 ## What's inside?
 

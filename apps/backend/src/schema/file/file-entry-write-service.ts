@@ -1,3 +1,4 @@
+import { GraphQLError } from "graphql";
 import {
   deleteEntry,
   ensureDirectory,
@@ -15,6 +16,7 @@ import {
   folderContentHash,
   hashFile,
 } from "@repo/tools/tools/file/services/hash";
+import { subtreeHasForeignPrivateEntries } from "@repo/tools/tools/file/services/access";
 import { detectFileTypeFromName } from "@repo/tools/tools/file/services/type";
 import {
   getFileEntryByPath,
@@ -27,6 +29,10 @@ import {
   type FileEntryRow,
 } from "@repo/tools/tools/file/services/entry";
 import { ensureFileType } from "@repo/tools/tools/file/services/fileType";
+import {
+  clearUserRootFolder,
+  setUserRootFolder,
+} from "@repo/tools/tools/file/services/user-roots";
 import { publishFileEvent } from "./file-events";
 import { asGraphQLError, badInput } from "./file-errors";
 import { requireLiveEntry, resolveParent } from "./file-entry-service";
@@ -37,6 +43,23 @@ function assertNameAvailable(
   existing: FileEntryRow | null,
 ): void {
   if (existing) throw badInput(`"${relativePath}" already exists`);
+}
+
+/**
+ * Refuse operations that would rewrite a subtree containing another user's
+ * private entries. The actor cannot see those rows, so silently moving or
+ * deleting them would violate the other user's privacy.
+ */
+async function assertNoForeignPrivateSubtree(
+  relativePath: string,
+  userId: number,
+): Promise<void> {
+  if (await subtreeHasForeignPrivateEntries(relativePath, userId)) {
+    throw new GraphQLError(
+      `"${relativePath}" contains private entries owned by another user`,
+      { extensions: { code: "FORBIDDEN" } },
+    );
+  }
 }
 
 async function directoryChildCount(relativePath: string): Promise<number> {
@@ -56,18 +79,31 @@ export async function createFileEntryForApi(input: {
   name: string;
   description?: string | null;
   content?: string | null;
+  private?: boolean | null;
+  root?: boolean | null;
+  userId: number;
 }): Promise<FileEntryRow> {
   try {
     const name = validateEntryName(input.name);
-    const parent = await resolveParent(input.parentId);
+    const parent = await resolveParent(input.parentId, input.userId);
     const relativePath = joinRelativePath(parent?.relativePath ?? "", name);
 
-    assertNameAvailable(relativePath, await getFileEntryByPath(relativePath));
+    assertNameAvailable(
+      relativePath,
+      await getFileEntryByPath(relativePath, { viewerId: input.userId }),
+    );
+
+    if (input.kind === "file" && (input.private || input.root)) {
+      throw badInput("private and root apply to folders only");
+    }
 
     if (input.kind === "folder") {
       if (await statEntry(relativePath)) {
         throw badInput(`"${relativePath}" already exists`);
       }
+
+      const isPrivate = input.private ?? false;
+      const isRoot = input.root ?? false;
 
       await ensureDirectory(relativePath);
       const stat = await statEntry(relativePath);
@@ -80,11 +116,19 @@ export async function createFileEntryForApi(input: {
           relativePath,
           parentId: parent?.id ?? null,
           description: input.description ?? "",
+          ownerId: isPrivate ? input.userId : null,
+          isPrivate,
           contentHash: folderContentHash([]),
           filesystemModifiedAt: now,
           lastEditedAt: now,
         });
         await saveFileEntryWithEmbedding(row);
+
+        if (isRoot) {
+          await setUserRootFolder(input.userId, row.id);
+          row.isRootForViewer = true;
+        }
+
         publishFileEvent({
           type: "created",
           id: row.id,
@@ -96,6 +140,9 @@ export async function createFileEntryForApi(input: {
         await deleteEntry(relativePath, { recursive: false }).catch(
           () => undefined,
         );
+        await softDeleteFileEntryTree(relativePath, {
+          viewerId: input.userId,
+        }).catch(() => undefined);
         throw err;
       }
     }
@@ -150,9 +197,14 @@ export async function updateFileEntryForApi(input: {
   description?: string | null;
   parentId?: number | null;
   parentIdProvided: boolean;
+  private?: boolean | null;
+  privateProvided: boolean;
+  root?: boolean | null;
+  rootProvided: boolean;
+  userId: number;
 }): Promise<FileEntryRow> {
   try {
-    const row = await requireLiveEntry(input.id);
+    const row = await requireLiveEntry(input.id, input.userId);
     const name =
       input.name !== undefined && input.name !== null
         ? validateEntryName(input.name)
@@ -162,11 +214,43 @@ export async function updateFileEntryForApi(input: {
         ? input.description
         : row.description;
 
+    const isFolder = row.kind === "folder";
+    let isPrivate = isFolder ? row.isPrivate : false;
+    let ownerId = isFolder ? row.ownerId : null;
+
+    if (isFolder && input.privateProvided) {
+      const nextPrivate = input.private ?? false;
+
+      if (!nextPrivate && row.isPrivate && row.ownerId !== input.userId) {
+        throw badInput("only the folder owner can make it public");
+      }
+
+      if (nextPrivate && !row.isPrivate) {
+        await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
+      }
+
+      isPrivate = nextPrivate;
+      ownerId = nextPrivate ? (row.ownerId ?? input.userId) : null;
+    }
+
+    // Root is a personal preference, not a column on the folder. Setting it
+    // replaces only this user's previous root; other users are unaffected.
+    const applyRootChange = async (target: FileEntryRow): Promise<void> => {
+      if (!isFolder || !input.rootProvided) return;
+
+      if (input.root) {
+        await setUserRootFolder(input.userId, target.id);
+      } else {
+        await clearUserRootFolder(input.userId, target.id);
+      }
+      target.isRootForViewer = input.root ?? false;
+    };
+
     let parentId = row.parentId;
     let parentPath = parentRelativePath(row.relativePath);
 
     if (input.parentIdProvided) {
-      const parent = await resolveParent(input.parentId);
+      const parent = await resolveParent(input.parentId, input.userId);
       parentId = parent?.id ?? null;
       parentPath = parent?.relativePath ?? "";
     }
@@ -182,53 +266,73 @@ export async function updateFileEntryForApi(input: {
     }
 
     if (newPath !== row.relativePath) {
-      const destination = await getFileEntryByPath(newPath);
+      await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
+
+      const destination = await getFileEntryByPath(newPath, {
+        viewerId: input.userId,
+      });
       if (destination && destination.id !== row.id) {
         throw badInput(`"${newPath}" already exists`);
       }
 
       await moveEntry(row.relativePath, newPath);
 
+      let root: FileEntryRow;
       try {
         const updated = await moveFileEntryTree(
           row.id,
           row.relativePath,
           newPath,
-          { name, parentId, description },
+          { name, parentId, description, isPrivate, ownerId },
+          { viewerId: input.userId },
         );
 
         for (const changed of updated) {
-          await refreshFileEntryEmbedding(changed.id);
+          await refreshFileEntryEmbedding(changed.id, {
+            viewerId: input.userId,
+          });
         }
 
-        const root = updated.find((candidate) => candidate.id === row.id) ?? row;
-        publishFileEvent({
-          type: "updated",
-          id: root.id,
-          parentId: root.parentId,
-          path: root.relativePath,
-        });
-        return root;
+        root = updated.find((candidate) => candidate.id === row.id) ?? row;
       } catch (err) {
         await moveEntry(newPath, row.relativePath).catch(() => undefined);
         throw err;
       }
+
+      await applyRootChange(root);
+
+      publishFileEvent({
+        type: "updated",
+        id: root.id,
+        parentId: root.parentId,
+        path: root.relativePath,
+      });
+      return root;
     }
 
     const metadataChanged =
       name !== row.name ||
       description !== row.description ||
-      parentId !== row.parentId;
+      parentId !== row.parentId ||
+      isPrivate !== row.isPrivate ||
+      ownerId !== row.ownerId;
 
-    if (!metadataChanged) return row;
+    if (!metadataChanged) {
+      await applyRootChange(row);
+      return row;
+    }
 
     const updated = await updateFileEntryRow(row.id, {
       name,
       description,
       parentId,
+      isPrivate,
+      ownerId,
     });
+    updated.isRootForViewer = row.isRootForViewer ?? false;
+    await applyRootChange(updated);
 
-    await refreshFileEntryEmbedding(updated.id);
+    await refreshFileEntryEmbedding(updated.id, { viewerId: input.userId });
     publishFileEvent({
       type: "updated",
       id: updated.id,
@@ -243,10 +347,13 @@ export async function updateFileEntryForApi(input: {
 
 export async function deleteFileEntryForApi(
   id: number,
-  recursive?: boolean | null,
+  recursive: boolean | null | undefined,
+  userId: number,
 ): Promise<string> {
   try {
-    const row = await requireLiveEntry(id);
+    const row = await requireLiveEntry(id, userId);
+
+    await assertNoForeignPrivateSubtree(row.relativePath, userId);
 
     if (
       row.kind === "folder" &&
@@ -262,7 +369,7 @@ export async function deleteFileEntryForApi(
       await deleteEntry(row.relativePath, { recursive: recursive ?? false });
     }
 
-    await softDeleteFileEntryTree(row.relativePath);
+    await softDeleteFileEntryTree(row.relativePath, { viewerId: userId });
 
     publishFileEvent({
       type: "deleted",
@@ -280,9 +387,10 @@ export async function deleteFileEntryForApi(
 export async function writeFileTextForApi(
   id: number,
   content: string,
+  userId: number,
 ): Promise<FileEntryRow> {
   try {
-    const row = await requireLiveEntry(id);
+    const row = await requireLiveEntry(id, userId);
     const { row: typedRow, detected } = await ensureFileType(row);
 
     if (typedRow.kind !== "file" || detected.fileType !== "plaintext") {

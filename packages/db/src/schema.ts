@@ -1,18 +1,18 @@
-import { boolean } from "drizzle-orm/cockroach-core";
 import { sql } from "drizzle-orm";
 import {
-  integer,
-  text,
-  pgTable,
-  pgEnum,
-  date,
   bigint,
-  json,
-  real,
-  timestamp,
-  uuid,
+  boolean,
+  date,
   index,
+  integer,
+  json,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
   uniqueIndex,
+  uuid,
   vector,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -26,6 +26,11 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").unique().notNull(),
   hashedPassword: text("hashedPassword").notNull(),
+  /**
+   * Installation administrators. The first account created becomes an admin
+   * and can promote/demote other accounts from the admin page.
+   */
+  isAdmin: boolean("isAdmin").default(false).notNull(),
 });
 
 export const todos = pgTable(
@@ -71,8 +76,13 @@ export const fileType = pgEnum("fileType", [
 
 /**
  * One shared tree of files and folders backed by the physical files/ root.
- * `relativePath` is POSIX-style and relative to FILES_ROOT; there is no owner
- * column because the workspace is global.
+ * `relativePath` is POSIX-style and relative to FILES_ROOT.
+ *
+ * Folders can be marked private by their owner. Privacy is inherited through
+ * the path: a row is visible only when no ancestor folder is private for a
+ * different user. Each user can select one of their accessible folders as a
+ * search root through `userSettings.rootFolderId`; a root narrows that user's
+ * task/flow file searches to its subtree.
  */
 export const fileEntries = pgTable(
   "fileEntries",
@@ -86,6 +96,10 @@ export const fileEntries = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     relativePath: text("relativePath").notNull(),
+    ownerId: integer("ownerId").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    isPrivate: boolean("isPrivate").notNull().default(false),
     fileType: fileType("fileType"),
     mimeType: text("mimeType"),
     size: bigint("size", { mode: "number" }),
@@ -111,6 +125,7 @@ export const fileEntries = pgTable(
       .on(table.relativePath)
       .where(sql`"deletedAt" IS NULL`),
     index("file_entries_parent_idx").on(table.parentId),
+    index("file_entries_owner_idx").on(table.ownerId),
     index("file_entries_embedding_idx").using(
       "hnsw",
       table.embedding.op("vector_cosine_ops"),
@@ -549,20 +564,8 @@ export const appSettings = pgTable("appSettings", {
   // Warm model-backed steps before they run, and optionally at startup.
   preloadModels: boolean("preloadModels").default(true).notNull(),
   warmModelsOnStartup: boolean("warmModelsOnStartup").default(false).notNull(),
-  updatedAt: timestamp("updatedAt", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
-
-export const userSettings = pgTable("userSettings", {
-  userId: integer("userId")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
-    onDelete: "set null",
-  }),
-  /** Opt in to assisted runs from the landing page and task builder. */
-  autoImprovement: boolean("autoImprovement").default(false).notNull(),
+  // Installation-wide model defaults. Users may override any of these in their
+  // own settings; null falls back to the built-in or environment default.
   defaultModelName: text("defaultModelName").references(() => models.name, {
     onDelete: "set null",
   }),
@@ -578,7 +581,57 @@ export const userSettings = pgTable("userSettings", {
       onDelete: "set null",
     },
   ),
+  defaultOcrModelName: text("defaultOcrModelName").references(
+    () => models.name,
+    {
+      onDelete: "set null",
+    },
+  ),
   updatedAt: timestamp("updatedAt", { withTimezone: true })
     .defaultNow()
     .notNull(),
 });
+
+export const userSettings = pgTable(
+  "userSettings",
+  {
+    userId: integer("userId")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The viewer's personal search/create root. Shared folders may be roots
+     * for several users; null means the whole accessible tree. */
+    rootFolderId: integer("rootFolderId").references(() => fileEntries.id, {
+      onDelete: "set null",
+    }),
+    defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
+      onDelete: "set null",
+    }),
+    /** Opt in to assisted runs from the landing page and task builder. */
+    autoImprovement: boolean("autoImprovement").default(false).notNull(),
+    defaultModelName: text("defaultModelName").references(() => models.name, {
+      onDelete: "set null",
+    }),
+    defaultDecisionModelName: text("defaultDecisionModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    defaultVisionModelName: text("defaultVisionModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    defaultOcrModelName: text("defaultOcrModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("user_settings_root_folder_idx").on(table.rootFolderId)],
+);

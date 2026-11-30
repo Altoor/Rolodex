@@ -1,6 +1,6 @@
 import { builder, db } from "../builder";
-import { requireUserId } from "../auth";
-import { SimpleUser, User } from "./user";
+import { requireAdmin, requireUserId } from "../auth";
+import { AdminUser, SimpleUser, User } from "./user";
 import { ensureUserSettings } from "./user-settings-service";
 
 builder.queryType({
@@ -10,6 +10,16 @@ builder.queryType({
       resolve: (_query, _root, _args, ctx) => {
         requireUserId(ctx);
         return db.query.users.findMany();
+      },
+    }),
+    adminUsers: t.drizzleField({
+      type: [AdminUser],
+      description: "Every account with its role. Administrators only.",
+      resolve: (_query, _root, _args, ctx) => {
+        requireAdmin(ctx);
+        return db.query.users.findMany({
+          orderBy: (users, { asc }) => [asc(users.id)],
+        });
       },
     }),
     me: t.field({

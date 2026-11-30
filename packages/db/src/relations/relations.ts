@@ -174,6 +174,10 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.userSettings.userId,
       to: r.users.id,
     }),
+    rootFolder: r.one.fileEntries({
+      from: r.userSettings.rootFolderId,
+      to: r.fileEntries.id,
+    }),
     defaultTask: r.one.tasks({
       from: r.userSettings.defaultTaskId,
       to: r.tasks.id,
@@ -188,6 +192,10 @@ export const relations = defineRelations(schema, (r) => ({
     }),
     defaultVisionModel: r.one.models({
       from: r.userSettings.defaultVisionModelName,
+      to: r.models.name,
+    }),
+    defaultOcrModel: r.one.models({
+      from: r.userSettings.defaultOcrModelName,
       to: r.models.name,
     }),
   },

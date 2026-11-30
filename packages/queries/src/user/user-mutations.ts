@@ -19,6 +19,7 @@ export const UPDATE_USER_SETTINGS = gql(/* GraphQL */ `
     $defaultModelName: String
     $defaultDecisionModelName: String
     $defaultVisionModelName: String
+    $defaultOcrModelName: String
   ) {
     updateUserSettings(
       defaultTaskId: $defaultTaskId
@@ -26,6 +27,7 @@ export const UPDATE_USER_SETTINGS = gql(/* GraphQL */ `
       defaultModelName: $defaultModelName
       defaultDecisionModelName: $defaultDecisionModelName
       defaultVisionModelName: $defaultVisionModelName
+      defaultOcrModelName: $defaultOcrModelName
     ) {
       userId
       defaultTaskId
@@ -33,6 +35,7 @@ export const UPDATE_USER_SETTINGS = gql(/* GraphQL */ `
       defaultModelName
       defaultDecisionModelName
       defaultVisionModelName
+      defaultOcrModelName
     }
   }
 `);

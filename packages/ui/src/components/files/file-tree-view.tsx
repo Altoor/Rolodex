@@ -14,6 +14,7 @@ import {
   FileTreeFile,
   FileTreeFolder,
 } from "#components/ui/file-tree";
+import { FolderBadges } from "./atoms/folder-badges";
 import { FileDownloadButton } from "./file-download-button";
 import type { FileEntry, FileTreeNode } from "./types";
 
@@ -81,6 +82,11 @@ export function FileTreeView({
           name={node.name}
           value={value}
           icon={icon}
+          actions={
+            node.private || node.root ? (
+              <FolderBadges entry={node} />
+            ) : undefined
+          }
           open={expandedIds.has(node.id)}
           onOpenChange={(open) => onToggle(node.id, open)}
           dropTarget={dragOverId === node.id}

@@ -31,10 +31,13 @@ services:
       # native Linux host without /dev/dxg.
       - /usr/lib/wsl/lib:/usr/lib/wsl/lib
     environment:
+      # One slot at 16k context keeps vision/OCR models around 3-4 GB instead
+      # of ~11 GB. Allow up to four models because a run can use generation,
+      # decision, vision, and OCR at the same time.
       OLLAMA_MAX_LOADED_MODELS: 4
       OLLAMA_KEEP_ALIVE: 30m
-      OLLAMA_NUM_PARALLEL: 2
-      OLLAMA_CONTEXT_LENGTH: 64000
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_CONTEXT_LENGTH: 16384
       LD_LIBRARY_PATH: /usr/lib/wsl/lib
     devices:
       - /dev/dxg:/dev/dxg
@@ -57,7 +60,7 @@ services:
     ports:
       - "4000:4000"
     volumes:
-      - ./files:/app/files
+      - ${ROLODEX_FILES_DIR:-./files}:/app/files
     depends_on:
       postgres:
         condition: service_healthy
@@ -69,10 +72,9 @@ services:
     build:
       context: .
       target: web
-      args:
-        NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN:-}
     environment:
       PORT: 3001
+      API_PUBLIC_ORIGIN: ${API_PUBLIC_ORIGIN:-}
     ports:
       - "3001:3001"
     depends_on:

@@ -7,3 +7,4 @@ allowBuilds:
   bcrypt: true
   esbuild: true
   "pnpm": true
+  sharp: true

@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { INSTALLED_MODELS } from "@repo/queries/model/model-queries";
+import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
 import { TASKS } from "@repo/queries/tasks/task-queries";
 import { UPDATE_USER_SETTINGS } from "@repo/queries/user/user-mutations";
 import { ME } from "@repo/queries/user/users-queries";
 import { ErrorState } from "#components/feedback/error-state";
 import { Button } from "#components/ui/button";
-import { Checkbox } from "#components/ui/checkbox";
+import { CheckboxField } from "#components/ui/checkbox-field";
 import {
   Card,
   CardContent,
@@ -27,6 +28,7 @@ import {
   SelectValue,
 } from "#components/ui/select";
 import { Spinner } from "#components/ui/spinner";
+import { ModelSelectField } from "../settings/molecules/model-select-field";
 
 const NONE = "__none__";
 
@@ -36,6 +38,7 @@ interface UserSettingsFormProps {
   initialDefaultModelName: string | null;
   initialDefaultDecisionModelName: string | null;
   initialDefaultVisionModelName: string | null;
+  initialDefaultOcrModelName: string | null;
   onSaved?: () => void;
   onDirty?: () => void;
 }
@@ -50,6 +53,7 @@ export function UserSettingsForm({
   initialDefaultModelName,
   initialDefaultDecisionModelName,
   initialDefaultVisionModelName,
+  initialDefaultOcrModelName,
   onSaved,
   onDirty,
 }: UserSettingsFormProps) {
@@ -63,6 +67,7 @@ export function UserSettingsForm({
     loading: modelsLoading,
     error: modelsError,
   } = useQuery(INSTALLED_MODELS);
+  const { data: appSettingsData } = useQuery(APP_SETTINGS);
   const [updateSettings, { loading: saving, error: saveError }] = useMutation(
     UPDATE_USER_SETTINGS,
     { refetchQueries: [ME] },
@@ -83,9 +88,20 @@ export function UserSettingsForm({
   const [defaultVisionModelName, setDefaultVisionModelName] = useState(
     initialDefaultVisionModelName ?? NONE,
   );
+  const [defaultOcrModelName, setDefaultOcrModelName] = useState(
+    initialDefaultOcrModelName ?? NONE,
+  );
 
   const tasks = tasksData?.tasks ?? [];
-  const models = modelsData?.installedModels ?? [];
+  const models = (modelsData?.installedModels ?? []).flatMap((model) =>
+    model.name ? [{ name: model.name }] : [],
+  );
+  const appDefaults = appSettingsData?.appSettings;
+
+  const installationLabel = (
+    model: string | null | undefined,
+    fallback: string,
+  ): string => (model ? `Use installation default (${model})` : fallback);
 
   const save = async () => {
     const { error } = await updateSettings({
@@ -97,6 +113,8 @@ export function UserSettingsForm({
           defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
         defaultVisionModelName:
           defaultVisionModelName === NONE ? null : defaultVisionModelName,
+        defaultOcrModelName:
+          defaultOcrModelName === NONE ? null : defaultOcrModelName,
       },
     });
 
@@ -108,28 +126,20 @@ export function UserSettingsForm({
       <CardHeader>
         <CardTitle>Queue defaults</CardTitle>
         <CardDescription>
-          These settings apply only to your account.
+          These settings override the installation defaults for your account.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <Field orientation="horizontal">
-          <Checkbox
-            checked={autoImprovement}
-            onCheckedChange={(checked) => {
-              setFlowAutoImprovement(checked === true);
-              onDirty?.();
-            }}
-            disabled={saving}
-          />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel>Assisted runs</FieldLabel>
-            <FieldDescription>
-              Start reviewed assisted runs from the landing page or task
-              builder. Each tool or decision step pauses so you can accept it,
-              repair it, or cancel before its effects are committed.
-            </FieldDescription>
-          </div>
-        </Field>
+        <CheckboxField
+          label="Assisted runs"
+          description="Start reviewed assisted runs from the landing page or task builder. Each tool or decision step pauses so you can accept it, repair it, or cancel before its effects are committed."
+          checked={autoImprovement}
+          onCheckedChange={(checked) => {
+            setFlowAutoImprovement(checked);
+            onDirty?.();
+          }}
+          disabled={saving}
+        />
 
         <Field>
           <FieldLabel htmlFor="default-task">Starting task</FieldLabel>
@@ -163,95 +173,100 @@ export function UserSettingsForm({
           </FieldDescription>
         </Field>
 
-        <Field>
-          <FieldLabel htmlFor="default-model">Generation model</FieldLabel>
-          <Select
-            value={defaultModelName}
-            onValueChange={(value) => {
-              setDefaultModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="default-model" className="w-full">
-              <SelectValue placeholder="Use the backend default" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use the backend default</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by prompt-style tools and todo field extraction.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="default-model"
+          label="Generation model"
+          value={defaultModelName}
+          noneValue={NONE}
+          noneLabel={installationLabel(
+            appDefaults?.defaultModelName,
+            "Use the built-in default",
+          )}
+          placeholder="Use the backend default"
+          description="Used by prompt-style tools and todo field extraction. Overrides the installation default."
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultModelName(value);
+            onDirty?.();
+          }}
+        />
 
-        <Field>
-          <FieldLabel htmlFor="default-decision-model">
-            Decision model
-          </FieldLabel>
-          <Select
-            value={defaultDecisionModelName}
-            onValueChange={(value) => {
-              setDefaultDecisionModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="default-decision-model" className="w-full">
-              <SelectValue placeholder="Use the backend default" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use the backend default</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by decision tasks and todo selection (System One).
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="default-decision-model"
+          label="Decision model"
+          value={defaultDecisionModelName}
+          noneValue={NONE}
+          noneLabel={installationLabel(
+            appDefaults?.defaultDecisionModelName,
+            "Use the built-in default",
+          )}
+          placeholder="Use the backend default"
+          description="Used by decision tasks and todo selection (System One). Overrides the installation default."
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultDecisionModelName(value);
+            onDirty?.();
+          }}
+        />
 
-        <Field>
-          <FieldLabel htmlFor="default-vision-model">Vision model</FieldLabel>
-          <Select
-            value={defaultVisionModelName}
-            onValueChange={(value) => {
-              setDefaultVisionModelName(value ?? NONE);
-              onDirty?.();
-            }}
-            disabled={modelsLoading || saving}
-          >
-            <SelectTrigger id="default-vision-model" className="w-full">
-              <SelectValue placeholder="Use VISION_MODEL" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>Use VISION_MODEL</SelectItem>
-                {models.map((model) => (
-                  <SelectItem key={model.name} value={model.name}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Used by image description and OCR. There is no built-in default;
-            configure one here or set <code>VISION_MODEL</code>.
-          </FieldDescription>
-        </Field>
+        <ModelSelectField
+          id="default-vision-model"
+          label="Vision model"
+          value={defaultVisionModelName}
+          noneValue={NONE}
+          noneLabel={installationLabel(
+            appDefaults?.defaultVisionModelName,
+            "Use VISION_MODEL",
+          )}
+          placeholder="Use VISION_MODEL"
+          description={
+            <>
+              Used to describe images. Overrides the installation default. There
+              is no built-in text-only fallback; set a model here, in Settings,
+              or with <code>VISION_MODEL</code>.
+            </>
+          }
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultVisionModelName(value);
+            onDirty?.();
+          }}
+        />
+
+        <ModelSelectField
+          id="default-ocr-model"
+          label="OCR model"
+          value={defaultOcrModelName}
+          noneValue={NONE}
+          noneLabel={
+            appDefaults?.defaultOcrModelName
+              ? `Use installation default (${appDefaults.defaultOcrModelName})`
+              : appDefaults?.defaultVisionModelName
+                ? `Use vision model (${appDefaults.defaultVisionModelName})`
+                : "Use the vision model"
+          }
+          placeholder="Use the vision model"
+          description={
+            <>
+              Used by <code>read_image_file</code> when extracting text.
+              Overrides the installation default; when unset it uses the vision
+              model.
+            </>
+          }
+          models={models}
+          loading={modelsLoading}
+          disabled={saving}
+          onChange={(value) => {
+            setDefaultOcrModelName(value);
+            onDirty?.();
+          }}
+        />
 
         {tasksError ? (
           <ErrorState title="Could not load tasks" error={tasksError} />

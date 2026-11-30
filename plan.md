@@ -1,125 +1,432 @@
-# PR #8 fix plan
+# Rolodex plan
 
-Source: local review of `feature/api` vs `origin/main`. Checked items are implemented in the working tree. Notes call out anything that needs a live database to test.
+## Upcoming updates
 
-## Must fix — authorization (IDOR)
+### Adopt Drizzle migrations and retire `ensure-schema.ts`
 
-- [x] Add a single task-visibility helper (`visibleTaskCondition`, `loadVisibleTask`, `assertTaskVisible`, `assertTasksVisible`, `visibleTaskIds`).
-- [x] Enforce visibility in `getTask`.
-- [x] Enforce visibility in `exportTasksFile` (no ids + explicit ids).
-- [x] Enforce visibility in `createQueuedTask` (and default task).
-- [x] Enforce visibility in `createApiEndpoint` / `updateApiEndpoint` via `TaskNotVisibleError`.
-- [x] Enforce visibility in `updateTask` / `deleteTask`.
-- [x] Enforce visibility in `wireDecisionTargetTask` / target lookup.
-- [x] Enforce visibility in `importTasksFile(reuseExisting)`.
-- [x] Enforce ownership in `completeQueuedTask` / `deleteQueuedTask` / `deleteCompletedQueuedTasksBefore`.
-- [x] Scope `queuedTask(runId)` query to the caller's runs.
+**Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
+is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
+breaks existing installations while fresh databases, tests, and CI still pass.
+Container startup should apply ordered, versioned migrations instead of a
+hardcoded list of additive DDL.
 
-## Must fix — child-row writes
+**Current state:**
 
-- [x] Scope `syncSnapshotChildren` UPDATEs by `taskId`; treat foreign ids as inserts.
-- [x] Scope `persistSnapshot` result/option UPDATEs by `taskId`; foreign ids become inserts.
-- [x] Validate/normalize snapshot before persisting (visibility, graph cycles, decision ownership).
-- [x] Guard `persistSnapshot` against rewriting a decision owned by another author (copy instead).
+- `start:docker` runs `ensure-schema.ts` before `server.ts`.
+- Empty databases get a one-time `drizzle-kit push --force`; existing databases
+  get hardcoded additive DDL plus data repairs.
+- `apps/backend/drizzle/` has per-folder `migration.sql` + `snapshot.json`, but
+  there is no `meta/_journal.json`, and the dev database has no
+  `__drizzle_migrations` table. Drizzle migrations have never been the mechanism.
+- `"migrate"` in `apps/backend/package.json` currently points at
+  `ensure-schema.ts`, not at Drizzle.
+- `server.ts` still says `/health` implies `drizzle-kit push` finished.
 
-## Must fix — accept / revision concurrency
+**Plan:**
 
-- [x] Make accept a conditional state transition (`awaiting_input` → `running` claim) and enqueue only when won.
-- [x] Reorder `acceptAttempt`: commit workspace, mark committed, persist, then complete step.
-- [x] Make `markAttemptCommitted` conditional on status and return whether it won.
-- [x] Replace racy `completeReviewedStep` with `claimReviewedStep` / `releaseReviewedStepClaim`; removed the old helper.
-- [x] Make `applyStepRevision` reject stale/concurrent reviews with a conditional step claim.
-- [x] Commit the workspace before rewiring the live graph in `applyStepRevision`.
-- [x] Ensure discarded/conflicted revisions clean up inserted draft tasks and restore live edges.
+- [ ] Back up a representative pre-upgrade database before changing anything.
+- [ ] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
+      drizzle-kit `1.0.0-rc.5` expects, and normalize `apps/backend/drizzle/`
+      to it (or squash the history into a single baseline, see below).
+- [ ] Choose the baseline strategy:
+  - **Recommended:** squash the pre-adoption schema into one baseline migration
+    generated from `packages/db/src/schema.ts`, because `push` was the source of
+    truth and replaying 39 historical folders is noise.
+  - Alternative: restore the journal for the existing folders and mark all of
+    them applied on existing databases.
+- [ ] Add a one-time baseline script for existing installations that creates
+      `__drizzle_migrations` and records the baseline as applied, using the
+      same hash/timestamp format Drizzle writes. Fresh databases skip this.
+- [ ] Move the data repairs currently in `ensure-schema.ts` into an idempotent
+      migration: seed the earliest user as admin when none exists, migrate the
+      legacy global `isRoot` folder into each user's `rootFolderId`, and clear
+      roots that point at deleted folders.
+- [ ] Switch startup to migrations:
+  - `drizzle-kit migrate` in `start:docker`, or
+  - a small `src/scripts/migrate.ts` using the `drizzle-orm` migrator so the
+    runtime image does not need the `drizzle-kit` CLI.
+- [ ] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
+      the stale `/health` comment in `server.ts`.
+- [ ] Add a CI check that `packages/db/src/schema.ts` and the committed
+      migrations agree (for example, `drizzle-kit generate` produces no diff).
+- [ ] Update `README.md` and `plan.md` to describe migrations, the one-time
+      baseline, and the backup step.
 
-## Must fix — trial workspace
+**Acceptance criteria:**
 
-- [x] Fail closed on writes to tables outside `TRIAL_TABLES` in trial scope (including transactions).
-- [x] Document non-atomic DB+file commit and retry safety in `manager.ts`.
-- [x] Document the accepted O(workspace) copy cost in `manager.ts` / `schema.ts`.
-- [x] Keep `search_path` isolation explicit and explain why the allowlist backs it up.
+- [ ] A fresh empty database reaches the full schema through migrations only.
+- [ ] A database created by the current `ensure-schema` path is baselined once,
+      then `migrate` is a no-op on the next start.
+- [ ] Restarting the container twice applies nothing the second time.
+- [ ] Upgrading from the previous release applies only the new migrations and
+      preserves all data.
+- [ ] No `drizzle-kit push` runs during normal container startup.
+- [ ] CI fails when a schema change is committed without a migration.
 
-## Must fix — API hardening
+**Risks:**
 
-- [x] Require the dedicated standard key for `/api/v1` (endpoint keys cannot read account resources).
-- [x] Add a total 50 MiB multipart request byte cap.
-- [x] Stop accepting `?key=` outside WebSocket upgrades.
-- [x] Add CORS allowlist support (`API_CORS_ORIGINS`, safe same-origin default).
-- [x] Derive public origin from `API_PUBLIC_ORIGIN` instead of trusting `Host`.
-- [x] Validate UUID params (`requestId`, endpoint ids) and return 404 instead of 500.
-- [x] Compensate/clean up when the invoke run is queued but `apiRequests` insert fails (`runtime.cancelFlow`).
-- [x] Document the lack of rate limiting / idempotency as an explicit follow-up.
+- Seeding `__drizzle_migrations` must match Drizzle's hash/timestamp format, or
+  the baseline will run again against an existing database.
+- A database that skipped several releases may drift from the baseline; run a
+  final additive alignment before baselining.
+- The runtime image must include the migration SQL and journal; check the
+  Dockerfile when the folder layout changes.
+- Keep the Docker Compose `init.sql` (pgvector) concern separate from
+  migrations.
 
-## Must fix — migrations
+### Simplify navigation and page structure
 
-- [x] Remove dead DDL churn (`decisionBiases`, `decisionFeedback`, `nextStepApproved`, `flowAutoImprovement`) from the migration chain.
-- [x] Replace `DROP COLUMN IF EXISTS` guarded drops with a documented consistent approach (only legacy, never-created columns stay guarded).
+- [ ] Keep only `/` (landing), `/todos`, `/files`, `/settings`, and `/user` in
+      the top navigation.
+- [ ] Add an **Advanced** area with sub-tabs for Decisions, Task queue, Tools,
+      Models, API, and Admin (Admin stays admin-only).
+- [ ] Update `packages/ui/src/components/headerMenu/headerMenu.tsx` and add
+      sub-tab navigation; keep deep links and active state working.
+- [ ] Give every page consistent headers, loading/empty/error states, and remove
+      duplicated controls.
 
-## File size / SOLID splits
+### Clean up the Tools and Task queue pages
 
-- [x] Split `task-transfer-service.ts` into export/import/parse/types modules with a re-export facade.
-- [x] Extract static tables from `packages/ui/src/lib/toolStatePaths.ts` into `toolStateDerivation.ts`; catalog/record helpers now live in `toolStateFields.ts`.
-- [x] Split `use-assisted-run.ts` (was 460 lines) into documents, `use-assisted-run-actions.ts`, `use-assisted-run-starter.ts`, `use-attempt-trace.ts`, and `use-decision-target-actions.ts`.
-- [x] Split `apply-revision.ts` by proposal family (`revision-support.ts`, `apply-insertion-revision.ts`); all files < 300 lines.
-- [x] Split `assisted.ts` into `assisted-access.ts`, `assisted-queries.ts`, `assisted-mutations.ts`, and `assisted-subscriptions.ts`; `assisted.ts` is now a facade.
-- [x] Split `start-run.ts` into snapshot/orchestration modules (`start-run-snapshot.ts`, `snapshot-children.ts`, `snapshot-record.ts`).
-- [x] Split `attempts.ts` into attempt lifecycle and `persist-snapshot.ts`.
-- [x] Split `accept-attempt.ts` into accept / override modules.
-- [x] Extract prompt-building from `optimize-decision.ts` into `optimize-prompt.ts`; wording/option actions now live in `decision-wording.ts` / `decision-option.ts` with shared `optimize-context.ts`.
-- [x] Split `task-service.ts` config validation into `task-config.ts`.
-- [x] Split `queued-task-service.ts` dismiss/retry into `queued-task-actions.ts`.
-- [x] Split `step-review-panel.tsx` decision/tool subflows into molecules.
-- [x] Split `decision-target-wiring.tsx` into picker + draft form + container.
-- [x] Extract per-type handlers from `queue/assisted-step.ts` into `queue/assisted/`.
-- [x] Split `api-endpoint-card.tsx` into presentational card + form + curl example + container.
-- [ ] Split smoke-script fixtures/helpers (lower priority, not needed for correctness).
+- [ ] Tools: group and search/filter by category, replace the card grid with a
+      list + detail view, and add a test panel.
+- [ ] Task queue: separate the canvas, inspector, and run controls; add search
+      and filtering; keep the canvas usable on smaller screens.
+- [ ] Decide which parts of both pages move under Advanced.
 
-### Remaining >300-line files: assessment
+### Flow encapsulation (subflows)
 
-- `packages/trial-workspace/src/manager.ts` (303) — one cohesive commit/copy lifecycle with inline docs; splitting would scatter the non-atomic commit contract. Kept intact.
-- `packages/ui/src/components/assisted/molecules/decision-review.tsx` and similar molecules (247) are now under the limit after extraction.
-- `README.md` is documentation, not code.
-- Every other touched `.ts`/`.tsx` file is now under 300 lines.
+- [ ] Define a reusable subflow model: stable key, name, version, input/output
+      mapping, and explicit entry/exit points.
+- [ ] Allow selecting tasks on the canvas and encapsulating them into a
+      subflow, with expand/collapse as a single node.
+- [ ] Allow using a subflow as one node in other flows, including nesting with a
+      depth limit.
+- [ ] Preserve task state and toolState across boundaries through explicit
+      input/output mappings.
+- [ ] Validate cycles, missing mappings, and version mismatches with clear
+      errors.
+- [ ] Define clone and import/export semantics for subflows.
 
-## Atomic design
+### Standard flow seeding and auto-update
 
-- [x] Move assisted data-fetching containers out of templates/organisms/molecules (`containers/`).
-- [x] Reorganize `components/api/` into atoms/molecules/organisms/containers/lib.
-- [x] Keep all new components presentational (props in, callbacks out).
-- [x] Use existing primitives and design tokens instead of raw values.
+- [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
+- [ ] On update, add new standard flows and new versions without touching
+      user-created flows.
+- [ ] Track provenance and customization per flow (`sourceKey`,
+      `sourceVersion`, and a customized flag or content hash).
+- [ ] Never overwrite a customized flow; offer "review changes", "reset to
+      standard", or "keep mine".
+- [ ] Provide an admin/publish path for creating new standard versions.
+- [ ] Define how seeded flows reference encapsulated subflow versions.
 
-## Tests
+### Prompt and flow refinement (RAGAS-style evaluation)
 
-- [x] Task visibility helper tests (draft owner vs shared task).
-- [ ] `persistSnapshot` / `syncSnapshotChildren` scoping tests — needs a live Postgres; the code paths are scoped but not integration-tested here.
-- [x] Conditional `markAttemptCommitted` idempotency test (full concurrent DB race needs a live database).
-- [x] Trial workspace fail-closed test (`assertTableWritable`); commit-conflict remains covered by the shared `TrialCommitConflictError` path but needs a live database.
-- [x] Task transfer parse/remap tests (draft filtering is query-scoped but needs a live database to exercise).
-- [x] API tests: UUID validation, query-key gating, CORS/public-origin, multipart total cap (standard-only auth is enforced in code; a DB-backed auth test would need a database).
+- [ ] Add an offline evaluation harness for prompts, decisions, and complete
+      flows (RAGAS or equivalent).
+- [ ] Support golden datasets/fixtures with expected outputs or assertions.
+- [ ] Compute and store per-version scores (accuracy, faithfulness, context
+      precision/recall, and custom decision metrics).
+- [ ] Run evaluations on demand or in CI and compare a candidate version with
+      the current standard.
+- [ ] Feed results into publishing new standard flow versions; keep the runtime
+      path unaffected.
 
-## Smaller notes
+### Reusable picker modal for tasks, flows, and decisions
 
-- [x] Mark in-flight attempts failed/superseded during `resetRunningSteps`.
-- [x] Keep `plan.md` at the repo root as the live checklist (explicit user requirement).
-- [x] Document `apiRequests` retention policy and rate-limiting/idempotency follow-ups.
+- [ ] Build one searchable picker modal with type, name, description,
+      recent/favorites, and "create new".
+- [ ] Replace task dropdowns in `switchTargetSelect`, `branchTaskSelect`,
+      `taskFlowToolbar`, `userDecisionSection`, and the default-task selector.
+- [ ] After encapsulation, list flows/subflows first and tasks underneath them.
+- [ ] Use the same modal for the decision page/selector instead of the current
+      list/dropdown combination.
+- [ ] Keep keyboard navigation and accessible labels.
 
-## Final PR review (round 2)
+### Choice option defaults
 
-- [x] Apply draft visibility to every client-supplied task reference, not just top-level services:
-  - builder snapshots (`createDraftTask`, `startAssistedRun`, `snapshotReferences`),
-  - revision replacements/insertions and `runNext` targets,
-  - task results (`taskId` / `resultTaskId`, including scoped list/get queries),
-  - user-decision options (CRUD service and `saveUserDecisionOptions`),
-  - decision option targets and task-config switch/join targets (`assertValidTaskConfig(input, userId)`).
-- [x] Count multipart form-field bytes toward the 50 MiB request cap, not just file bytes.
-- [x] Replace the stale "reuse endpoint keys" comment on `/api/v1` with the standard-key-only rule.
-- [x] Remove leftover dead code: `acceptDecision`, `listRunSteps`, `loadTaskRow`, `findApiKeyOwner`, unused `keySource`, `tasks` re-export, and stale imports.
-- [x] Add `snapshotReferences` unit tests (nested and flat builder snapshots, invalid targets).
+- [ ] When an option is added to a choice decision, automatically create the
+      matching result branch on the referencing choice task.
+- [ ] Default the new branch to `probabilityThreshold = 0.8` and
+      `confidenceThreshold = 0.4`; leave existing branches unchanged.
+- [ ] Confirm whether this applies to every task that references the decision
+      or only the task currently being edited, implement one rule, and document
+      it.
+- [ ] Add tests for the automatic branch creation and defaults.
 
-## Verification
+### Read-only files and folders
 
-- [x] `pnpm test` passes (141 tests, 29 files).
-- [x] `pnpm check-types` passes (11 packages).
-- [x] `pnpm lint` passes for `@repo/api`, `@repo/ui`, `@repo/db`, and `@repo/trial-workspace`; backend has only pre-existing warnings outside the changed lines.
-- [x] `API_PUBLIC_ORIGIN` / `API_CORS_ORIGINS` are registered in `turbo.json`.
-- [x] Final review of the diff for scope and regressions.
+**Goal:** let an owner mark a file or folder read-only, alongside the existing
+private flag. Other users can still see the entry and read it, but cannot
+rename, move, delete, overwrite its contents, upload into it, or change its
+metadata. The owner keeps write access and can clear the lock. Private keeps its
+current meaning: only the owner can see it at all.
+
+**Current state:**
+
+- `fileEntries` has `isPrivate`, but no read-only flag; `userSettings` already
+  stores each user's personal `rootFolderId`.
+- `ownerId` is only populated for private folders
+  (`ownerId: isPrivate ? input.userId : null`); public entries have
+  `ownerId = null`, so there is no record of who created them.
+- `updateFileEntryForApi`, `deleteFileEntryForApi`, and `writeFileTextForApi`
+  only check visibility (`requireLiveEntry`) and foreign private subtrees. Any
+  signed-in user who can see a public entry can rename, move, delete, or
+  overwrite it today.
+- The assistant file tools (`createFile`, `createFolder`, `moveFiles`,
+  `deleteFileEntry`, `updateFileMetadata`, and other writable file tools) use the
+  same two checks, so a GraphQL-only fix would leave the tools able to bypass it.
+- The UI `FileEntry` type and `FolderBadges` know `private` and `root` only.
+
+**Plan:**
+
+- [ ] Add `isReadOnly boolean not null default false` to `fileEntries` in
+      `packages/db/src/schema.ts`, with an `ensure-schema` entry now and a real
+      migration once Drizzle migrations are adopted.
+- [ ] Decide how ownership is recorded for non-private entries. Recommended:
+      always set `ownerId` on create (or add a separate `createdById` so
+      `ownerId` keeps its privacy meaning) and backfill existing rows. Until
+      then, decide whether `ownerId IS NULL` means "anyone may edit" (preserves
+      today's behaviour) or "only admins may edit" (safer), and document it.
+- [ ] Define inheritance: a read-only folder locks its whole subtree for
+      non-owners, using the same path-based ancestor lookup as privacy. Mirror
+      the privacy rule: the nearest ancestor decides, so a writable folder nested
+      inside a read-only tree stays writable.
+- [ ] Support the flag on both files and folders. Roots are per user, so decide
+      whether a non-owner may lock another user's root folder and how that
+      interacts with the owner's personal search scope.
+- [ ] Add a pure `canWriteFileEntry` rule (viewer, owner, own flag, nearest
+      ancestor lock, admin) next to the existing access rules, and unit test
+      owner, non-owner, admin, null-owner, file, and inherited-folder cases.
+- [ ] Enforce the rule in every write path:
+  - backend: `updateFileEntryForApi` (rename, move, description, privacy, root,
+    read-only), `deleteFileEntryForApi`, `writeFileTextForApi`, and
+    create/upload into a locked folder.
+  - tools: `createFile`, `createFolder`, `moveFiles`, `deleteFileEntry`,
+    `updateFileMetadata`, and any other file tool that writes.
+- [ ] Return a clear `FORBIDDEN` / tool error, for example
+      `"<path>" is read-only; only its owner can change it`.
+- [ ] Expose `readOnly` on the GraphQL `FileEntry`, add it to the
+      `FileEntryFields` fragment, extend the UI `FileEntry` type, and pass it
+      through create/update mutations.
+- [ ] Add the toggle to the file metadata editor next to private/root, visible
+      to the owner only.
+- [ ] Show a lock badge for read-only entries and disable/hide rename, move,
+      delete, overwrite, upload-here, and privacy/root/read-only controls for
+      non-owners, with a tooltip explaining who can unlock it.
+- [ ] Keep private and read-only independent: private read-only is visible only
+      to the owner and writable only by the owner; public read-only is visible
+      to everyone and writable only by the owner.
+- [ ] Add tests for private read-only, public read-only, descendants of a
+      read-only folder, owner bypass, admin behaviour, moving/renaming a locked
+      subtree, and the tool write paths.
+- [ ] Update `README.md`, `plan.md`, and the Files page copy.
+
+**Open questions:**
+
+- The request says read-only applies "for me, as well as all" but also that the
+  owner still can. Default to a shared lock with owner bypass. If an owner-side
+  voluntary lock is also wanted, model it separately (`lockedForOwner`) rather
+  than overloading the same flag.
+- Should admins override read-only? Privacy currently has no admin override, so
+  default to no override unless explicitly requested.
+- Nearest locked ancestor governs, matching privacy. Confirm that a writable
+  folder inside a read-only parent should remain writable by its owner.
+
+**Acceptance criteria:**
+
+- [ ] A non-owner can see a public read-only file/folder and its contents, but
+      every mutating action is rejected by the API and by the assistant tools.
+- [ ] The owner can still rename, move, delete, overwrite, and clear read-only.
+- [ ] Renaming or moving a locked subtree preserves the locks on its descendants.
+- [ ] No write path bypasses the rule (GraphQL, uploads, tools, sync/indexing).
+- [ ] Existing public entries keep working under the chosen null-owner policy.
+
+### File tree multi-select and drag-and-drop move
+
+**Goal:** let a user select a range of files/folders with Shift+click and move
+the selected entries into another folder (or the files-tree root) by dragging
+and dropping them.
+
+**Current state:**
+
+- `useFileSelection` stores a single `selectedId`; preview, metadata editing,
+  delete, create-target, and the task runner all assume one `selectedEntry`.
+- `FileTreeView` and the shared `FileTree` component pass only a single
+  `selectedValue`; rows are buttons with plain click handlers.
+- Tree entries are not draggable. Drop handlers only accept external uploads
+  (`onDropFiles`) and set `dropEffect = "copy"`, so internal moves and file
+  uploads currently share one path.
+- Moving one entry already works through `updateFileEntry(parentId)` in the UI
+  and the `moveFiles` tool, but there is no batch move API or multi-entry flow.
+
+**Plan:**
+
+- [ ] Replace `selectedId` with an anchor id plus a selected-id set. Keep a
+      derived `selectedEntry` for single-entry consumers; expose `selectedIds`,
+      `selectedEntries`, and `primaryEntry` (the anchor or last focused entry).
+- [ ] Flatten the visible tree in display order, respecting collapsed folders,
+      and implement selection semantics:
+  - plain click: select only that entry and set the anchor;
+  - Shift+click: select the range from the anchor to the clicked entry;
+  - Cmd/Ctrl+click: toggle one entry without moving the anchor.
+- [ ] Keep selection stable across live refreshes and remove ids that disappear;
+      update the anchor when its entry is deleted.
+- [ ] Mark the tree `aria-multiselectable`, set `aria-selected` on every row,
+      and keep selection separate from expand/collapse. Add a keyboard path for
+      range selection and moving so drag/drop is not the only option.
+- [ ] Define the multi-selection UI:
+  - show "N selected" in the preview/metadata panel;
+  - allow metadata editing only when exactly one entry is selected;
+  - enable bulk delete and bulk move, and disable or explain actions that only
+    support a single entry;
+  - make the create-target folder unambiguous when folders are selected.
+- [ ] Make tree rows draggable outside the metadata editor. Store the selected
+      ids in a custom `dataTransfer` type and use a move cursor. Distinguish
+      internal moves from external uploads by data type, and keep uploads as
+      copies.
+- [ ] Allow dropping on a folder row and on the files-tree root, with the
+      existing drop-target highlight. Clear the highlight on leave, drop, or
+      drag end.
+- [ ] Validate every internal drop before calling the API:
+  - the target is not one of the selected entries;
+  - the target is not inside a selected folder;
+  - no destination contains a name collision;
+  - the viewer can write to both source and destination, respecting private,
+    per-user root, and read-only rules;
+  - no-op moves (same parent) are skipped.
+- [ ] Add a batch move path, either a new GraphQL mutation or a defined
+      sequential `updateFileEntry` strategy, with consistent error reporting and
+      one refetch. Keep the assistant `moveFiles` behaviour aligned.
+- [ ] Preserve expansion and selection after a move, and show which entries
+      succeeded when a batch partially fails.
+- [ ] Add tests for anchor/range selection, Ctrl/Cmd toggling, collapsed
+      folders, drag payloads, invalid self/descendant drops, root drops, name
+      collisions, partial failures, permissions, and keyboard operation.
+- [ ] Update the Files page help text and `README.md`.
+
+**Open questions:**
+
+- Should Shift+click ranges include only visible rows (recommended) or also
+  collapsed descendants of an expanded folder?
+- Should Cmd/Ctrl+click be supported in addition to the requested Shift+click?
+  Recommended for additive selection.
+- Should dropping onto a file row upload into its parent, do nothing, or be
+  rejected? Recommend rejecting with a clear target highlight.
+- Should a bulk move be atomic on the server, or best-effort per entry with a
+  report? Recommend best-effort with an explicit summary, because filesystem
+  moves are not transactional.
+
+**Acceptance criteria:**
+
+- [ ] Shift+click selects a contiguous range of visible files/folders, and
+      plain click returns to a single selection.
+- [ ] Dragging one or more selected entries onto a folder or the tree root moves
+      them and refreshes the tree.
+- [ ] Invalid moves (self, descendant, collision, forbidden, read-only) are
+      rejected without changing the tree.
+- [ ] External file uploads still work and are never mistaken for internal
+      moves.
+- [ ] Single-entry preview, editing, delete, and task-runner flows are
+      unchanged.
+- [ ] Selection and drag/drop are usable without a mouse.
+
+### Prompt awareness of users and todo assignment
+
+**Goal:** let the `prompt` tool include a compact directory of the other
+accounts (id and display name, no emails) so a model can resolve a name from the
+task state and assign work. Example: the state "remind Maria to pick up the
+trash" should produce a todo whose `actorId` is Maria's, while the caller stays
+the author.
+
+**Current state:**
+
+- The `prompt` tool supports `system`, `includeCurrentTime`/`timeZone`,
+  `useToolState`, and `fields`, but has no account context.
+- `create_todo` always sets both `authorId` and `actorId` to `context.userId`; it
+  has no actor input.
+- The GraphQL `users` query already returns `SimpleUser { id name }` to any
+  signed-in account, so id and name are not new data exposure. Emails are only
+  exposed through `me` and the admin queries.
+- The GraphQL `createTodo` mutation accepts `actor_id`, and `updateTodo` can
+  reassign it. The tools do not expose either behaviour.
+- `todos.actorId` is the assignee; visibility is author-or-actor.
+
+**Plan:**
+
+- [ ] Add a `user-directory` service to `@repo/tools` that returns
+      `{ id, name }[]` sorted deterministically, plus `resolveUserByName`
+      (trimmed, case-insensitive, unique match) and `resolveUserRef` accepting
+      either an id or a name.
+- [ ] Add `formatUserDirectoryContext` / `withUserDirectory` next to
+      `withCurrentTime`. Emit a clearly delimited "Known users" block with
+      `id: name` lines, the caller's own identity, and an instruction to use
+      only the listed ids. Escape newlines and control characters, and treat
+      names as data rather than instructions.
+- [ ] Add `includeUsers: boolean` to the prompt definition and tool, default
+      `false`. When enabled, append the directory to the system prompt; allow it
+      to combine with `includeCurrentTime`. Keep it opt-in to avoid token cost
+      and accidental exposure.
+- [ ] Include the caller as "You are <name>, id <id>" so "remind me" and
+      "assign to me" resolve correctly. Never include emails, admin flags, or
+      password material.
+- [ ] Add optional `actorId` and `actorName` inputs to `create_todo`, defaulting
+      to the caller. `authorId` always stays the caller. Validate ids exist and
+      resolve names uniquely; fail clearly on unknown or ambiguous names instead
+      of silently falling back to self.
+- [ ] Consider the same actor inputs on `update_todo` so an existing todo can be
+      reassigned, matching the GraphQL `updateTodo` mutation.
+- [ ] Return actor id and name in the tool output. `toToolTodo` currently returns
+      only `actorId`; add the name if assignees are shown in the UI.
+- [ ] Document and seed a standard-flow example: state → prompt with
+      `includeUsers: true` and a `fields.actorId` output → `create_todo` with
+      `actorId: "{{actorId}}"`. Document the `actorName` alternative for models
+      that return names.
+- [ ] Update the prompt hints (`promptFieldsHint.tsx`, `toolTaskHints.ts`) and
+      the README/plan docs with the new option.
+- [ ] Add tests:
+  - directory formatting: ordering, caller identity, newline escaping, no email,
+    empty list, and duplicate names.
+  - prompt tool: `includeUsers` on and off, alone and combined with
+    `includeCurrentTime`.
+  - `create_todo`: default self, explicit actor id, name resolution, unknown or
+    ambiguous name, and that the author cannot be spoofed.
+  - an end-to-end flow test for "remind Maria..." assigning Maria.
+- [ ] Keep the directory bounded: cap the list with an explicit truncation note,
+      and fall back to a dedicated `find_user` tool if installations grow large.
+- [ ] Query the directory only when `includeUsers` is enabled.
+
+**Open questions:**
+
+- Should the directory include every account or only accounts the caller may
+  assign? GraphQL already lists every account and accepts any actor id, so
+  default to every account; confirm.
+- Display names are not unique. For duplicates, require an id or ask for
+  clarification rather than guessing.
+- Should exposing the full directory be opt-in per prompt (recommended) or a
+  global setting?
+- Should assigning a todo notify the actor? Out of scope here unless wanted.
+
+**Acceptance criteria:**
+
+- [ ] With `includeUsers: true`, a prompt receives id and name for every account
+      (or the configured subset) plus the caller's identity, with no emails.
+- [ ] Without the flag, prompts are unchanged.
+- [ ] A flow can create a todo whose `actorId` is Maria's while the author is the
+      caller.
+- [ ] Unknown or ambiguous names produce a clear error and never silently assign
+      to the caller.
+- [ ] Existing tools and flows are unaffected.
+
+### Suggested order
+
+1. Navigation and page cleanup.
+2. Flow encapsulation.
+3. Picker modal and decision selector.
+4. Standard flow seeding and versioning.
+5. Evaluation harness.
+6. Choice option defaults (independent; can ship at any point).
+7. Read-only file/folder locks (independent; can ship at any point).
+8. File tree multi-select and drag-and-drop move (independent; can ship at any
+   point).
+9. Prompt user-directory context and todo actor assignment (independent; can
+   ship at any point).

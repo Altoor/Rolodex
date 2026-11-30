@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { ErrorState } from "#components/feedback/error-state";
 import { Button } from "#components/ui/button";
+import { CheckboxField } from "#components/ui/checkbox-field";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { Textarea } from "#components/ui/textarea";
@@ -10,7 +11,12 @@ import type { FileEntry } from "./types";
 
 interface FileMetadataEditorProps {
   entry: FileEntry;
-  onSave: (values: { name: string; description: string }) => Promise<void>;
+  onSave: (values: {
+    name: string;
+    description: string;
+    private?: boolean;
+    root?: boolean;
+  }) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -23,12 +29,17 @@ export function FileMetadataEditor({
   const descriptionId = useId();
   const [name, setName] = useState(entry.name);
   const [description, setDescription] = useState(entry.description);
+  const [isPrivate, setIsPrivate] = useState(entry.private);
+  const [isRoot, setIsRoot] = useState(entry.root);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const isFolder = entry.kind === "folder";
   const trimmedName = name.trim();
   const unchanged =
-    trimmedName === entry.name && description === entry.description;
+    trimmedName === entry.name &&
+    description === entry.description &&
+    (!isFolder || (isPrivate === entry.private && isRoot === entry.root));
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -42,7 +53,11 @@ export function FileMetadataEditor({
     setSaving(true);
 
     try {
-      await onSave({ name: trimmedName, description });
+      await onSave({
+        name: trimmedName,
+        description,
+        ...(isFolder ? { private: isPrivate, root: isRoot } : {}),
+      });
     } catch (err) {
       setError(err);
     } finally {
@@ -73,6 +88,26 @@ export function FileMetadataEditor({
           disabled={saving}
         />
       </div>
+
+      {isFolder ? (
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <CheckboxField
+            checked={isPrivate}
+            onCheckedChange={setIsPrivate}
+            disabled={saving}
+            label="Private folder"
+            description="Only you can see this folder and anything inside it. Other users and their task flows cannot access it."
+          />
+
+          <CheckboxField
+            checked={isRoot}
+            onCheckedChange={setIsRoot}
+            disabled={saving}
+            label="My root folder"
+            description="Your personal search and create root. Marking this folder replaces your previous root; other users can choose their own, including this same folder."
+          />
+        </div>
+      ) : null}
 
       {error ? (
         <ErrorState title="Could not save file details" error={error} />

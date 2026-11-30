@@ -60,10 +60,10 @@ const definition: ToolDefinition = {
   key: "read_image_file",
   name: "Read image file",
   description:
-    "Read image metadata and a preview URL. Set describe or ocr to send the image to the configured vision model. The run's user state is included as context by default; set includeState to false to omit it. Vision failures are reported as a warning and do not block the metadata read.",
+    "Read image metadata and a preview URL. Set describe or ocr to send the image to the configured vision or OCR model. The run's user state is included as context by default; set includeState to false to omit it. Vision failures are reported as a warning and do not block the metadata read.",
   category: "file",
   usesModel: true,
-  modelRoles: ["vision"],
+  modelRoles: ["vision", "ocr"],
   inputMode: "json",
   inputSchema: {
     type: "object",
@@ -83,7 +83,7 @@ const definition: ToolDefinition = {
       },
       ocr: {
         type: "boolean",
-        description: "Extract text from the image with the vision model.",
+        description: "Extract text from the image with the OCR model.",
         default: false,
       },
       prompt: {
@@ -111,7 +111,7 @@ const definition: ToolDefinition = {
     },
   },
   outputDescription:
-    "The file, image metadata, and a streaming URL. Appended to toolState as `{ file, image, url }`. `describe` adds `description`, `ocr` adds `ocr`, and a custom prompt adds `description` unless only OCR is requested. Failures add `warning` instead.",
+    "The file, image metadata, and a streaming URL. Appended to toolState as `{ file, image, url }`. `describe` adds `description` and `visionModel`, `ocr` adds `ocr` and `ocrModel`, and a custom prompt adds `description` unless only OCR is requested. Failures add `warning` instead.",
   exampleConfig: {
     describe: true,
   },
@@ -137,9 +137,7 @@ export const readImageFileTool: Tool = {
       const ocr = readBoolean(input, "ocr") ?? false;
       const prompt = readString(input, "prompt")?.trim() || undefined;
       const includeState = readBoolean(input, "includeState") ?? true;
-      const userState = includeState
-        ? trimUserState(context.state)
-        : undefined;
+      const userState = includeState ? trimUserState(context.state) : undefined;
       const requests = visionRequests(describe, ocr, prompt);
       const maxBytes =
         readNumber(input, "maxBytes") ?? DEFAULT_MAX_BINARY_BYTES;
@@ -183,7 +181,8 @@ export const readImageFileTool: Tool = {
         url,
         ...(vision?.description ? { description: vision.description } : {}),
         ...(vision?.ocr ? { ocr: vision.ocr } : {}),
-        ...(vision?.model ? { visionModel: vision.model } : {}),
+        ...(vision?.visionModel ? { visionModel: vision.visionModel } : {}),
+        ...(vision?.ocrModel ? { ocrModel: vision.ocrModel } : {}),
         ...(warning ? { warning } : {}),
       };
 

@@ -11,13 +11,16 @@
     "WHISPER_BACKEND",
     "WHISPER_MODEL",
     "VISION_MODEL",
+    "VISION_EXECUTION",
+    "VISION_MAX_IMAGE_EDGE",
+    "VISION_IMAGE_QUALITY",
+    "OCR_MODEL",
     "AUTH_TOKEN_TTL_SECONDS",
     "MAX_STREAM_UPLOAD_BYTES",
     "SMOKE_DECISION_MODEL",
-    "NEXT_PUBLIC_API_ORIGIN",
-    "API_PUBLIC_ORIGIN",
     "API_CORS_ORIGINS"
   ],
+  "globalPassThroughEnv": ["API_PUBLIC_ORIGIN"],
   "tasks": {
     "codegen": {
       "dependsOn": ["^codegen"],

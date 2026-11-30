@@ -3,6 +3,7 @@ import { ToolInputError } from "../../model";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { asToolInputError } from "./services/errors";
 import { softDeleteFileEntryTree, type FileEntryRow } from "./services/entry";
+import { subtreeHasForeignPrivateEntries } from "./services/access";
 import { resolveFileEntryRow } from "./services/search";
 import { deleteEntry, listDirectory, pathExists } from "./services/storage";
 
@@ -48,6 +49,14 @@ export const deleteFileEntryTool: Tool = {
       const recursive = readBoolean(input, "recursive") ?? false;
       const row = await resolveFileEntryRow(context);
 
+      if (
+        await subtreeHasForeignPrivateEntries(row.relativePath, context.userId)
+      ) {
+        throw new ToolInputError(
+          `"${row.relativePath}" contains private entries owned by another user`,
+        );
+      }
+
       if (row.kind === "folder" && !recursive) {
         // deleteEntry enforces this at the filesystem level, but checking the
         // index first gives a clearer message for indexed folders.
@@ -71,7 +80,9 @@ export const deleteFileEntryTool: Tool = {
         await deleteEntry(row.relativePath, { recursive });
       }
 
-      await softDeleteFileEntryTree(row.relativePath);
+      await softDeleteFileEntryTree(row.relativePath, {
+        viewerId: context.userId,
+      });
 
       return {
         output: deletedEntry(row),

@@ -1,14 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery } from "@apollo/client/react";
-import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
 import { AuthGate } from "../components/auth/auth-gate";
-import { ErrorState } from "#components/feedback/error-state";
-import { LoadingState } from "#components/feedback/loading-state";
+import { useAuth } from "../components/auth/auth-provider";
+import { AppSettingsContainer } from "#components/settings/containers/app-settings-container";
+import { EmptyState } from "#components/feedback/empty-state";
 import { PageContainer } from "#components/layout/page-container";
 import { PageHeader } from "#components/layout/page-header";
-import { AppSettingsForm } from "#components/settings/app-settings-form";
 
 export default function SettingsPage() {
   return (
@@ -19,76 +16,25 @@ export default function SettingsPage() {
 }
 
 function SettingsPageContent() {
-  const [saved, setSaved] = useState(false);
-  const { data, loading, error, refetch } = useQuery(APP_SETTINGS, {
-    fetchPolicy: "cache-and-network",
-  });
-
-  if (loading && !data) {
-    return (
-      <PageContainer>
-        <LoadingState label="Loading settings…" />
-      </PageContainer>
-    );
-  }
-
-  if (error) {
-    return (
-      <PageContainer>
-        <ErrorState
-          title="Could not load settings"
-          error={error}
-          onRetry={() => void refetch()}
-        />
-      </PageContainer>
-    );
-  }
-
-  const settings = data?.appSettings;
-
-  if (!settings) {
-    return (
-      <PageContainer>
-        <ErrorState
-          title="Could not load settings"
-          error={new Error("No settings returned")}
-          onRetry={() => void refetch()}
-        />
-      </PageContainer>
-    );
-  }
+  const { user } = useAuth();
 
   return (
     <PageContainer>
       <PageHeader
         title="Settings"
-        description="Configure the Ollama and Whisper services used by this installation."
+        description="Configure the Ollama and Whisper services and the default models used by every account."
       />
 
-      <AppSettingsForm
-        key={settings.updatedAt ? String(settings.updatedAt) : "defaults"}
-        initial={{
-          ollamaBaseUrl: settings.ollamaBaseUrl ?? "",
-          transcriberBackend:
-            settings.transcriberBackend === "whisper_cpp"
-              ? "whisper_cpp"
-              : "faster_whisper",
-          whisperApiUrl: settings.whisperApiUrl ?? "",
-          whisperModel: settings.whisperModel,
-          maxParallelTasks: settings.maxParallelTasks ?? 5,
-          ollamaKeepAlive: settings.ollamaKeepAlive ?? null,
-          preloadModels: settings.preloadModels ?? true,
-          warmModelsOnStartup: settings.warmModelsOnStartup ?? false,
-        }}
-        onSaved={() => setSaved(true)}
-        onDirty={() => setSaved(false)}
-      />
-
-      {saved ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          Settings saved.
-        </p>
-      ) : null}
+      {user?.isAdmin ? (
+        <AppSettingsContainer />
+      ) : (
+        <EmptyState
+          title="Administrator access required"
+          description="Only administrators can change installation-wide settings. Your personal model overrides live on the account page."
+          actionHref="/user"
+          actionLabel="Go to account"
+        />
+      )}
     </PageContainer>
   );
 }

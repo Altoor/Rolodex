@@ -297,7 +297,12 @@ async function resolveParentId(
   const existing = ctx.idByPath.get(folderPath);
   if (existing !== undefined) return existing;
 
-  const row = await getFileEntryByPath(folderPath);
+  const row = await getFileEntryByPath(
+    folderPath,
+    ctx.options.viewerId === undefined
+      ? { bypassAccess: true }
+      : { viewerId: ctx.options.viewerId },
+  );
   if (row) {
     ctx.idByPath.set(folderPath, row.id);
     return row.id;

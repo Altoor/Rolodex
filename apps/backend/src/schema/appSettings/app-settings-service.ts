@@ -1,5 +1,6 @@
 import { GraphQLError } from "graphql";
 import {
+  db,
   getAppSettings,
   updateAppSettings,
   type TranscriberBackend,
@@ -32,6 +33,30 @@ export async function getAppSettingsForApi() {
   return getAppSettings();
 }
 
+async function validateModelName(
+  name: string | null | undefined,
+  field: string,
+): Promise<void> {
+  const trimmed = name?.trim();
+  if (!trimmed) return;
+
+  const model = await db.query.models.findFirst({
+    where: { name: trimmed },
+  });
+
+  if (!model) {
+    throw new GraphQLError(`${field} model not found`, {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+
+  if (!model.pulled) {
+    throw new GraphQLError(`${field} model is not installed`, {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+}
+
 export async function updateAppSettingsForApi(input: UpdateAppSettingsInput) {
   if (input.ollamaBaseUrl !== undefined) {
     input = {
@@ -57,6 +82,15 @@ export async function updateAppSettingsForApi(input: UpdateAppSettingsInput) {
         extensions: { code: "BAD_USER_INPUT" },
       });
     }
+  }
+
+  for (const [field, value] of [
+    ["defaultModelName", input.defaultModelName],
+    ["defaultDecisionModelName", input.defaultDecisionModelName],
+    ["defaultVisionModelName", input.defaultVisionModelName],
+    ["defaultOcrModelName", input.defaultOcrModelName],
+  ] as const) {
+    await validateModelName(value, field);
   }
 
   if (input.ollamaKeepAlive !== undefined) {
