@@ -96,20 +96,19 @@ export function SubTabNavigation({ tabs, currentPath }: SubTabNavigationProps) {
       {tabs.map((tab) => {
         const active = isActivePath(tab.href, currentPath);
         return (
-          <NavigationMenuItem key={tab.href}>
-            <NavigationMenuLink
-              href={tab.href}
-              className={cn(
-                "inline-flex h-9 items-center justify-center rounded-t-lg border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground hover:border-b-primary/50 data-[active=true]:border-b-primary data-[active=true]:font-semibold data-[active=true]:text-foreground",
-                active && "data-[active=true]",
-              )}
-              data-active={active ? "true" : "false"}
-              aria-current={active ? "page" : undefined}
-              role="tab"
-            >
-              {tab.label}
-            </NavigationMenuLink>
-          </NavigationMenuItem>
+          <a
+            key={tab.href}
+            href={tab.href}
+            role="tab"
+            aria-selected={active}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "inline-flex h-9 items-center justify-center rounded-t-lg border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground transition-colors hover:border-b-primary/50 hover:text-foreground",
+              active && "border-b-primary font-semibold text-foreground",
+            )}
+          >
+            {tab.label}
+          </a>
         );
       })}
     </nav>
