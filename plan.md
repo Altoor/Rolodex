@@ -190,15 +190,28 @@ hardcoded list of additive DDL.
 **Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
 
-- [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
-- [ ] On update, add new standard flows and new versions without touching
-      user-created flows.
-- [ ] Track provenance and customization per flow (`sourceKey`,
-      `sourceVersion`, and a customized flag or content hash).
-- [ ] Never overwrite a customized flow; offer "review changes", "reset to
-      standard", or "keep mine".
-- [ ] Provide an admin/publish path for creating new standard versions.
-- [ ] Define how seeded flows reference encapsulated subflow versions.
+- [x] Seed a catalog of standard flows/subflows with stable keys and versions.
+      Built-in entries live in `standardFlow/catalog.ts`; publishing writes
+      immutable rows to `standardFlows` / `standardFlowVersions`.
+- [x] On update, add new standard flows and new versions without touching
+      user-created flows. Startup, sign-up, and the `syncStandardFlows`
+      mutation run the same idempotent, add-only sync.
+- [x] Track provenance and customization per flow (`sourceKey`,
+      `sourceVersion`, `sourceContentHash`, `customized`, `dismissedVersion`).
+      Content hashes use canonical JSON and ignore the local key.
+- [x] Never overwrite a customized flow; offer "review changes", "reset to
+      standard", or "keep mine". Customized copies are skipped by auto-sync
+      and surfaced in the task queue banner.
+- [x] Provide an admin/publish path for creating new standard versions.
+      Admins can publish raw definitions or publish one of their subflows and
+      optionally apply safe updates to every account.
+- [x] Define how seeded flows reference encapsulated subflow versions. Standard
+      definitions use `subflowRefs: [{ key, version }]` and task-level
+      `subflowKey` / `subflowVersion`; materialization resolves those to the
+      user's seeded copy and records the resolved id/version. Task ids in a
+      seeded definition are remapped to a negative, copy-scoped range so they
+      never collide with real tasks. Deleted seeded flows leave a suppression
+      tombstone and can be restored explicitly.
 
 ---
 
@@ -218,15 +231,24 @@ hardcoded list of additive DDL.
   plus agent metrics (tool-call accuracy, tool-call F1, goal accuracy) for flows.
   RAG retrieval metrics (faithfulness, context precision/recall) deferred.
 
-- [ ] Add an offline evaluation harness for prompts, decisions, and complete
-      flows (RAGAS or equivalent).
-- [ ] Support golden datasets/fixtures with expected outputs or assertions.
-- [ ] Compute and store per-version scores (accuracy, faithfulness, context
-      precision/recall, and custom decision metrics).
-- [ ] Run evaluations on demand or in CI and compare a candidate version with
-      the current standard.
-- [ ] Feed results into publishing new standard flow versions; keep the runtime
-      path unaffected.
+- [x] Add an offline evaluation harness for prompts, decisions, and complete
+      flows. Implemented in `packages/evaluation` with a pluggable
+      `MetricProvider`; the native provider mirrors RAGAS-style scoring. An
+      official Python RAGAS adapter is intentionally deferred.
+- [x] Support golden datasets/fixtures with expected outputs or assertions in
+      `evaluation/datasets/*.json` (prompt decisions, decision options, flow
+      tool calls, goals, and required final substrings).
+- [x] Compute and store per-version scores in `evalRuns`, `evalCaseResults`,
+      and `evalVersionScores`. v1 metrics are exact match/factual correctness
+      for prompts, decision accuracy, and tool-call accuracy/F1 + goal
+      accuracy for flows. Faithfulness and context precision/recall are
+      deferred but slot into the provider interface.
+- [x] Run evaluations on demand via `pnpm --filter backend eval` and nightly,
+      non-blocking CI; `compareCandidateToStandard` compares a candidate with
+      the prior standard version.
+- [x] Expose scores to the publish decision through the
+      `standardFlowEvaluations` GraphQL query. Publishing is still an explicit
+      human action and the runtime queue path is untouched.
 
 ---
 

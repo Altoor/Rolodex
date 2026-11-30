@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
+import { decideBaselineAction } from "./baseline-decision";
 import { assertMigrationsDirExists } from "./migration-paths";
 
 const MIGRATION_FOLDER = "20261130120554_chief_cardiac";
@@ -45,14 +46,32 @@ async function main(): Promise<void> {
   await client.connect();
 
   try {
-    // Check whether the drizzle.migrations table already exists.
-    const { rows } = await client.query<{ table_class: string | null }>(
-      `SELECT to_regclass('${MIGRATION_SCHEMA}.${MIGRATION_TABLE}')::text AS table_class`,
+    // Decide what to do from two facts: is Drizzle already tracking this
+    // database, and does the application schema exist at all?
+    const { rows } = await client.query<{
+      migrations_table: string | null;
+      app_schema: string | null;
+    }>(
+      `SELECT
+         to_regclass('${MIGRATION_SCHEMA}.${MIGRATION_TABLE}')::text AS migrations_table,
+         to_regclass('public.users')::text AS app_schema`,
     );
 
-    if (rows[0]?.table_class) {
+    const action = decideBaselineAction({
+      migrationsTableExists: Boolean(rows[0]?.migrations_table),
+      appSchemaExists: Boolean(rows[0]?.app_schema),
+    });
+
+    if (action === "skip-existing") {
       console.info(
         `[baseline] ${MIGRATION_SCHEMA}.${MIGRATION_TABLE} already exists — skipping`,
+      );
+      return;
+    }
+
+    if (action === "skip-fresh") {
+      console.info(
+        "[baseline] fresh database — leaving schema creation to the migrator",
       );
       return;
     }

@@ -199,4 +199,52 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.models.name,
     }),
   },
+
+  subflows: {
+    owner: r.one.users({
+      from: r.subflows.ownerId,
+      to: r.users.id,
+    }),
+  },
+
+  standardFlows: {
+    versions: r.many.standardFlowVersions(),
+  },
+
+  standardFlowVersions: {
+    standardFlow: r.one.standardFlows({
+      from: r.standardFlowVersions.standardFlowId,
+      to: r.standardFlows.id,
+    }),
+    publisher: r.one.users({
+      from: r.standardFlowVersions.publishedBy,
+      to: r.users.id,
+    }),
+  },
+
+  standardFlowSuppressions: {
+    owner: r.one.users({
+      from: r.standardFlowSuppressions.ownerId,
+      to: r.users.id,
+    }),
+  },
+
+  evalRuns: {
+    cases: r.many.evalCaseResults(),
+    scores: r.many.evalVersionScores(),
+  },
+
+  evalCaseResults: {
+    run: r.one.evalRuns({
+      from: r.evalCaseResults.runId,
+      to: r.evalRuns.id,
+    }),
+  },
+
+  evalVersionScores: {
+    run: r.one.evalRuns({
+      from: r.evalVersionScores.runId,
+      to: r.evalRuns.id,
+    }),
+  },
 }));

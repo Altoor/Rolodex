@@ -1,4 +1,4 @@
-import { ClipboardPaste, Copy, Download, Plus, Trash2 } from "lucide-react";
+import { ClipboardPaste, Copy, Download, FolderPlus, Plus, Trash2 } from "lucide-react";
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { ReactNode } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
@@ -13,6 +13,8 @@ interface TaskFlowContextMenuProps {
   onExportTasks: (taskIds: number[]) => void;
   onDeleteTasks: (taskIds: number[]) => void;
   onPasteTasks: (position: XYPosition) => void;
+  onEncapsulateIntoSubflow?: (taskIds: number[]) => void;
+  canEncapsulate?: boolean;
 }
 
 interface MenuItemProps {
@@ -20,6 +22,7 @@ interface MenuItemProps {
   children: ReactNode;
   onSelect: () => void;
   destructive?: boolean;
+  disabled?: boolean;
 }
 
 const MenuItem = ({
@@ -27,13 +30,15 @@ const MenuItem = ({
   children,
   onSelect,
   destructive = false,
+  disabled = false,
 }: MenuItemProps) => (
   <button
     type="button"
     role="menuitem"
+    disabled={disabled}
     className={`flex w-full cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden select-none hover:bg-accent focus:bg-accent focus:text-accent-foreground ${
       destructive ? "text-destructive hover:bg-destructive/10" : ""
-    }`}
+    } ${disabled ? "opacity-40 pointer-events-none" : ""}`}
     onClick={onSelect}
   >
     {icon}
@@ -51,6 +56,8 @@ const TaskFlowContextMenu = ({
   onExportTasks,
   onDeleteTasks,
   onPasteTasks,
+  onEncapsulateIntoSubflow,
+  canEncapsulate,
 }: TaskFlowContextMenuProps) => {
   const taskCount = menu.kind === "nodes" ? menu.taskIds.length : 0;
   const taskLabel = taskCount === 1 ? "task" : `${taskCount} tasks`;
@@ -84,6 +91,14 @@ const TaskFlowContextMenu = ({
             >
               Export {taskLabel}
             </MenuItem>
+            {onEncapsulateIntoSubflow && canEncapsulate ? (
+              <MenuItem
+                icon={<FolderPlus className="size-4" />}
+                onSelect={() => onEncapsulateIntoSubflow(menu.taskIds)}
+              >
+                Encapsulate into subflow
+              </MenuItem>
+            ) : null}
             <MenuItem
               icon={<Trash2 className="size-4" />}
               destructive
