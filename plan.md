@@ -160,7 +160,7 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🟡 Doing` — branch: `feature/standard-flow-seeding`
+**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
 
 - [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
@@ -177,7 +177,7 @@ hardcoded list of additive DDL.
 
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
-**Status:** `🔴 Blocked` — branch: `feature/evaluation-harness`
+**Status:** `🟡 Doing` — branch: `feature/evaluation-harness`
 **Depends on:** `feature/standard-flow-seeding`
 
 **Decisions (approved):**
