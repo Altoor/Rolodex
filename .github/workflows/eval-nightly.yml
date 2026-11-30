@@ -70,6 +70,9 @@ jobs:
       - name: Ensure database schema
         run: pnpm --filter backend exec tsx src/scripts/ensure-schema.ts
 
+      - name: Seed standard flow catalog
+        run: pnpm --filter backend eval:seed-catalog
+
       # Runs the deterministic fixture path. The live-judge path can be enabled
       # by dropping --offline once an Ollama endpoint is reachable from CI.
       - name: Run offline evaluation smoke

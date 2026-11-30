@@ -57,6 +57,7 @@
     "files:smoke": "tsx src/scripts/createFileEntrySmoke.ts",
     "trials:cleanup": "tsx src/scripts/cleanupTrials.ts",
     "eval": "tsx src/scripts/evaluate.ts",
+    "eval:seed-catalog": "tsx src/scripts/seedStandardCatalog.ts",
     "smoke:assisted-workspace": "tsx src/scripts/assistedWorkspaceSmoke.ts",
     "smoke:assisted-run": "tsx src/scripts/assistedRunSmoke.ts",
     "smoke:assisted-revision": "tsx src/scripts/assistedRevisionSmoke.ts",
