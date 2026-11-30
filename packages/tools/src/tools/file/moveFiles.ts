@@ -7,7 +7,11 @@ import {
   readString,
 } from "../../utils";
 import { asToolInputError } from "./services/errors";
-import { subtreeHasForeignPrivateEntries } from "./services/access";
+import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+  subtreeHasForeignPrivateEntries,
+} from "./services/access";
 import { toFileEntryRef, type FileEntryRef } from "./services/dto";
 import {
   getFileEntryById,
@@ -274,6 +278,17 @@ export const moveFilesTool: Tool = {
         byId.set(row.id, row);
       }
       const sources = [...byId.values()];
+
+      // Check that none of the source entries (or any ancestor) are read-only
+      // for the current user.  The nearest read-only ancestor governs.
+      const locks = await loadReadOnlyLocks();
+      for (const source of sources) {
+        if (!canWriteFileEntry(source.relativePath, locks, context.userId)) {
+          throw new ToolInputError(
+            `"${source.relativePath}" is read-only; only its owner can change it`,
+          );
+        }
+      }
 
       // A folder already carries its children, so moving both independently
       // would duplicate work and could move an entry twice.

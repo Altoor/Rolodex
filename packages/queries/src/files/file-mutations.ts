@@ -8,6 +8,7 @@ export const CREATE_FILE_ENTRY = gql(/* GraphQL */ `
     $description: String
     $content: String
     $private: Boolean
+    $readOnly: Boolean
     $root: Boolean
   ) {
     createFileEntry(
@@ -17,6 +18,7 @@ export const CREATE_FILE_ENTRY = gql(/* GraphQL */ `
       description: $description
       content: $content
       private: $private
+      readOnly: $readOnly
       root: $root
     ) {
       ...FileEntryFields
@@ -31,6 +33,7 @@ export const UPDATE_FILE_ENTRY = gql(/* GraphQL */ `
     $description: String
     $parentId: Int
     $private: Boolean
+    $readOnly: Boolean
     $root: Boolean
   ) {
     updateFileEntry(
@@ -39,6 +42,7 @@ export const UPDATE_FILE_ENTRY = gql(/* GraphQL */ `
       description: $description
       parentId: $parentId
       private: $private
+      readOnly: $readOnly
       root: $root
     ) {
       ...FileEntryFields

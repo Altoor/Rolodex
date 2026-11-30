@@ -15,6 +15,7 @@ import {
   FileTreeFolder,
 } from "#components/ui/file-tree";
 import { FolderBadges } from "./atoms/folder-badges";
+import { LockBadge } from "./atoms/lock-badge";
 import { FileDownloadButton } from "./file-download-button";
 import type { FileEntry, FileTreeNode } from "./types";
 
@@ -83,9 +84,11 @@ export function FileTreeView({
           value={value}
           icon={icon}
           actions={
-            node.private || node.root ? (
+            node.private || node.readOnly || node.root ? (
               <FolderBadges entry={node} />
-            ) : undefined
+            ) : (
+              <LockBadge entry={node} />
+            )
           }
           open={expandedIds.has(node.id)}
           onOpenChange={(open) => onToggle(node.id, open)}
@@ -125,12 +128,15 @@ export function FileTreeView({
         value={value}
         icon={icon}
         actions={
-          <FileDownloadButton
-            entry={node}
-            iconOnly
-            variant="ghost"
-            size="icon-xs"
-          />
+          <div className="flex items-center gap-1">
+            <LockBadge entry={node} />
+            <FileDownloadButton
+              entry={node}
+              iconOnly
+              variant="ghost"
+              size="icon-xs"
+            />
+          </div>
         }
       />
     );

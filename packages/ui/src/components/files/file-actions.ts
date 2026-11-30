@@ -18,6 +18,7 @@ export interface CreateEntryOptions {
   description?: string;
   content?: string;
   private?: boolean;
+  readOnly?: boolean;
   root?: boolean;
 }
 
@@ -26,6 +27,7 @@ export interface UpdateEntryOptions {
   description?: string;
   parentId?: number | null;
   private?: boolean;
+  readOnly?: boolean;
   root?: boolean;
 }
 
@@ -141,6 +143,7 @@ export function useFileActions() {
         description: options.description,
         content: options.content,
         private: options.private,
+        readOnly: options.readOnly,
         root: options.root,
       },
     });
@@ -156,6 +159,7 @@ export function useFileActions() {
         description: options.description,
         parentId: options.parentId,
         private: options.private,
+        readOnly: options.readOnly,
         root: options.root,
       },
     });

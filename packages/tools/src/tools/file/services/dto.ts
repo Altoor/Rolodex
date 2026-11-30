@@ -13,6 +13,7 @@ export interface FileEntryRef {
   parentId: number | null;
   ownerId: number | null;
   private: boolean;
+  readOnly: boolean;
   root: boolean;
   fileType: string | null;
   mimeType: string | null;
@@ -39,6 +40,7 @@ export function toFileEntryRef(row: FileEntryRow): FileEntryRef {
     parentId: row.parentId,
     ownerId: row.ownerId,
     private: row.isPrivate,
+    readOnly: row.isReadOnly,
     root: row.isRootForViewer === true,
     fileType: row.fileType,
     mimeType: row.mimeType,
