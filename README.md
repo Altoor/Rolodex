@@ -487,7 +487,19 @@ or a build toolchain.
    share. Both are required, so a missing value fails the stack instead of
    writing to the USB flash under `/boot`.
 
-5. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
+5. **First run on the LAN.** Set `ROLODEX_BIND_ADDR=0.0.0.0`, leave
+   `API_PUBLIC_ORIGIN` empty, and keep `API_CORS_ORIGINS=*`. Start the stack and
+   open `http://<unraid-host>:3001` from another machine on the LAN. With no
+   configured origin, the web app calls the API on the same hostname at port
+   4000.
+
+   > If the page loads but every action shows **"Load failed"** (Safari) or
+   > **"Failed to fetch"** (Chrome), the browser is calling an unreachable API
+   > origin. Check the Network tab for calls to `/graphql`; if they go to a
+   > `*.ts.net` host you have not set up yet, clear `API_PUBLIC_ORIGIN` in
+   > `.env`, recreate the `web` and `backend` containers, and reload.
+
+6. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
    start the stack. Enable HTTPS certificates for the tailnet in the Tailscale
    admin console, then publish both ports with Tailscale Serve:
 
