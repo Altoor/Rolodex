@@ -12,7 +12,7 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import type { RefObject } from "react";
-import type { FlowContextMenu, TaskFlowNode } from "../taskFlowTypes";
+import type { FlowContextMenu } from "../taskFlowTypes";
 import { isValidConnection } from "../services/connection";
 import TaskFlowContextMenu from "./taskFlowContextMenu";
 import type { CanvasNode } from "../subflowTypes";

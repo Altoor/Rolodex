@@ -1,23 +1,16 @@
 import { useCallback, useMemo } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
-import type { XYPosition } from "@xyflow/react";
-import {
-  SUBFLOWS,
-} from "@repo/queries/tasks/subflow-queries";
+import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import {
   CREATE_SUBFLOW,
   DELETE_SUBFLOW,
   CLONE_SUBFLOW,
 } from "@repo/queries/tasks/subflow-mutations";
-import type { FlowTask, TaskFlowNode } from "../taskFlowTypes";
-import type { SubflowNode, SubflowRow, SubflowDefinition } from "../subflowTypes";
-import {
-  SUBFLOW_ENTRY_HANDLE_PREFIX,
-  SUBFLOW_EXIT_HANDLE_PREFIX,
-  getParentSubflowId,
-  isSubflowNode,
-  isSubflowChildNode,
-  isTopLevelNode,
+import type { FlowTask } from "../taskFlowTypes";
+import type {
+  SubflowNode,
+  SubflowRow,
+  SubflowDefinition,
 } from "../subflowTypes";
 
 interface UseSubflowStateArgs {
@@ -37,16 +30,14 @@ interface UseSubflowStateArgs {
 export function useSubflowState({
   tasks,
   selectedTaskIds,
-  expandedSubflowIds,
-  onToggleSubflow,
-  onDeleteSubflow,
-  onCreateSubflow,
 }: UseSubflowStateArgs) {
   const { data, loading } = useQuery(SUBFLOWS);
 
   const subflows = useMemo<(SubflowRow | null)[]>(
-    () => ((data as { subflows?: (SubflowRow | null)[] | null })?.subflows ?? [])
-      .filter((sf): sf is SubflowRow => sf != null),
+    () =>
+      (
+        (data as { subflows?: (SubflowRow | null)[] | null })?.subflows ?? []
+      ).filter((sf): sf is SubflowRow => sf != null),
     [data],
   );
 
@@ -111,7 +102,10 @@ export function useSubflowState({
     (taskIds: number[], name: string) => {
       void createSubflowMutation({
         variables: {
-          key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
+          key: name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, ""),
           name,
           definition: {
             format: "rolodex-tasks",
@@ -122,7 +116,7 @@ export function useSubflowState({
                 id: t.id,
                 name: t.name,
                 type: t.type,
-                decisionId: t.decisionId,
+                decisionId: t.decision?.id ?? null,
                 fallbackTaskId: t.fallbackTaskId,
                 toolKey: t.toolKey,
                 toolConfig: t.toolConfig,

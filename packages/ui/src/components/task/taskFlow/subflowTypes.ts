@@ -1,4 +1,4 @@
-import type { Edge, Node, XYPosition } from "@xyflow/react";
+import type { Node } from "@xyflow/react";
 import type { TaskFlowNode } from "./taskFlowTypes";
 
 /**
@@ -101,22 +101,16 @@ export function getParentSubflowId(
 }
 
 /** True when a node is a subflow (not a regular task). */
-export function isSubflowNode(
-  node: CanvasNode,
-): node is SubflowNode {
+export function isSubflowNode(node: CanvasNode): node is SubflowNode {
   return node.type === "subflow";
 }
 
 /** True when a node is a regular task inside a subflow. */
-export function isSubflowChildNode(
-  node: CanvasNode,
-): node is TaskFlowNode {
+export function isSubflowChildNode(node: CanvasNode): node is TaskFlowNode {
   return node.type === "taskFlow" && getParentSubflowId(node) != null;
 }
 
 /** True when a node is a top-level task (not inside a subflow). */
-export function isTopLevelNode(
-  node: CanvasNode,
-): boolean {
+export function isTopLevelNode(node: CanvasNode): boolean {
   return node.type === "taskFlow" && getParentSubflowId(node) == null;
 }

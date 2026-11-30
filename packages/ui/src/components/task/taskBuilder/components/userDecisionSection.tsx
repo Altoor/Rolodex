@@ -28,6 +28,7 @@ import {
 } from "#components/ui/select";
 import { Textarea } from "#components/ui/textarea";
 import { ErrorState } from "#components/feedback/error-state";
+import { TaskPicker } from "#components/picker/taskPicker";
 import { Plus, Save, X } from "lucide-react";
 import {
   relativePathsForSelector,
@@ -218,30 +219,23 @@ const UserDecisionOptionEditor = ({
               control={control}
               name={`userDecisionOptions.${index}.resultTaskId`}
               render={({ field }) => (
-                <Select
+                <TaskPicker
+                  label="After selection"
                   value={
                     field.value != null ? String(field.value) : NO_BRANCH_TASK
                   }
-                  onValueChange={(value) =>
+                  tasks={tasks}
+                  noneOption={{
+                    value: NO_BRANCH_TASK,
+                    label: "Stop run",
+                    description: "End the run after the user decides.",
+                  }}
+                  onChange={(value) =>
                     field.onChange(
                       value === NO_BRANCH_TASK ? null : Number(value),
                     )
                   }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value={NO_BRANCH_TASK}>Stop run</SelectItem>
-                      {tasks.map((task) => (
-                        <SelectItem key={task.id} value={String(task.id)}>
-                          {task.name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                />
               )}
             />
           </Field>

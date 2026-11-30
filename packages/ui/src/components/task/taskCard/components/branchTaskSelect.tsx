@@ -1,13 +1,6 @@
 import { Field, FieldLabel } from "#components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectController,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "#components/ui/select";
+import { SelectController } from "#components/ui/select";
+import { TaskPicker } from "#components/picker/taskPicker";
 import { useFormContext } from "react-hook-form";
 import { NO_BRANCH_TASK, type TaskFormValues } from "../../task-form";
 import type { TaskOption } from "../taskCard.types";
@@ -38,26 +31,17 @@ const BranchTaskSelect = ({
         defaultValue={NO_BRANCH_TASK}
       >
         {(value, onChange) => (
-          <Select
+          <TaskPicker
+            label={label}
             value={value ?? NO_BRANCH_TASK}
-            onValueChange={onChange}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NO_BRANCH_TASK}>
-                  {noneLabel ?? "Stop run"}
-                </SelectItem>
-                {tasks.map((task) => (
-                  <SelectItem key={task.id} value={String(task.id)}>
-                    {task.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            tasks={tasks}
+            noneOption={{
+              value: NO_BRANCH_TASK,
+              label: noneLabel ?? "Stop run",
+              description: "End the run when this branch is taken.",
+            }}
+            onChange={(next) => onChange(next)}
+          />
         )}
       </SelectController>
     </Field>
