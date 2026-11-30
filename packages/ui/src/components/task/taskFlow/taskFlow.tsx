@@ -15,7 +15,7 @@ import TaskFlowNodeView from "./taskFlowNode";
 import type { FlowTask, TaskFlowNode, TaskFlowProps } from "./taskFlowTypes";
 import TaskFlowCanvas from "./components/taskFlowCanvas";
 import TaskFlowHelpText from "./components/taskFlowHelpText";
-import TaskFlowToolbar from "./components/taskFlowToolbar";
+import TaskFlowRunControls from "./components/taskFlowRunControls";
 import { useTaskFlowActions } from "./hooks/useTaskFlowActions";
 import { useTaskFlowContextMenu } from "./hooks/useTaskFlowContextMenu";
 import { useTaskFlowGraph } from "./hooks/useTaskFlowGraph";
@@ -305,7 +305,7 @@ const TaskFlow = ({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <TaskFlowToolbar
+      <TaskFlowRunControls
         tasks={tasks}
         effectiveRootId={effectiveRootId}
         onRootChange={handleRootChange}
