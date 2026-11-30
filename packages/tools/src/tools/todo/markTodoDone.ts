@@ -53,7 +53,7 @@ export const markTodoDoneTool: Tool = {
     }
 
     return {
-      output: { todo: toToolTodo(updated) },
+      output: { todo: await toToolTodo(updated) },
       summary: done
         ? `Marked todo "${updated.name}" as done`
         : `Marked todo "${updated.name}" as not done`,
