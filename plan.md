@@ -8,9 +8,9 @@
 
 | Status       | Meaning                                                              |
 | ------------ | -------------------------------------------------------------------- |
-| `🔵 Ready`   | No blockers; safe to start. Branch exists, agents can pick it up.     |
-| `🟡 Doing`   | Agent is actively working on this branch. Do not start another agent. |
-| `🟢 Done`    | Branch built and pushed to origin. PR to merge into target branch.    |
+| `🔵 Ready`   | No blockers; safe to start. Branch exists.                            |
+| `🟡 Doing`   | Agent is actively working on this branch.                             |
+| `🟢 Done`    | Branch built and pushed to origin. Ready for PR to target branch.     |
 | `🔴 Blocked` | Waiting on another feature to complete.                              |
 
 ## Dependency graph (simplified)
@@ -21,8 +21,8 @@ Batch 1 (independent):
   │  navigations ──► tools-task-queue-cleanup                     │
   ├─ flow-encapsulation ─┬─► picker-modal ──► standard-flow-seeding ─┐
   │                       └─► evaluation-harness                     │
-  ├─ choice-option-defaults                           ┌───────────────┤
-  └─ read-only-files ─────────────────────────────────► file-multi-select
+  ├─ choice-option-defaults                                           │
+  └─ read-only-files ───────────────────────────────────────────────► file-multi-select
 
 Batch 2 (depends on Batch 1):
   tools-task-queue-cleanup  (on top of navigation)
@@ -38,7 +38,7 @@ Batch 3 (depends on Batch 2):
 
 ### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
 
-**Status:** `🟢 Done` — branch: `feature/drizzle-migrations`
+**Status:** `🟢 Done` — branch: `feature/drizzle-migrations` — merged PR to main: (pending)
 
 **Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
 is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
@@ -60,72 +60,61 @@ hardcoded list of additive DDL.
 
 **Plan:**
 
-- [x] Back up a representative pre-upgrade database before changing anything.
-- [x] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
+- [ ] Back up a representative pre-upgrade database before changing anything.
+- [ ] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
       drizzle-kit `1.0.0-rc.5` expects, and normalize `apps/backend/drizzle/`
       to it (or squash the history into a single baseline, see below).
-- [x] Choose the baseline strategy:
+- [ ] Choose the baseline strategy:
   - **Recommended:** squash the pre-adoption schema into one baseline migration
     generated from `packages/db/src/schema.ts`, because `push` was the source of
     truth and replaying 39 historical folders is noise.
   - Alternative: restore the journal for the existing folders and mark all of
     them applied on existing databases.
-- [x] Add a one-time baseline script for existing installations that creates
+- [ ] Add a one-time baseline script for existing installations that creates
       `__drizzle_migrations` and records the baseline as applied, using the
       same hash/timestamp format Drizzle writes. Fresh databases skip this.
-- [x] Move the data repairs currently in `ensure-schema.ts` into an idempotent
+- [ ] Move the data repairs currently in `ensure-schema.ts` into an idempotent
       migration: seed the earliest user as admin when none exists, migrate the
       legacy global `isRoot` folder into each user's `rootFolderId`, and clear
       roots that point at deleted folders.
-- [x] Switch startup to migrations:
+- [ ] Switch startup to migrations:
   - `drizzle-kit migrate` in `start:docker`, or
   - a small `src/scripts/migrate.ts` using the `drizzle-orm` migrator so the
     runtime image does not need the `drizzle-kit` CLI.
-- [x] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
+- [ ] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
       the stale `/health` comment in `server.ts`.
-- [x] Add a CI check that `packages/db/src/schema.ts` and the committed
+- [ ] Add a CI check that `packages/db/src/schema.ts` and the committed
       migrations agree (for example, `drizzle-kit generate` produces no diff).
-- [x] Update `README.md` and `plan.md` to describe migrations, the one-time
+- [ ] Update `README.md` and `plan.md` to describe migrations, the one-time
       baseline, and the backup step.
 
 **Acceptance criteria:**
 
-- [x] A fresh empty database reaches the full schema through migrations only.
-- [x] A database created by the current `ensure-schema` path is baselined once,
+- [ ] A fresh empty database reaches the full schema through migrations only.
+- [ ] A database created by the current `ensure-schema` path is baselined once,
       then `migrate` is a no-op on the next start.
-- [x] Restarting the container twice applies nothing the second time.
-- [x] Upgrading from the previous release applies only the new migrations and
+- [ ] Restarting the container twice applies nothing the second time.
+- [ ] Upgrading from the previous release applies only the new migrations and
       preserves all data.
-- [x] No `drizzle-kit push` runs during normal container startup.
-- [x] CI fails when a schema change is committed without a migration.
+- [ ] No `drizzle-kit push` runs during normal container startup.
+- [ ] CI fails when a schema change is committed without a migration.
 
 **Risks:**
 
 - Seeding `__drizzle_migrations` must match Drizzle's hash/timestamp format, or
   the baseline will run again against an existing database.
-  **Mitigated:** baseline script creates the exact table schema Drizzle uses
-  (`drizzle.__drizzle_migrations` with `hash`, `created_at bigint`, `name`)
-  and records the baseline hash.
 - A database that skipped several releases may drift from the baseline; run a
   final additive alignment before baselining.
-  **Mitigated:** the baseline migration is generated from `schema.ts` which
-  is the single source of truth; all historical changes from `push` are
-  captured in it.
 - The runtime image must include the migration SQL and journal; check the
   Dockerfile when the folder layout changes.
-  **Mitigated:** migration SQL files live under `apps/backend/drizzle/` which
-  is already included in the Docker build context via the pnpm install layer.
 - Keep the Docker Compose `init.sql` (pgvector) concern separate from
   migrations.
-  **Mitigated:** `init.sql` remains at `apps/backend/drizzle/init.sql` and is
-  mounted separately in compose files. The migration runner operates on the
-  `__drizzle_migrations` table only.
 
 ---
 
 ### 2. Simplify navigation and page structure
 
-**Status:** `🔵 Ready` — branch: `feature/navigation`
+**Status:** `🟢 Done` — branch: `feature/navigation` — merged PR to main: (pending)
 
 - [ ] Keep only `/` (landing), `/todos`, `/files`, `/settings`, and `/user` in
       the top navigation.
@@ -140,7 +129,7 @@ hardcoded list of additive DDL.
 
 ### 3. Clean up the Tools and Task queue pages
 
-**Status:** `🔵 Ready` — branch: `feature/tools-task-queue-cleanup`
+**Status:** `🟢 Done` — branch: `feature/tools-task-queue-cleanup` — merge into `feature/navigation` first
 **Depends on:** `feature/navigation` (merge into navigation branch)
 
 - [ ] Tools: group and search/filter by category, replace the card grid with a
@@ -153,7 +142,7 @@ hardcoded list of additive DDL.
 
 ### 4. Flow encapsulation (subflows)
 
-**Status:** `🔵 Ready` — branch: `feature/flow-encapsulation`
+**Status:** `🟢 Done` — branch: `feature/flow-encapsulation` — merged PR to main: (pending)
 
 - [ ] Define a reusable subflow model: stable key, name, version, input/output
       mapping, and explicit entry/exit points.
@@ -171,9 +160,8 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🔵 Ready` — branch: `feature/standard-flow-seeding`
+**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
-              (merge into picker-modal branch, then picker into flow-encapsulation)
 
 - [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
 - [ ] On update, add new standard flows and new versions without touching
@@ -189,8 +177,19 @@ hardcoded list of additive DDL.
 
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
-**Status:** `🔵 Ready` — branch: `feature/evaluation-harness`
-**Depends on:** `feature/standard-flow-seeding`
+**Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
+
+**Decisions (approved):**
+
+- **Hybrid TS-first:** build the harness in TypeScript with a pluggable metric
+  provider. Implement RAGAS-style metrics natively; keep an optional adapter for
+  official (Python) RAGAS later. RAGAS is the conceptual spec, not a runtime dep.
+- **Dedicated judge model:** require a separate, stronger Ollama judge model,
+  configurable, independent of the generation model.
+- **Runs:** on demand (CLI/UI) plus optional nightly CI; not a required PR gate.
+- **v1 metrics:** correctness (exact match / factual) for prompts and decisions,
+  plus agent metrics (tool-call accuracy, tool-call F1, goal accuracy) for flows.
+  RAG retrieval metrics (faithfulness, context precision/recall) deferred.
 
 - [ ] Add an offline evaluation harness for prompts, decisions, and complete
       flows (RAGAS or equivalent).
@@ -206,7 +205,7 @@ hardcoded list of additive DDL.
 
 ### 7. Reusable picker modal for tasks, flows, and decisions
 
-**Status:** `🔵 Ready` — branch: `feature/picker-modal`
+**Status:** `🟢 Done` — branch: `feature/picker-modal` — merge into `feature/flow-encapsulation` first
 **Depends on:** `feature/flow-encapsulation` (merge into flow-encapsulation branch)
 
 - [ ] Build one searchable picker modal with type, name, description,
@@ -222,7 +221,7 @@ hardcoded list of additive DDL.
 
 ### 8. Choice option defaults
 
-**Status:** `🔵 Ready` — branch: `feature/choice-option-defaults`
+**Status:** `🟢 Done` — branch: `feature/choice-option-defaults` — merged PR to main: (pending)
 
 - [ ] When an option is added to a choice decision, automatically create the
       matching result branch on the referencing choice task.
@@ -237,7 +236,7 @@ hardcoded list of additive DDL.
 
 ### 9. Read-only files and folders
 
-**Status:** `🔵 Ready` — branch: `feature/read-only-files`
+**Status:** `🟢 Done` — branch: `feature/read-only-files` — merged PR to main: (pending)
 
 **Goal:** let an owner mark a file or folder read-only, alongside the existing
 private flag. Other users can still see the entry and read it, but cannot
@@ -329,7 +328,7 @@ current meaning: only the owner can see it at all.
 
 ### 10. File tree multi-select and drag-and-drop move
 
-**Status:** `🔵 Ready` — branch: `feature/file-multi-select`
+**Status:** `🟢 Done` — branch: `feature/file-multi-select` — merge into `feature/read-only-files` first
 **Depends on:** `feature/read-only-files` (merge into read-only-files branch)
 
 **Goal:** let a user select a range of files/folders with Shift+click and move
@@ -423,7 +422,7 @@ and dropping them.
 
 ### 11. Prompt awareness of users and todo assignment
 
-**Status:** `🔵 Ready` — branch: `feature/user-directory-context`
+**Status:** `🟢 Done` — branch: `feature/user-directory-context` — merged PR to main: (pending)
 
 **Goal:** let the `prompt` tool include a compact directory of the other
 accounts (id and display name, no emails) so a model can resolve a name from the
