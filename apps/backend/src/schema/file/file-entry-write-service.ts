@@ -1,6 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
 import { GraphQLError } from "graphql";
-import { db, fileEntries } from "@repo/db";
 import {
   deleteEntry,
   ensureDirectory,
@@ -31,69 +29,20 @@ import {
   type FileEntryRow,
 } from "@repo/tools/tools/file/services/entry";
 import { ensureFileType } from "@repo/tools/tools/file/services/fileType";
+import {
+  clearUserRootFolder,
+  setUserRootFolder,
+} from "@repo/tools/tools/file/services/user-roots";
 import { publishFileEvent } from "./file-events";
 import { asGraphQLError, badInput } from "./file-errors";
 import { requireLiveEntry, resolveParent } from "./file-entry-service";
 import { indexCreatedFile } from "./file-index-service";
-import { isUserAdmin } from "../user/user-service";
 
 function assertNameAvailable(
   relativePath: string,
   existing: FileEntryRow | null,
 ): void {
   if (existing) throw badInput(`"${relativePath}" already exists`);
-}
-
-interface ClearedRoot {
-  id: number;
-  parentId: number | null;
-  relativePath: string;
-}
-
-/**
- * The installation has at most one root folder. Marking a new root clears
- * every other live root so searches and implicit create destinations stay
- * unambiguous. Root folders are always public and only admins can set them.
- */
-async function clearOtherRootFolders(rootId: number): Promise<ClearedRoot[]> {
-  return db
-    .update(fileEntries)
-    .set({ isRoot: false, updatedAt: new Date() })
-    .where(
-      and(
-        eq(fileEntries.isRoot, true),
-        ne(fileEntries.id, rootId),
-        isNull(fileEntries.deletedAt),
-      ),
-    )
-    .returning({
-      id: fileEntries.id,
-      parentId: fileEntries.parentId,
-      relativePath: fileEntries.relativePath,
-    });
-}
-
-function publishClearedRoots(roots: ClearedRoot[]): void {
-  for (const root of roots) {
-    publishFileEvent({
-      type: "updated",
-      id: root.id,
-      parentId: root.parentId,
-      path: root.relativePath,
-    });
-  }
-}
-
-/**
- * The root folder is installation-wide and must stay public, so every account
- * resolves the same search/create workspace. Only admins may change it.
- */
-async function assertCanManageRoot(userId: number): Promise<void> {
-  if (await isUserAdmin(userId)) return;
-
-  throw new GraphQLError("Only administrators can change the root folder", {
-    extensions: { code: "FORBIDDEN" },
-  });
 }
 
 /**
@@ -156,11 +105,6 @@ export async function createFileEntryForApi(input: {
       const isPrivate = input.private ?? false;
       const isRoot = input.root ?? false;
 
-      if (isRoot && isPrivate) {
-        throw badInput("the root folder must be public");
-      }
-      if (isRoot) await assertCanManageRoot(input.userId);
-
       await ensureDirectory(relativePath);
       const stat = await statEntry(relativePath);
       const now = stat?.mtime ?? new Date();
@@ -174,15 +118,15 @@ export async function createFileEntryForApi(input: {
           description: input.description ?? "",
           ownerId: isPrivate ? input.userId : null,
           isPrivate,
-          isRoot,
           contentHash: folderContentHash([]),
           filesystemModifiedAt: now,
           lastEditedAt: now,
         });
         await saveFileEntryWithEmbedding(row);
 
-        if (row.isRoot) {
-          publishClearedRoots(await clearOtherRootFolders(row.id));
+        if (isRoot) {
+          await setUserRootFolder(input.userId, row.id);
+          row.isRootForViewer = true;
         }
 
         publishFileEvent({
@@ -273,7 +217,6 @@ export async function updateFileEntryForApi(input: {
     const isFolder = row.kind === "folder";
     let isPrivate = isFolder ? row.isPrivate : false;
     let ownerId = isFolder ? row.ownerId : null;
-    let isRoot = isFolder ? row.isRoot : false;
 
     if (isFolder && input.privateProvided) {
       const nextPrivate = input.private ?? false;
@@ -290,22 +233,18 @@ export async function updateFileEntryForApi(input: {
       ownerId = nextPrivate ? (row.ownerId ?? input.userId) : null;
     }
 
-    if (isFolder && input.rootProvided) {
-      const nextRoot = input.root ?? false;
+    // Root is a personal preference, not a column on the folder. Setting it
+    // replaces only this user's previous root; other users are unaffected.
+    const applyRootChange = async (target: FileEntryRow): Promise<void> => {
+      if (!isFolder || !input.rootProvided) return;
 
-      if (nextRoot !== row.isRoot) {
-        await assertCanManageRoot(input.userId);
-        if (nextRoot) {
-          await assertNoForeignPrivateSubtree(row.relativePath, input.userId);
-        }
+      if (input.root) {
+        await setUserRootFolder(input.userId, target.id);
+      } else {
+        await clearUserRootFolder(input.userId, target.id);
       }
-
-      isRoot = nextRoot;
-    }
-
-    if (isFolder && isRoot && isPrivate) {
-      throw badInput("the root folder must be public");
-    }
+      target.isRootForViewer = input.root ?? false;
+    };
 
     let parentId = row.parentId;
     let parentPath = parentRelativePath(row.relativePath);
@@ -344,7 +283,7 @@ export async function updateFileEntryForApi(input: {
           row.id,
           row.relativePath,
           newPath,
-          { name, parentId, description, isPrivate, ownerId, isRoot },
+          { name, parentId, description, isPrivate, ownerId },
           { viewerId: input.userId },
         );
 
@@ -360,9 +299,8 @@ export async function updateFileEntryForApi(input: {
         throw err;
       }
 
-      if (root.isRoot) {
-        publishClearedRoots(await clearOtherRootFolders(root.id));
-      }
+      await applyRootChange(root);
+
       publishFileEvent({
         type: "updated",
         id: root.id,
@@ -377,10 +315,12 @@ export async function updateFileEntryForApi(input: {
       description !== row.description ||
       parentId !== row.parentId ||
       isPrivate !== row.isPrivate ||
-      ownerId !== row.ownerId ||
-      isRoot !== row.isRoot;
+      ownerId !== row.ownerId;
 
-    if (!metadataChanged) return row;
+    if (!metadataChanged) {
+      await applyRootChange(row);
+      return row;
+    }
 
     const updated = await updateFileEntryRow(row.id, {
       name,
@@ -388,12 +328,9 @@ export async function updateFileEntryForApi(input: {
       parentId,
       isPrivate,
       ownerId,
-      isRoot,
     });
-
-    if (updated.isRoot) {
-      publishClearedRoots(await clearOtherRootFolders(updated.id));
-    }
+    updated.isRootForViewer = row.isRootForViewer ?? false;
+    await applyRootChange(updated);
 
     await refreshFileEntryEmbedding(updated.id, { viewerId: input.userId });
     publishFileEvent({

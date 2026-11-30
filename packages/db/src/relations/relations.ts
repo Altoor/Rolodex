@@ -174,6 +174,10 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.userSettings.userId,
       to: r.users.id,
     }),
+    rootFolder: r.one.fileEntries({
+      from: r.userSettings.rootFolderId,
+      to: r.fileEntries.id,
+    }),
     defaultTask: r.one.tasks({
       from: r.userSettings.defaultTaskId,
       to: r.tasks.id,

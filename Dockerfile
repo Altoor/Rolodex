@@ -13,7 +13,6 @@ RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 RUN pnpm --filter @repo/queries build
-RUN pnpm --filter @repo/ui build:components
 RUN pnpm --filter @repo/ui build:styles
 RUN pnpm --filter web build
 

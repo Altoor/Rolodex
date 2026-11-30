@@ -80,8 +80,9 @@ export const fileType = pgEnum("fileType", [
  *
  * Folders can be marked private by their owner. Privacy is inherited through
  * the path: a row is visible only when no ancestor folder is private for a
- * different user. `root` folders narrow task/flow file searches to their
- * subtrees (when at least one accessible root folder exists).
+ * different user. Each user can select one of their accessible folders as a
+ * search root through `userSettings.rootFolderId`; a root narrows that user's
+ * task/flow file searches to its subtree.
  */
 export const fileEntries = pgTable(
   "fileEntries",
@@ -99,7 +100,6 @@ export const fileEntries = pgTable(
       onDelete: "set null",
     }),
     isPrivate: boolean("isPrivate").notNull().default(false),
-    isRoot: boolean("isRoot").notNull().default(false),
     fileType: fileType("fileType"),
     mimeType: text("mimeType"),
     size: bigint("size", { mode: "number" }),
@@ -126,7 +126,6 @@ export const fileEntries = pgTable(
       .where(sql`"deletedAt" IS NULL`),
     index("file_entries_parent_idx").on(table.parentId),
     index("file_entries_owner_idx").on(table.ownerId),
-    index("file_entries_private_root_idx").on(table.isPrivate, table.isRoot),
     index("file_entries_embedding_idx").using(
       "hnsw",
       table.embedding.op("vector_cosine_ops"),
@@ -593,37 +592,46 @@ export const appSettings = pgTable("appSettings", {
     .notNull(),
 });
 
-export const userSettings = pgTable("userSettings", {
-  userId: integer("userId")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
-    onDelete: "set null",
-  }),
-  /** Opt in to assisted runs from the landing page and task builder. */
-  autoImprovement: boolean("autoImprovement").default(false).notNull(),
-  defaultModelName: text("defaultModelName").references(() => models.name, {
-    onDelete: "set null",
-  }),
-  defaultDecisionModelName: text("defaultDecisionModelName").references(
-    () => models.name,
-    {
+export const userSettings = pgTable(
+  "userSettings",
+  {
+    userId: integer("userId")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The viewer's personal search/create root. Shared folders may be roots
+     * for several users; null means the whole accessible tree. */
+    rootFolderId: integer("rootFolderId").references(() => fileEntries.id, {
       onDelete: "set null",
-    },
-  ),
-  defaultVisionModelName: text("defaultVisionModelName").references(
-    () => models.name,
-    {
+    }),
+    defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
       onDelete: "set null",
-    },
-  ),
-  defaultOcrModelName: text("defaultOcrModelName").references(
-    () => models.name,
-    {
+    }),
+    /** Opt in to assisted runs from the landing page and task builder. */
+    autoImprovement: boolean("autoImprovement").default(false).notNull(),
+    defaultModelName: text("defaultModelName").references(() => models.name, {
       onDelete: "set null",
-    },
-  ),
-  updatedAt: timestamp("updatedAt", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
+    }),
+    defaultDecisionModelName: text("defaultDecisionModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    defaultVisionModelName: text("defaultVisionModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    defaultOcrModelName: text("defaultOcrModelName").references(
+      () => models.name,
+      {
+        onDelete: "set null",
+      },
+    ),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("user_settings_root_folder_idx").on(table.rootFolderId)],
+);

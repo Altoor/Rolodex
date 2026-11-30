@@ -34,6 +34,7 @@ import {
   readMinimumThreshold,
 } from "../../search-thresholds";
 import { toFileEntryRef, type FileEntryCandidate } from "./dto";
+import { getUserRootFolderId } from "./user-roots";
 
 export type FileEntryKind = "file" | "folder";
 
@@ -216,6 +217,14 @@ export async function findFileMatches(
       },
     ];
   }
+
+  // Rows loaded directly here bypass the viewer annotation in entry.ts. Mark
+  // the viewer's personal root before returning candidates.
+  const rootFolderId = await getUserRootFolderId(context.userId);
+  candidates = candidates.map((candidate) => ({
+    ...candidate,
+    root: candidate.id === rootFolderId,
+  }));
 
   candidates.sort((left, right) => right.score - left.score);
 

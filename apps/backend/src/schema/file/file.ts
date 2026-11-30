@@ -1,4 +1,5 @@
 import { builder } from "../builder";
+import { viewerRootFolderId } from "./viewer-root";
 
 export const FileEntryKind = builder.enumType("FileEntryKind", {
   values: ["file", "folder"],
@@ -26,7 +27,10 @@ export const FileEntry = builder.drizzleObject("fileEntries", {
     }),
     root: t.field({
       type: "Boolean",
-      resolve: (parent) => parent.isRoot,
+      description:
+        "True when this folder is the signed-in user's personal search root.",
+      resolve: async (parent, _args, ctx) =>
+        (await viewerRootFolderId(ctx)) === parent.id,
     }),
     path: t.field({
       type: "String",

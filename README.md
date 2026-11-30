@@ -27,15 +27,17 @@ tools, downloads, uploads, or live updates. Other users' task flows cannot
 search or resolve it. Privacy is inherited through the path, so moving a folder
 into or out of a private tree updates its descendants automatically.
 
-A folder can also be marked **Root**. There is at most one root folder and it
-must be public: marking a folder as Root clears the previous root, and only an
-administrator can change it. When a root exists, `find_file`, `find_files`,
-`find_folder`, and `find_folders` treat it as the workspace root and only search
-inside its subtree. With no root folder they search the whole accessible tree.
-Explicit ids and paths in tool state still work, subject to the private-folder
-check.
+A folder can also be marked **Root**. Roots are personal: each account can
+select one folder as its own search and create root, and the same folder can be
+the root for several accounts. Marking a new root replaces only that user's
+previous root; another user's selection is unaffected. A root may be public or
+private, because it is only used by the account that selected it. When a root
+exists, `find_file`, `find_files`, `find_folder`, and `find_folders` treat it as
+the workspace root and only search inside its subtree. With no root folder they
+search the whole accessible tree. Explicit ids and paths in tool state still
+work, subject to the private-folder check.
 
-`create_file` and `create_folder` use the same root folder as their default
+`create_file` and `create_folder` use the caller's root folder as their default
 destination. With a root they create inside it; with no root they use the
 files-tree root.
 

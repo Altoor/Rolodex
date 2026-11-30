@@ -20,9 +20,9 @@ export function FolderBadges({ entry }: { entry: FileEntry }) {
       {entry.root ? (
         <span
           className="flex shrink-0 items-center text-muted-foreground"
-          title="Root folder"
+          title="Your search root"
           role="img"
-          aria-label="Root folder"
+          aria-label="Your search root"
         >
           <FolderRoot className="size-3.5" aria-hidden="true" />
         </span>

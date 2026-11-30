@@ -39,7 +39,7 @@ export function FileMetadata({ entry }: { entry: FileEntry }) {
         {entry.kind === "folder" ? (
           <MetadataItem label="Access">
             {entry.private ? "Private" : "Shared"}
-            {entry.root ? " · Search root" : ""}
+            {entry.root ? " · Your search root" : ""}
           </MetadataItem>
         ) : null}
         <MetadataItem label="MIME type">{entry.mimeType ?? "—"}</MetadataItem>

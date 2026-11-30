@@ -171,6 +171,7 @@ export const updateFileMetadataTool: Tool = {
 
       const updatedRow =
         updatedRows.find((candidate) => candidate.id === row.id) ?? row;
+      updatedRow.isRootForViewer = row.isRootForViewer;
       const ref = toFileEntryRef(updatedRow);
 
       if (updatedRow.kind === "file") {

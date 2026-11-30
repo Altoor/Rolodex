@@ -3,6 +3,7 @@ import { and, inArray, isNull } from "drizzle-orm";
 import { db, fileEntries, queuedTasks } from "@repo/db";
 import { accessibleFileEntryCondition } from "@repo/tools/tools/file/services/access";
 import { toFileEntryRef } from "@repo/tools/tools/file/services/dto";
+import { getUserRootFolderId } from "@repo/tools/tools/file/services/user-roots";
 import { assertTasksVisible } from "../../schema/task/task/task-visibility";
 import { queueEvents } from "../../queue";
 import { createRun } from "../../queue/run-store";
@@ -124,6 +125,8 @@ async function loadAttachments(
     });
   }
 
+  const rootFolderId = await getUserRootFolderId(userId);
+
   return unique.map((id) => {
     const row = rows.find((entry) => entry.id === id);
     if (!row) {
@@ -131,7 +134,10 @@ async function loadAttachments(
         extensions: { code: "BAD_USER_INPUT" },
       });
     }
-    return toFileEntryRef(row) as unknown as Record<string, unknown>;
+    return toFileEntryRef({
+      ...row,
+      isRootForViewer: row.id === rootFolderId,
+    }) as unknown as Record<string, unknown>;
   });
 }
 

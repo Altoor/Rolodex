@@ -39,7 +39,7 @@ export function toFileEntryRef(row: FileEntryRow): FileEntryRef {
     parentId: row.parentId,
     ownerId: row.ownerId,
     private: row.isPrivate,
-    root: row.isRoot,
+    root: row.isRootForViewer === true,
     fileType: row.fileType,
     mimeType: row.mimeType,
     size: row.size,

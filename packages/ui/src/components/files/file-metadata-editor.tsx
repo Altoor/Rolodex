@@ -103,8 +103,8 @@ export function FileMetadataEditor({
             checked={isRoot}
             onCheckedChange={setIsRoot}
             disabled={saving}
-            label="Root folder"
-            description="Installation-wide search and create root. Only one public root can exist, and only administrators can change it."
+            label="My root folder"
+            description="Your personal search and create root. Marking this folder replaces your previous root; other users can choose their own, including this same folder."
           />
         </div>
       ) : null}

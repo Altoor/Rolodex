@@ -38,8 +38,9 @@ hardcoded list of additive DDL.
       `__drizzle_migrations` and records the baseline as applied, using the
       same hash/timestamp format Drizzle writes. Fresh databases skip this.
 - [ ] Move the data repairs currently in `ensure-schema.ts` into an idempotent
-      migration: seed the earliest user as admin when none exists, clear
-      `isRoot` on private folders, and keep only one live root.
+      migration: seed the earliest user as admin when none exists, migrate the
+      legacy global `isRoot` folder into each user's `rootFolderId`, and clear
+      roots that point at deleted folders.
 - [ ] Switch startup to migrations:
   - `drizzle-kit migrate` in `start:docker`, or
   - a small `src/scripts/migrate.ts` using the `drizzle-orm` migrator so the
@@ -162,7 +163,8 @@ current meaning: only the owner can see it at all.
 
 **Current state:**
 
-- `fileEntries` has `isPrivate` and `isRoot`, but no read-only flag.
+- `fileEntries` has `isPrivate`, but no read-only flag; `userSettings` already
+  stores each user's personal `rootFolderId`.
 - `ownerId` is only populated for private folders
   (`ownerId: isPrivate ? input.userId : null`); public entries have
   `ownerId = null`, so there is no record of who created them.
@@ -189,9 +191,9 @@ current meaning: only the owner can see it at all.
       non-owners, using the same path-based ancestor lookup as privacy. Mirror
       the privacy rule: the nearest ancestor decides, so a writable folder nested
       inside a read-only tree stays writable.
-- [ ] Support the flag on both files and folders. Keep root rules consistent:
-      only admins manage the root, and decide whether the shared root can be
-      read-only for non-admins.
+- [ ] Support the flag on both files and folders. Roots are per user, so decide
+      whether a non-owner may lock another user's root folder and how that
+      interacts with the owner's personal search scope.
 - [ ] Add a pure `canWriteFileEntry` rule (viewer, owner, own flag, nearest
       ancestor lock, admin) next to the existing access rules, and unit test
       owner, non-owner, admin, null-owner, file, and inherited-folder cases.
@@ -238,6 +240,95 @@ current meaning: only the owner can see it at all.
 - [ ] Renaming or moving a locked subtree preserves the locks on its descendants.
 - [ ] No write path bypasses the rule (GraphQL, uploads, tools, sync/indexing).
 - [ ] Existing public entries keep working under the chosen null-owner policy.
+
+### File tree multi-select and drag-and-drop move
+
+**Goal:** let a user select a range of files/folders with Shift+click and move
+the selected entries into another folder (or the files-tree root) by dragging
+and dropping them.
+
+**Current state:**
+
+- `useFileSelection` stores a single `selectedId`; preview, metadata editing,
+  delete, create-target, and the task runner all assume one `selectedEntry`.
+- `FileTreeView` and the shared `FileTree` component pass only a single
+  `selectedValue`; rows are buttons with plain click handlers.
+- Tree entries are not draggable. Drop handlers only accept external uploads
+  (`onDropFiles`) and set `dropEffect = "copy"`, so internal moves and file
+  uploads currently share one path.
+- Moving one entry already works through `updateFileEntry(parentId)` in the UI
+  and the `moveFiles` tool, but there is no batch move API or multi-entry flow.
+
+**Plan:**
+
+- [ ] Replace `selectedId` with an anchor id plus a selected-id set. Keep a
+      derived `selectedEntry` for single-entry consumers; expose `selectedIds`,
+      `selectedEntries`, and `primaryEntry` (the anchor or last focused entry).
+- [ ] Flatten the visible tree in display order, respecting collapsed folders,
+      and implement selection semantics:
+  - plain click: select only that entry and set the anchor;
+  - Shift+click: select the range from the anchor to the clicked entry;
+  - Cmd/Ctrl+click: toggle one entry without moving the anchor.
+- [ ] Keep selection stable across live refreshes and remove ids that disappear;
+      update the anchor when its entry is deleted.
+- [ ] Mark the tree `aria-multiselectable`, set `aria-selected` on every row,
+      and keep selection separate from expand/collapse. Add a keyboard path for
+      range selection and moving so drag/drop is not the only option.
+- [ ] Define the multi-selection UI:
+  - show "N selected" in the preview/metadata panel;
+  - allow metadata editing only when exactly one entry is selected;
+  - enable bulk delete and bulk move, and disable or explain actions that only
+    support a single entry;
+  - make the create-target folder unambiguous when folders are selected.
+- [ ] Make tree rows draggable outside the metadata editor. Store the selected
+      ids in a custom `dataTransfer` type and use a move cursor. Distinguish
+      internal moves from external uploads by data type, and keep uploads as
+      copies.
+- [ ] Allow dropping on a folder row and on the files-tree root, with the
+      existing drop-target highlight. Clear the highlight on leave, drop, or
+      drag end.
+- [ ] Validate every internal drop before calling the API:
+  - the target is not one of the selected entries;
+  - the target is not inside a selected folder;
+  - no destination contains a name collision;
+  - the viewer can write to both source and destination, respecting private,
+    per-user root, and read-only rules;
+  - no-op moves (same parent) are skipped.
+- [ ] Add a batch move path, either a new GraphQL mutation or a defined
+      sequential `updateFileEntry` strategy, with consistent error reporting and
+      one refetch. Keep the assistant `moveFiles` behaviour aligned.
+- [ ] Preserve expansion and selection after a move, and show which entries
+      succeeded when a batch partially fails.
+- [ ] Add tests for anchor/range selection, Ctrl/Cmd toggling, collapsed
+      folders, drag payloads, invalid self/descendant drops, root drops, name
+      collisions, partial failures, permissions, and keyboard operation.
+- [ ] Update the Files page help text and `README.md`.
+
+**Open questions:**
+
+- Should Shift+click ranges include only visible rows (recommended) or also
+  collapsed descendants of an expanded folder?
+- Should Cmd/Ctrl+click be supported in addition to the requested Shift+click?
+  Recommended for additive selection.
+- Should dropping onto a file row upload into its parent, do nothing, or be
+  rejected? Recommend rejecting with a clear target highlight.
+- Should a bulk move be atomic on the server, or best-effort per entry with a
+  report? Recommend best-effort with an explicit summary, because filesystem
+  moves are not transactional.
+
+**Acceptance criteria:**
+
+- [ ] Shift+click selects a contiguous range of visible files/folders, and
+      plain click returns to a single selection.
+- [ ] Dragging one or more selected entries onto a folder or the tree root moves
+      them and refreshes the tree.
+- [ ] Invalid moves (self, descendant, collision, forbidden, read-only) are
+      rejected without changing the tree.
+- [ ] External file uploads still work and are never mistaken for internal
+      moves.
+- [ ] Single-entry preview, editing, delete, and task-runner flows are
+      unchanged.
+- [ ] Selection and drag/drop are usable without a mouse.
 
 ### Prompt awareness of users and todo assignment
 
@@ -335,5 +426,7 @@ the author.
 5. Evaluation harness.
 6. Choice option defaults (independent; can ship at any point).
 7. Read-only file/folder locks (independent; can ship at any point).
-8. Prompt user-directory context and todo actor assignment (independent; can
+8. File tree multi-select and drag-and-drop move (independent; can ship at any
+   point).
+9. Prompt user-directory context and todo actor assignment (independent; can
    ship at any point).

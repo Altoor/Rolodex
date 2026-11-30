@@ -14,6 +14,7 @@ import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, fileEntries } from "@repo/db";
 import type { ScanCounts, ScanEntry, ScanReport } from "./sync/types";
 import { TEMP_DIR_NAME, TRIALS_DIR_NAME, isInternalPath } from "./paths";
+import { getUserRootFolderId } from "./user-roots";
 
 const privateAncestor = alias(fileEntries, "accessAncestor");
 const closerPrivateAncestor = alias(fileEntries, "closerAncestor");
@@ -312,23 +313,25 @@ export async function subtreeHasForeignPrivateEntries(
   return row !== undefined;
 }
 
-/** Live folders the viewer marked as search roots, ordered by path. */
+/** The live folder the viewer selected as their personal search root. */
 export async function accessibleRootFolders(
   viewerId: number,
 ): Promise<(typeof fileEntries.$inferSelect)[]> {
+  const rootFolderId = await getUserRootFolderId(viewerId);
+  if (rootFolderId === null) return [];
+
   return db
     .select()
     .from(fileEntries)
     .where(
       and(
+        eq(fileEntries.id, rootFolderId),
         eq(fileEntries.kind, "folder"),
-        eq(fileEntries.isRoot, true),
-        eq(fileEntries.isPrivate, false),
         isNull(fileEntries.deletedAt),
         accessibleFileEntryCondition(viewerId),
       ),
     )
-    .orderBy(fileEntries.relativePath);
+    .limit(1);
 }
 
 /**

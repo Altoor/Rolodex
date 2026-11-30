@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { db, fileEntries, queuedTasks } from "@repo/db";
 import { accessibleFileEntryCondition } from "@repo/tools/tools/file/services/access";
 import { toFileEntryRef } from "@repo/tools/tools/file/services/dto";
+import { getUserRootFolderId } from "@repo/tools/tools/file/services/user-roots";
 import { getUserSettings } from "../../user/user-settings-service";
 import { assertTaskVisible } from "../task/task-visibility";
 import { triggerQueue } from "../../../queue";
@@ -47,7 +48,13 @@ async function loadContextEntries(
       ),
     );
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const rootFolderId = await getUserRootFolderId(userId);
+  const byId = new Map(
+    rows.map((row) => [
+      row.id,
+      { ...row, isRootForViewer: row.id === rootFolderId },
+    ]),
+  );
   const missing = unique.filter((id) => !byId.has(id));
 
   if (missing.length > 0) {

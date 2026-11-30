@@ -4,6 +4,7 @@ export const UserSettings = builder.drizzleObject("userSettings", {
   name: "UserSettings",
   fields: (t) => ({
     userId: t.exposeInt("userId"),
+    rootFolderId: t.exposeInt("rootFolderId", { nullable: true }),
     defaultTaskId: t.exposeInt("defaultTaskId", { nullable: true }),
     autoImprovement: t.exposeBoolean("autoImprovement"),
     defaultModelName: t.exposeString("defaultModelName", { nullable: true }),

@@ -2,8 +2,12 @@ import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { db, fileEntries } from "@repo/db";
 import { fileEntryEmbeddingText, tryEmbedText } from "@repo/ai";
 import { accessibleFileEntryCondition } from "./access";
+import { clearRootsForEntries, getUserRootFolderId } from "./user-roots";
 
-export type FileEntryRow = typeof fileEntries.$inferSelect;
+export type FileEntryRow = typeof fileEntries.$inferSelect & {
+  /** Set by viewer-scoped reads; roots are per user, not columns. */
+  isRootForViewer?: boolean;
+};
 export type NewFileEntryRow = typeof fileEntries.$inferInsert;
 
 /**
@@ -35,6 +39,24 @@ function accessCondition(access: FileEntryAccess): SQL | undefined {
     : undefined;
 }
 
+/**
+ * Marks the viewer's personal root on rows returned from a scoped read. The
+ * flag is transient: roots live in `userSettings`, not on `fileEntries`.
+ */
+async function annotateRoot<T extends FileEntryRow>(
+  rows: T[],
+  access: FileEntryAccess,
+): Promise<T[]> {
+  if (!("viewerId" in access) || rows.length === 0) return rows;
+
+  const rootFolderId = await getUserRootFolderId(access.viewerId);
+  for (const row of rows) {
+    row.isRootForViewer = row.id === rootFolderId;
+  }
+
+  return rows;
+}
+
 /** Loads one live (or optionally deleted) entry by id. */
 export async function getFileEntryById(
   id: number,
@@ -52,7 +74,7 @@ export async function getFileEntryById(
     )
     .limit(1);
 
-  return rows[0] ?? null;
+  return (await annotateRoot(rows, options))[0] ?? null;
 }
 
 /** Loads one live (or optionally deleted) entry by relative path. */
@@ -72,7 +94,7 @@ export async function getFileEntryByPath(
     )
     .limit(1);
 
-  return rows[0] ?? null;
+  return (await annotateRoot(rows, options))[0] ?? null;
 }
 
 /**
@@ -95,11 +117,13 @@ export async function listFileEntries(
     );
   }
 
-  return db
+  const rows = await db
     .select()
     .from(fileEntries)
     .where(and(...conditions))
     .orderBy(asc(fileEntries.parentId), asc(fileEntries.name));
+
+  return annotateRoot(rows, options);
 }
 
 /** Returns direct children of a folder, or root entries when id is null. */
@@ -174,7 +198,7 @@ export async function moveFileEntryTree(
   rootValues: Partial<NewFileEntryRow>,
   access: FileEntryAccess,
 ): Promise<FileEntryRow[]> {
-  return db.transaction(async (tx) => {
+  const updatedRows = await db.transaction(async (tx) => {
     const liveRows = await tx
       .select()
       .from(fileEntries)
@@ -212,6 +236,8 @@ export async function moveFileEntryTree(
 
     return updatedRows;
   });
+
+  return annotateRoot(updatedRows, access);
 }
 
 /**
@@ -223,7 +249,7 @@ export async function softDeleteFileEntryTree(
   access: FileEntryAccess,
   when: Date = new Date(),
 ): Promise<number> {
-  return db.transaction(async (tx) => {
+  const deletedIds = await db.transaction(async (tx) => {
     const liveRows = await tx
       .select()
       .from(fileEntries)
@@ -242,8 +268,14 @@ export async function softDeleteFileEntryTree(
         .where(eq(fileEntries.id, row.id));
     }
 
-    return subtree.length;
+    return subtree.map((row) => row.id);
   });
+
+  // Roots point at entries, not paths, so a deleted subtree must drop every
+  // user's selection that would otherwise linger forever.
+  await clearRootsForEntries(deletedIds);
+
+  return deletedIds.length;
 }
 
 /** Soft-deletes an entry so scans can report removals without unique clashes. */
@@ -251,7 +283,9 @@ export async function softDeleteFileEntryRow(
   id: number,
   when: Date = new Date(),
 ): Promise<FileEntryRow> {
-  return updateFileEntryRow(id, { deletedAt: when });
+  const row = await updateFileEntryRow(id, { deletedAt: when });
+  await clearRootsForEntries([id]);
+  return row;
 }
 
 /** Permanently removes a DB row (used by smoke tests and hard deletes). */
