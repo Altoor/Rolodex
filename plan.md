@@ -194,7 +194,7 @@ hardcoded list of additive DDL.
 
 ### 7. Reusable picker modal for tasks, flows, and decisions
 
-**Status:** `🟡 Doing` — branch: `feature/picker-modal`
+**Status:** `🟢 Done` — branch: `feature/picker-modal` — merge into `feature/flow-encapsulation` first
 **Depends on:** `feature/flow-encapsulation` (merge into flow-encapsulation branch)
 
 - [ ] Build one searchable picker modal with type, name, description,
