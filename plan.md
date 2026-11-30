@@ -38,7 +38,7 @@ Batch 3 (depends on Batch 2):
 
 ### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
 
-**Status:** `🔵 Ready` — branch: `feature/drizzle-migrations`
+**Status:** `🟢 Done` — branch: `feature/drizzle-migrations` — merged PR to main: (pending)
 
 **Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
 is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
@@ -142,7 +142,7 @@ hardcoded list of additive DDL.
 
 ### 4. Flow encapsulation (subflows)
 
-**Status:** `🔵 Ready` — branch: `feature/flow-encapsulation`
+**Status:** `🟢 Done` — branch: `feature/flow-encapsulation` — merged PR to main: (pending)
 
 - [ ] Define a reusable subflow model: stable key, name, version, input/output
       mapping, and explicit entry/exit points.
