@@ -225,7 +225,7 @@ hardcoded list of additive DDL.
 
 ### 9. Read-only files and folders
 
-**Status:** `🔵 Ready` — branch: `feature/read-only-files`
+**Status:** `🟢 Done` — branch: `feature/read-only-files` — merged PR to main: (pending)
 
 **Goal:** let an owner mark a file or folder read-only, alongside the existing
 private flag. Other users can still see the entry and read it, but cannot
