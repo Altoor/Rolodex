@@ -521,6 +521,16 @@ API_CORS_ORIGINS=http://<host>:3001
 
 Do not port-forward either port on the router.
 
+### Single-container Unraid app
+
+If you would rather not manage a Compose stack, use the all-in-one image
+`ghcr.io/altoor/rolodex` with [`unraid/rolodex.xml`](unraid/rolodex.xml). It
+bundles Postgres + pgvector, the API, and the web UI in one container with two
+ports (3001 web, 4000 API) and two paths (`/config`, `/files`). Ollama and
+Whisper stay external. Install steps and troubleshooting are in
+[`unraid/README.md`](unraid/README.md).
+
+
 The bundled Ollama container is behind the `ollama` Compose profile. The example
 `.env` enables it with `COMPOSE_PROFILES=ollama`; remove that line to skip it and
 point `OLLAMA_BASE_URL` at an existing Ollama server instead.
