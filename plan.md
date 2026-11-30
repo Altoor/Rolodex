@@ -110,3 +110,16 @@ access model, then deployment, then UI.
   for reference.
 - Validation run: `pnpm test` (213 passed), `pnpm check-types` (11/11),
   `pnpm lint` (8/8, pre-existing warnings only).
+
+## Lazy database handle
+
+CI has no `DATABASE_URL`, and importing `@repo/db` used to call `drizzle()`
+eagerly, which made every test that transitively imports the schema fail.
+The production handle is now created on first use.
+
+- [x] Build the production Drizzle client lazily and throw a clear error when
+      `DATABASE_URL` is missing.
+- [x] Keep trial-scope routing and the write allowlist unchanged.
+- [x] Add a regression test that importing the module does not need a URL.
+- [x] Run `pnpm test` with `DATABASE_URL` unset (214 passed), plus
+      `pnpm check-types` and `pnpm lint`.

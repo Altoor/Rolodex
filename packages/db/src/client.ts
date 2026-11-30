@@ -10,9 +10,26 @@ import { relations } from "./relations";
  */
 export type AppDatabase = NodePgDatabase<typeof relations>;
 
-const production: AppDatabase = drizzle(process.env.DATABASE_URL!, {
-  relations,
-});
+let productionClient: AppDatabase | undefined;
+
+/**
+ * Builds the production handle on first use. Importing `@repo/db` must not
+ * require `DATABASE_URL`: unit tests and code generation import the schema
+ * without a database, and the drizzle driver throws when the URL is missing.
+ */
+function production(): AppDatabase {
+  if (productionClient) return productionClient;
+
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL is not set. Configure it before using the database.",
+    );
+  }
+
+  productionClient = drizzle(url, { relations });
+  return productionClient;
+}
 
 interface DatabaseScope {
   database: AppDatabase;
@@ -92,33 +109,31 @@ function guardTransaction(
  * this value. Inside `runInDatabaseScope` the proxy routes each operation to
  * the scoped database instead, which is how trial tool runs are isolated.
  */
-export const db: AppDatabase = new Proxy(production, {
-  get(target, property, receiver) {
+export const db: AppDatabase = new Proxy({} as AppDatabase, {
+  get(_target, property) {
     const store = scope.getStore();
-    const scoped = store?.database;
-    if (!scoped) return Reflect.get(target, property, receiver);
-
+    const active = store?.database ?? production();
     const writableTables = store?.writableTables;
-    const value = Reflect.get(scoped, property, scoped);
+    const value = Reflect.get(active, property, active);
 
     if (writableTables && typeof property === "string") {
       if (MUTATIONS.has(property)) {
         return (table: unknown) => {
           assertWritable(table, writableTables);
-          return (value as (table: unknown) => unknown).call(scoped, table);
+          return (value as (table: unknown) => unknown).call(active, table);
         };
       }
 
       if (property === "transaction") {
         return (fn: (inner: object) => unknown) =>
           (value as (fn: (inner: object) => unknown) => unknown).call(
-            scoped,
+            active,
             (inner: object) => fn(guardTransaction(inner, writableTables)),
           );
       }
     }
 
-    return typeof value === "function" ? value.bind(scoped) : value;
+    return typeof value === "function" ? value.bind(active) : value;
   },
 }) as AppDatabase;
 
