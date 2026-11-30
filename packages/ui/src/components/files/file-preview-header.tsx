@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { FolderInput, Pencil, Trash2 } from "lucide-react";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -24,17 +24,22 @@ import { fileTypeLabel, type FileEntry } from "./types";
 interface FilePreviewHeaderProps {
   entry: FileEntry;
   ancestors: FileEntry[];
+  /** True when a read-only lock blocks this viewer from changing the entry. */
+  locked?: boolean;
   onSelectFolder: (id: number | null) => void;
   onEdit: () => void;
   onDelete: () => void;
+  onMove: () => void;
 }
 
 export function FilePreviewHeader({
   entry,
   ancestors,
+  locked = false,
   onSelectFolder,
   onEdit,
   onDelete,
+  onMove,
 }: FilePreviewHeaderProps) {
   return (
     <div className="flex flex-col gap-4">
@@ -79,11 +84,33 @@ export function FilePreviewHeader({
               {entry.mimeType}
             </p>
           ) : null}
+          {locked ? (
+            <p className="text-xs text-destructive" role="status">
+              Read-only for you. Only the owner can edit, move, or delete this
+              entry.
+            </p>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2">
           {entry.kind === "file" ? <FileDownloadButton entry={entry} /> : null}
-          <Button type="button" variant="outline" size="sm" onClick={onEdit}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onMove}
+            disabled={locked}
+          >
+            <FolderInput />
+            Move…
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onEdit}
+            disabled={locked}
+          >
             <Pencil />
             Edit
           </Button>
@@ -92,6 +119,7 @@ export function FilePreviewHeader({
             variant="outline"
             size="sm"
             onClick={onDelete}
+            disabled={locked}
             className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
             <Trash2 />
