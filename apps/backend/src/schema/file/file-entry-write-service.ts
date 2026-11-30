@@ -16,7 +16,11 @@ import {
   folderContentHash,
   hashFile,
 } from "@repo/tools/tools/file/services/hash";
-import { subtreeHasForeignPrivateEntries } from "@repo/tools/tools/file/services/access";
+import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+  subtreeHasForeignPrivateEntries,
+} from "@repo/tools/tools/file/services/access";
 import { detectFileTypeFromName } from "@repo/tools/tools/file/services/type";
 import {
   getFileEntryByPath,
@@ -62,6 +66,23 @@ async function assertNoForeignPrivateSubtree(
   }
 }
 
+/**
+ * Refuse operations when the target is locked read-only for the caller.
+ * The nearest read-only ancestor governs; admins have no override.
+ */
+async function assertWritable(
+  relativePath: string,
+  userId: number,
+): Promise<void> {
+  const locks = await loadReadOnlyLocks();
+  if (!canWriteFileEntry(relativePath, locks, userId)) {
+    throw new GraphQLError(
+      `"${relativePath}" is read-only; only its owner can change it`,
+      { extensions: { code: "FORBIDDEN" } },
+    );
+  }
+}
+
 async function directoryChildCount(relativePath: string): Promise<number> {
   try {
     return (await listDirectory(relativePath)).length;
@@ -80,12 +101,19 @@ export async function createFileEntryForApi(input: {
   description?: string | null;
   content?: string | null;
   private?: boolean | null;
+  readOnly?: boolean | null;
   root?: boolean | null;
   userId: number;
 }): Promise<FileEntryRow> {
   try {
     const name = validateEntryName(input.name);
     const parent = await resolveParent(input.parentId, input.userId);
+
+    // Check that the parent folder is writable.
+    if (parent) {
+      await assertWritable(parent.relativePath, input.userId);
+    }
+
     const relativePath = joinRelativePath(parent?.relativePath ?? "", name);
 
     assertNameAvailable(
@@ -104,6 +132,7 @@ export async function createFileEntryForApi(input: {
 
       const isPrivate = input.private ?? false;
       const isRoot = input.root ?? false;
+      const isReadOnly = input.readOnly ?? false;
 
       await ensureDirectory(relativePath);
       const stat = await statEntry(relativePath);
@@ -118,6 +147,7 @@ export async function createFileEntryForApi(input: {
           description: input.description ?? "",
           ownerId: isPrivate ? input.userId : null,
           isPrivate,
+          isReadOnly,
           contentHash: folderContentHash([]),
           filesystemModifiedAt: now,
           lastEditedAt: now,
@@ -199,12 +229,17 @@ export async function updateFileEntryForApi(input: {
   parentIdProvided: boolean;
   private?: boolean | null;
   privateProvided: boolean;
+  readOnly?: boolean | null;
+  readOnlyProvided: boolean;
   root?: boolean | null;
   rootProvided: boolean;
   userId: number;
 }): Promise<FileEntryRow> {
   try {
     const row = await requireLiveEntry(input.id, input.userId);
+
+    // Enforce read-only on the entry itself (and any ancestor read-only lock).
+    await assertWritable(row.relativePath, input.userId);
     const name =
       input.name !== undefined && input.name !== null
         ? validateEntryName(input.name)
@@ -217,6 +252,7 @@ export async function updateFileEntryForApi(input: {
     const isFolder = row.kind === "folder";
     let isPrivate = isFolder ? row.isPrivate : false;
     let ownerId = isFolder ? row.ownerId : null;
+    let isReadOnly = row.isReadOnly;
 
     if (isFolder && input.privateProvided) {
       const nextPrivate = input.private ?? false;
@@ -231,6 +267,25 @@ export async function updateFileEntryForApi(input: {
 
       isPrivate = nextPrivate;
       ownerId = nextPrivate ? (row.ownerId ?? input.userId) : null;
+    }
+
+    if (input.readOnlyProvided) {
+      const nextReadOnly = input.readOnly ?? false;
+
+      // Non-owners cannot toggle the read-only flag.
+      if (nextReadOnly && row.ownerId !== input.userId) {
+        throw badInput(
+          "only the entry owner can toggle read-only on this entry",
+        );
+      }
+
+      isReadOnly = nextReadOnly;
+      // When toggling on, set owner if none exists.
+      if (isReadOnly && ownerId === null) {
+        ownerId = input.userId;
+      } else if (!isReadOnly && row.isReadOnly && ownerId === input.userId) {
+        ownerId = null;
+      }
     }
 
     // Root is a personal preference, not a column on the folder. Setting it
@@ -251,6 +306,11 @@ export async function updateFileEntryForApi(input: {
 
     if (input.parentIdProvided) {
       const parent = await resolveParent(input.parentId, input.userId);
+
+      // Moving is a write in the destination as well as at the source: a
+      // read-only destination must reject new children just like create does.
+      if (parent) await assertWritable(parent.relativePath, input.userId);
+
       parentId = parent?.id ?? null;
       parentPath = parent?.relativePath ?? "";
     }
@@ -283,7 +343,7 @@ export async function updateFileEntryForApi(input: {
           row.id,
           row.relativePath,
           newPath,
-          { name, parentId, description, isPrivate, ownerId },
+          { name, parentId, description, isPrivate, ownerId, isReadOnly },
           { viewerId: input.userId },
         );
 
@@ -315,7 +375,8 @@ export async function updateFileEntryForApi(input: {
       description !== row.description ||
       parentId !== row.parentId ||
       isPrivate !== row.isPrivate ||
-      ownerId !== row.ownerId;
+      ownerId !== row.ownerId ||
+      isReadOnly !== row.isReadOnly;
 
     if (!metadataChanged) {
       await applyRootChange(row);
@@ -328,6 +389,7 @@ export async function updateFileEntryForApi(input: {
       parentId,
       isPrivate,
       ownerId,
+      isReadOnly,
     });
     updated.isRootForViewer = row.isRootForViewer ?? false;
     await applyRootChange(updated);
@@ -345,6 +407,114 @@ export async function updateFileEntryForApi(input: {
   }
 }
 
+export interface MoveFileFailure {
+  id: number;
+  path: string;
+  message: string;
+}
+
+export interface MoveFileEntriesForApiResult {
+  destination: FileEntryRow | null;
+  moved: FileEntryRow[];
+  unchanged: FileEntryRow[];
+  failed: MoveFileFailure[];
+}
+
+function moveFailureMessage(err: unknown): string {
+  if (err instanceof GraphQLError) return err.message;
+
+  // Reuse the normal sanitiser so an unexpected batch failure cannot leak an
+  // absolute path or database detail into the per-entry message.
+  return asGraphQLError(err).message;
+}
+
+/**
+ * Moves several entries into one destination as a best-effort batch.
+ *
+ * Filesystem moves are not transactional, so each entry is validated and moved
+ * independently: a collision or permission failure on one entry does not roll
+ * back the entries that already moved. Descendants of a selected folder are
+ * skipped because the folder move already carries them. The destination is
+ * checked once up front; every source is still checked by
+ * `updateFileEntryForApi`.
+ */
+export async function moveFileEntriesForApi(input: {
+  ids: number[];
+  parentId?: number | null;
+  userId: number;
+}): Promise<MoveFileEntriesForApiResult> {
+  const uniqueIds = [...new Set(input.ids)];
+  const destination = await resolveParent(input.parentId, input.userId);
+
+  if (destination) await assertWritable(destination.relativePath, input.userId);
+
+  const failed: MoveFileFailure[] = [];
+  const rows: FileEntryRow[] = [];
+
+  for (const id of uniqueIds) {
+    try {
+      rows.push(await requireLiveEntry(id, input.userId));
+    } catch (err) {
+      failed.push({ id, path: String(id), message: moveFailureMessage(err) });
+    }
+  }
+
+  // A selected folder carries its selected descendants; moving those again
+  // would duplicate work (or fail after the parent already moved).
+  const sources = rows.filter(
+    (row) =>
+      !rows.some(
+        (other) =>
+          other.id !== row.id &&
+          row.relativePath.startsWith(`${other.relativePath}/`),
+      ),
+  );
+
+  if (
+    destination &&
+    sources.some(
+      (source) =>
+        source.kind === "folder" &&
+        (destination.relativePath === source.relativePath ||
+          destination.relativePath.startsWith(`${source.relativePath}/`)),
+    )
+  ) {
+    throw badInput("cannot move entries into one of the selected folders");
+  }
+
+  const moved: FileEntryRow[] = [];
+  const unchanged: FileEntryRow[] = [];
+
+  for (const source of sources) {
+    if (source.parentId === (destination?.id ?? null)) {
+      unchanged.push(source);
+      continue;
+    }
+
+    try {
+      moved.push(
+        await updateFileEntryForApi({
+          id: source.id,
+          parentId: destination?.id ?? null,
+          parentIdProvided: true,
+          privateProvided: false,
+          readOnlyProvided: false,
+          rootProvided: false,
+          userId: input.userId,
+        }),
+      );
+    } catch (err) {
+      failed.push({
+        id: source.id,
+        path: source.relativePath,
+        message: moveFailureMessage(err),
+      });
+    }
+  }
+
+  return { destination, moved, unchanged, failed };
+}
+
 export async function deleteFileEntryForApi(
   id: number,
   recursive: boolean | null | undefined,
@@ -352,6 +522,8 @@ export async function deleteFileEntryForApi(
 ): Promise<string> {
   try {
     const row = await requireLiveEntry(id, userId);
+
+    await assertWritable(row.relativePath, userId);
 
     await assertNoForeignPrivateSubtree(row.relativePath, userId);
 
@@ -391,6 +563,10 @@ export async function writeFileTextForApi(
 ): Promise<FileEntryRow> {
   try {
     const row = await requireLiveEntry(id, userId);
+
+    // Check both the entry itself and its parent folder.
+    await assertWritable(row.relativePath, userId);
+
     const { row: typedRow, detected } = await ensureFileType(row);
 
     if (typedRow.kind !== "file" || detected.fileType !== "plaintext") {

@@ -2,7 +2,11 @@ import type { Tool, ToolDefinition } from "../../model";
 import { ToolInputError } from "../../model";
 import { mergeToolInput, readString } from "../../utils";
 import { asToolInputError } from "./services/errors";
-import { subtreeHasForeignPrivateEntries } from "./services/access";
+import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+  subtreeHasForeignPrivateEntries,
+} from "./services/access";
 import { toFileEntryRef } from "./services/dto";
 import {
   getFileEntryByPath,
@@ -69,6 +73,14 @@ export const updateFileMetadataTool: Tool = {
     try {
       const input = mergeToolInput(context);
       const row = await resolveFileEntryRow(context);
+
+      // Enforce read-only on the entry itself (and any ancestor read-only lock).
+      const locks = await loadReadOnlyLocks();
+      if (!canWriteFileEntry(row.relativePath, locks, context.userId)) {
+        throw new ToolInputError(
+          `"${row.relativePath}" is read-only; only its owner can change it`,
+        );
+      }
 
       const name = hasInputKey(input, "name")
         ? validateEntryName(readString(input, "name") ?? "")

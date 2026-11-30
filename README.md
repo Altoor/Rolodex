@@ -41,6 +41,15 @@ work, subject to the private-folder check.
 destination. With a root they create inside it; with no root they use the
 files-tree root.
 
+### Read-only entries
+
+An owner can mark a file or folder **Read-only** from the metadata editor. The
+nearest read-only ancestor governs, so a lock on a folder also protects every
+descendant. Only the lock owner can rename, edit, move, delete, upload into, or
+change settings on the locked entry and its subtree. Admins have no override.
+The rule is enforced by GraphQL mutations, uploads, file tools (including
+`move_files`), and the UI's pre-drop validation.
+
 ### Indexing
 
 Run a manual sync at any time:
@@ -63,6 +72,25 @@ operation still succeeds; repair missing vectors later with:
 ```sh
 pnpm files:backfill-embeddings
 ```
+
+### Selecting, moving, and deleting files
+
+Click a row to select it. **Shift+click** selects the contiguous range of
+visible rows (collapsed folders do not contribute hidden descendants), and
+**Cmd/Ctrl+click** toggles one entry without moving the anchor. Arrow keys move
+the selection; Shift+Arrow extends the range and Cmd/Ctrl+Space toggles a row.
+
+Drag one or more selected rows onto a folder or the tree root to move them, or
+use **Move…** in the preview/multi-selection panel for a keyboard-accessible
+folder picker. Internal moves use a private `dataTransfer` type, so dropping files
+from your computer still uploads copies. Drops are rejected up front for
+self/descendant targets, name collisions, same-parent no-ops, and destinations
+that are read-only or inside the selection. The API repeats every permission
+check before touching the filesystem.
+
+Bulk deletes and moves are best-effort: the tree refreshes once and reports any
+entries that failed while keeping the successful changes. Metadata editing and
+the file preview are available when exactly one entry is selected.
 
 ### Live updates
 

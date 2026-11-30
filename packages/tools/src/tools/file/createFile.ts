@@ -9,6 +9,10 @@ import {
 import { asToolInputError } from "./services/errors";
 import { toFileEntryRef } from "./services/dto";
 import {
+  canWriteFileEntry,
+  loadReadOnlyLocks,
+} from "./services/access";
+import {
   getFileEntryByPath,
   insertFileEntry,
   saveFileEntryWithEmbedding,
@@ -105,6 +109,16 @@ export const createFileTool: Tool = {
       const parent = await resolveParentFolderFromInput(context, input);
       const parentPath = parent?.relativePath ?? "";
       const relativePath = joinRelativePath(parentPath, name);
+
+      // Check the parent folder is writable.
+      if (parent) {
+        const locks = await loadReadOnlyLocks();
+        if (!canWriteFileEntry(parent.relativePath, locks, context.userId)) {
+          throw new ToolInputError(
+            `"${parent.relativePath}" is read-only; only its owner can change it`,
+          );
+        }
+      }
 
       const existingRow = await getFileEntryByPath(relativePath, {
         viewerId: context.userId,

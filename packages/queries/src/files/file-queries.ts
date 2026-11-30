@@ -10,6 +10,7 @@ export const FILE_ENTRY_FIELDS = gql(/* GraphQL */ `
     path
     ownerId
     private
+    readOnly
     root
     fileType
     mimeType
