@@ -1,1 +1,0 @@
-ALTER TABLE "tasks" ADD COLUMN "prioritize" bool DEFAULT false NOT NULL;

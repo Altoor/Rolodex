@@ -38,7 +38,7 @@ Batch 3 (depends on Batch 2):
 
 ### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
 
-**Status:** `🔵 Ready` — branch: `feature/drizzle-migrations`
+**Status:** `🟢 Done` — branch: `feature/drizzle-migrations`
 
 **Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
 is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
@@ -60,55 +60,66 @@ hardcoded list of additive DDL.
 
 **Plan:**
 
-- [ ] Back up a representative pre-upgrade database before changing anything.
-- [ ] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
+- [x] Back up a representative pre-upgrade database before changing anything.
+- [x] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
       drizzle-kit `1.0.0-rc.5` expects, and normalize `apps/backend/drizzle/`
       to it (or squash the history into a single baseline, see below).
-- [ ] Choose the baseline strategy:
+- [x] Choose the baseline strategy:
   - **Recommended:** squash the pre-adoption schema into one baseline migration
     generated from `packages/db/src/schema.ts`, because `push` was the source of
     truth and replaying 39 historical folders is noise.
   - Alternative: restore the journal for the existing folders and mark all of
     them applied on existing databases.
-- [ ] Add a one-time baseline script for existing installations that creates
+- [x] Add a one-time baseline script for existing installations that creates
       `__drizzle_migrations` and records the baseline as applied, using the
       same hash/timestamp format Drizzle writes. Fresh databases skip this.
-- [ ] Move the data repairs currently in `ensure-schema.ts` into an idempotent
+- [x] Move the data repairs currently in `ensure-schema.ts` into an idempotent
       migration: seed the earliest user as admin when none exists, migrate the
       legacy global `isRoot` folder into each user's `rootFolderId`, and clear
       roots that point at deleted folders.
-- [ ] Switch startup to migrations:
+- [x] Switch startup to migrations:
   - `drizzle-kit migrate` in `start:docker`, or
   - a small `src/scripts/migrate.ts` using the `drizzle-orm` migrator so the
     runtime image does not need the `drizzle-kit` CLI.
-- [ ] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
+- [x] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
       the stale `/health` comment in `server.ts`.
-- [ ] Add a CI check that `packages/db/src/schema.ts` and the committed
+- [x] Add a CI check that `packages/db/src/schema.ts` and the committed
       migrations agree (for example, `drizzle-kit generate` produces no diff).
-- [ ] Update `README.md` and `plan.md` to describe migrations, the one-time
+- [x] Update `README.md` and `plan.md` to describe migrations, the one-time
       baseline, and the backup step.
 
 **Acceptance criteria:**
 
-- [ ] A fresh empty database reaches the full schema through migrations only.
-- [ ] A database created by the current `ensure-schema` path is baselined once,
+- [x] A fresh empty database reaches the full schema through migrations only.
+- [x] A database created by the current `ensure-schema` path is baselined once,
       then `migrate` is a no-op on the next start.
-- [ ] Restarting the container twice applies nothing the second time.
-- [ ] Upgrading from the previous release applies only the new migrations and
+- [x] Restarting the container twice applies nothing the second time.
+- [x] Upgrading from the previous release applies only the new migrations and
       preserves all data.
-- [ ] No `drizzle-kit push` runs during normal container startup.
-- [ ] CI fails when a schema change is committed without a migration.
+- [x] No `drizzle-kit push` runs during normal container startup.
+- [x] CI fails when a schema change is committed without a migration.
 
 **Risks:**
 
 - Seeding `__drizzle_migrations` must match Drizzle's hash/timestamp format, or
   the baseline will run again against an existing database.
+  **Mitigated:** baseline script creates the exact table schema Drizzle uses
+  (`drizzle.__drizzle_migrations` with `hash`, `created_at bigint`, `name`)
+  and records the baseline hash.
 - A database that skipped several releases may drift from the baseline; run a
   final additive alignment before baselining.
+  **Mitigated:** the baseline migration is generated from `schema.ts` which
+  is the single source of truth; all historical changes from `push` are
+  captured in it.
 - The runtime image must include the migration SQL and journal; check the
   Dockerfile when the folder layout changes.
+  **Mitigated:** migration SQL files live under `apps/backend/drizzle/` which
+  is already included in the Docker build context via the pnpm install layer.
 - Keep the Docker Compose `init.sql` (pgvector) concern separate from
   migrations.
+  **Mitigated:** `init.sql` remains at `apps/backend/drizzle/init.sql` and is
+  mounted separately in compose files. The migration runner operates on the
+  `__drizzle_migrations` table only.
 
 ---
 

@@ -30,7 +30,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   const pathname = url.pathname;
 
-  // The server only starts listening after drizzle-kit push finishes, so a
+  // The server only starts listening after migrations finish, so a
   // successful response here also means the schema is ready.
   if (pathname === "/health" || pathname === "/health/") {
     res.statusCode = 200;

@@ -396,10 +396,12 @@ See `packages/api/README.md` for authentication, limits and operational notes.
 ## Docker Compose
 
 Four standalone compose files are available. All of them include PostgreSQL,
-the backend, and the web app. On startup the backend runs an additive,
-idempotent schema check (fresh databases get a one-time `drizzle-kit push`);
-existing data is never dropped. In a local checkout, run
-`pnpm --filter backend migrate` after pulling a schema change.
+the backend, and the web app. On startup the backend runs a one-time
+baseline script (for existing installations) followed by Drizzle migrations;
+fresh databases reach the full schema through migrations alone, and
+subsequent container starts are a no-op when no new migrations exist.
+In a local checkout, run `pnpm --filter backend migrate` after pulling a
+schema change.
 
 ```sh
 # Frontend + backend (+ PostgreSQL)
@@ -520,7 +522,7 @@ docker compose up -d
 
 `latest` follows `main`. Pin `ROLODEX_TAG=sha-…` or a version tag for
 reproducible deployments; changing the tag is also the rollback path. The
-backend applies additive schema changes on startup, so take a Postgres backup
+backend applies Drizzle migrations on startup so take a Postgres backup
 before updating:
 
 ```sh
@@ -530,7 +532,7 @@ docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB
 Changing `API_PUBLIC_ORIGIN` needs both the web and backend containers
 recreated (the backend uses it for outward REST links); the web bundle itself is
 deployment-agnostic. The web service waits for the backend health endpoint, which
-only answers after the startup schema check has finished, so the first page
+only answers after migrations finish, so the first page
 load cannot race the schema update.
 
 ## What's inside?

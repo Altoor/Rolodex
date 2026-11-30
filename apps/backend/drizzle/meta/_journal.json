@@ -1,0 +1,10 @@
+{
+  "versions": [],
+  "migrations": [
+    {
+      "name": "20261130120554_chief_cardiac",
+      "hash": "2f88220238b3af23a62b34b3e13c1c6cb241137a810a19a2eee864d2d55b3fa9",
+      "applied_at": 1796040354000
+    }
+  ]
+}
