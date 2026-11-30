@@ -114,7 +114,7 @@ hardcoded list of additive DDL.
 
 ### 2. Simplify navigation and page structure
 
-**Status:** `🔵 Ready` — branch: `feature/navigation`
+**Status:** `🟢 Done` — branch: `feature/navigation` — merged PR to main: (pending)
 
 - [ ] Keep only `/` (landing), `/todos`, `/files`, `/settings`, and `/user` in
       the top navigation.
