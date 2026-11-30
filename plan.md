@@ -411,7 +411,7 @@ and dropping them.
 
 ### 11. Prompt awareness of users and todo assignment
 
-**Status:** `🟡 Doing` — branch: `feature/user-directory-context`
+**Status:** `🟢 Done` — branch: `feature/user-directory-context` — merged PR to main: (pending)
 
 **Goal:** let the `prompt` tool include a compact directory of the other
 accounts (id and display name, no emails) so a model can resolve a name from the
