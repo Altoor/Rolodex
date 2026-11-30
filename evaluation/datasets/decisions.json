@@ -1,0 +1,48 @@
+{
+  "name": "decision-urgency",
+  "description": "Decision correctness fixtures. The live executor asks System One; offline mode uses the script.",
+  "target": {
+    "kind": "decision",
+    "key": "inbox-urgency",
+    "decision": {
+      "type": "choice",
+      "decisionPremise": "urgency",
+      "instruction": "Choose how urgently this message needs a reply.",
+      "options": ["Reply today", "Handle later"],
+      "optionDescriptions": [
+        "The sender needs an answer today.",
+        "The message can wait or does not need a reply."
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "deadline-today",
+      "name": "Deadline today is urgent",
+      "input": "Hi, the contract must be signed by end of day today or we lose the deal.",
+      "expected": {
+        "option": "Reply today",
+        "rationale": "The sender states a hard deadline today."
+      },
+      "script": {
+        "responses": {
+          "output": "Reply today"
+        }
+      }
+    },
+    {
+      "id": "newsletter-later",
+      "name": "Newsletter can wait",
+      "input": "Here is this month's product newsletter. No action needed.",
+      "expected": {
+        "option": "Handle later",
+        "rationale": "No action is requested."
+      },
+      "script": {
+        "responses": {
+          "output": "Handle later"
+        }
+      }
+    }
+  ]
+}

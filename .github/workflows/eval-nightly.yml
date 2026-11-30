@@ -1,0 +1,86 @@
+name: Evaluation nightly
+
+# Optional, non-blocking comparison of the standard-flow catalog and prompts
+# against golden datasets. This is intentionally not a required PR gate.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: Dataset file or directory
+        required: false
+        default: evaluation/datasets
+      fail_on_regression:
+        description: Fail the step if a candidate does not beat its standard
+        required: false
+        default: "false"
+
+concurrency:
+  group: eval-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    # Never block merges: a flaky judge or unavailable Ollama must not fail CI.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rolodex
+          POSTGRES_PASSWORD: rolodex
+          POSTGRES_DB: rolodex
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rolodex"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://rolodex:rolodex@localhost:5432/rolodex
+      # Configure these as repository variables. The default judge must be a
+      # dedicated, stronger model; it is never the generation model.
+      EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'llama3.1:8b' }}
+      EVAL_GENERATION_MODEL: ${{ vars.EVAL_GENERATION_MODEL || 'gemma4:e4b' }}
+      EVAL_DECISION_MODEL: ${{ vars.EVAL_DECISION_MODEL || 'tev1:4b' }}
+      OLLAMA_BASE_URL: ${{ vars.OLLAMA_BASE_URL || 'http://localhost:11434' }}
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ensure database schema
+        run: pnpm --filter backend exec tsx src/scripts/ensure-schema.ts
+
+      # Runs the deterministic fixture path. The live-judge path can be enabled
+      # by dropping --offline once an Ollama endpoint is reachable from CI.
+      - name: Run offline evaluation smoke
+        run: >-
+          pnpm --filter backend eval --
+          --dataset "${{ github.event.inputs.dataset || 'evaluation/datasets' }}"
+          --offline
+
+      - name: Run live-judge evaluation
+        if: ${{ vars.EVAL_ENABLE_LIVE == 'true' }}
+        run: >-
+          pnpm --filter backend eval --
+          --dataset "${{ github.event.inputs.dataset || 'evaluation/datasets' }}"
+          ${{ github.event.inputs.fail_on_regression == 'true' && '--fail-on-regression' || '' }}

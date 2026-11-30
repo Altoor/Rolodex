@@ -228,4 +228,23 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.users.id,
     }),
   },
+
+  evalRuns: {
+    cases: r.many.evalCaseResults(),
+    scores: r.many.evalVersionScores(),
+  },
+
+  evalCaseResults: {
+    run: r.one.evalRuns({
+      from: r.evalCaseResults.runId,
+      to: r.evalRuns.id,
+    }),
+  },
+
+  evalVersionScores: {
+    run: r.one.evalRuns({
+      from: r.evalVersionScores.runId,
+      to: r.evalRuns.id,
+    }),
+  },
 }));

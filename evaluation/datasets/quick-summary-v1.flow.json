@@ -1,0 +1,27 @@
+{
+  "name": "quick-summary",
+  "description": "Agent metrics for the v1 quick-summary standard flow. Scripted responses let CI smoke-run without a model.",
+  "target": {
+    "kind": "flow",
+    "key": "standard-quick-summary",
+    "version": 1
+  },
+  "cases": [
+    {
+      "id": "launch-update",
+      "name": "Turns a launch update into bullets",
+      "input": "We launched the beta on Monday. 1,200 users joined in the first day. The team will fix onboarding bugs next week.",
+      "expected": {
+        "toolCalls": ["prompt", "prompt"],
+        "goal": "Mentions Monday, 1,200 users, and onboarding bugs next week.",
+        "finalContains": ["Monday", "1,200", "onboarding"]
+      },
+      "script": {
+        "responses": {
+          "Summarise the text": "- Beta launched Monday.\n- 1,200 users joined on day one.\n- Onboarding bugs will be fixed next week.",
+          "Polish the summary": "Beta launched Monday with 1,200 first-day users; onboarding bugs are next week's focus."
+        }
+      }
+    }
+  ]
+}

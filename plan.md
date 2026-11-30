@@ -204,15 +204,24 @@ hardcoded list of additive DDL.
   plus agent metrics (tool-call accuracy, tool-call F1, goal accuracy) for flows.
   RAG retrieval metrics (faithfulness, context precision/recall) deferred.
 
-- [ ] Add an offline evaluation harness for prompts, decisions, and complete
-      flows (RAGAS or equivalent).
-- [ ] Support golden datasets/fixtures with expected outputs or assertions.
-- [ ] Compute and store per-version scores (accuracy, faithfulness, context
-      precision/recall, and custom decision metrics).
-- [ ] Run evaluations on demand or in CI and compare a candidate version with
-      the current standard.
-- [ ] Feed results into publishing new standard flow versions; keep the runtime
-      path unaffected.
+- [x] Add an offline evaluation harness for prompts, decisions, and complete
+      flows. Implemented in `packages/evaluation` with a pluggable
+      `MetricProvider`; the native provider mirrors RAGAS-style scoring. An
+      official Python RAGAS adapter is intentionally deferred.
+- [x] Support golden datasets/fixtures with expected outputs or assertions in
+      `evaluation/datasets/*.json` (prompt decisions, decision options, flow
+      tool calls, goals, and required final substrings).
+- [x] Compute and store per-version scores in `evalRuns`, `evalCaseResults`,
+      and `evalVersionScores`. v1 metrics are exact match/factual correctness
+      for prompts, decision accuracy, and tool-call accuracy/F1 + goal
+      accuracy for flows. Faithfulness and context precision/recall are
+      deferred but slot into the provider interface.
+- [x] Run evaluations on demand via `pnpm --filter backend eval` and nightly,
+      non-blocking CI; `compareCandidateToStandard` compares a candidate with
+      the prior standard version.
+- [x] Expose scores to the publish decision through the
+      `standardFlowEvaluations` GraphQL query. Publishing is still an explicit
+      human action and the runtime queue path is untouched.
 
 ---
 
