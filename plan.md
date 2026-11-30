@@ -163,15 +163,28 @@ hardcoded list of additive DDL.
 **Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
 
-- [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
-- [ ] On update, add new standard flows and new versions without touching
-      user-created flows.
-- [ ] Track provenance and customization per flow (`sourceKey`,
-      `sourceVersion`, and a customized flag or content hash).
-- [ ] Never overwrite a customized flow; offer "review changes", "reset to
-      standard", or "keep mine".
-- [ ] Provide an admin/publish path for creating new standard versions.
-- [ ] Define how seeded flows reference encapsulated subflow versions.
+- [x] Seed a catalog of standard flows/subflows with stable keys and versions.
+      Built-in entries live in `standardFlow/catalog.ts`; publishing writes
+      immutable rows to `standardFlows` / `standardFlowVersions`.
+- [x] On update, add new standard flows and new versions without touching
+      user-created flows. Startup, sign-up, and the `syncStandardFlows`
+      mutation run the same idempotent, add-only sync.
+- [x] Track provenance and customization per flow (`sourceKey`,
+      `sourceVersion`, `sourceContentHash`, `customized`, `dismissedVersion`).
+      Content hashes use canonical JSON and ignore the local key.
+- [x] Never overwrite a customized flow; offer "review changes", "reset to
+      standard", or "keep mine". Customized copies are skipped by auto-sync
+      and surfaced in the task queue banner.
+- [x] Provide an admin/publish path for creating new standard versions.
+      Admins can publish raw definitions or publish one of their subflows and
+      optionally apply safe updates to every account.
+- [x] Define how seeded flows reference encapsulated subflow versions. Standard
+      definitions use `subflowRefs: [{ key, version }]` and task-level
+      `subflowKey` / `subflowVersion`; materialization resolves those to the
+      user's seeded copy and records the resolved id/version. Task ids in a
+      seeded definition are remapped to a negative, copy-scoped range so they
+      never collide with real tasks. Deleted seeded flows leave a suppression
+      tombstone and can be restored explicitly.
 
 ---
 

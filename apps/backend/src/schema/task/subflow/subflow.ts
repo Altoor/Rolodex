@@ -23,6 +23,15 @@ export const Subflow = builder.drizzleObject("subflows", {
       resolve: (parent) => parent.outputMappings ?? null,
     }),
     maxDepth: t.exposeInt("maxDepth"),
+    /** Catalog key this copy was seeded from, if any. */
+    sourceKey: t.exposeString("sourceKey", { nullable: true }),
+    sourceVersion: t.exposeInt("sourceVersion", { nullable: true }),
+    customized: t.exposeBoolean("customized"),
+    dismissedVersion: t.exposeInt("dismissedVersion", { nullable: true }),
+    lastSyncedAt: t.expose("lastSyncedAt", {
+      type: "DateTime",
+      nullable: true,
+    }),
     createdAt: t.expose("createdAt", { type: "DateTime" }),
     updatedAt: t.expose("updatedAt", { type: "DateTime" }),
   }),

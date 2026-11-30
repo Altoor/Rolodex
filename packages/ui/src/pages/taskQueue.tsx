@@ -8,6 +8,7 @@ import { PageContainer } from "#components/layout/page-container";
 import { PageHeader } from "#components/layout/page-header";
 import TaskBuilder from "#components/task/taskBuilder/taskBuilder";
 import TaskFlow from "#components/task/taskFlow/taskFlow";
+import { StandardFlowUpdates } from "#components/task/standardFlows/standard-flow-updates";
 import { useState } from "react";
 
 export default function TaskQueuePage() {
@@ -49,6 +50,9 @@ function TaskQueuePageContent() {
         title="Task queue"
         description="Design tasks, wire their results, and inspect the flow."
       />
+      <div className="mb-4">
+        <StandardFlowUpdates />
+      </div>
       <div className="flex flex-col gap-4 xl:flex-row">
         <div className="flex h-130 min-h-100 flex-col xl:flex-1">
           <TaskFlow

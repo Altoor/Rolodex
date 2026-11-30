@@ -1,7 +1,7 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { GraphQLError } from "graphql";
-import { db, subflows } from "@repo/db";
-import { requireUserId } from "../../auth";
+import { db, standardFlowSuppressions, subflows } from "@repo/db";
+import { contentFromSubflow, flowContentHash } from "../standardFlow/content";
 
 export interface CreateSubflowInput {
   key: string;
@@ -36,7 +36,11 @@ export function normaliseKey(input: string): string {
 }
 
 /** Checks that a key is unique for the current owner. */
-export async function assertKeyUnique(userId: number, key: string, skipId?: number) {
+export async function assertKeyUnique(
+  userId: number,
+  key: string,
+  skipId?: number,
+) {
   const existing = await db
     .select({ id: subflows.id })
     .from(subflows)
@@ -100,21 +104,50 @@ export async function updateSubflow(userId: number, input: UpdateSubflowInput) {
     await assertKeyUnique(userId, key, input.id);
   }
 
+  const next = {
+    key,
+    name: input.name ?? existing.name,
+    definition: input.definition ?? existing.definition,
+    inputMappings: input.inputMappings ?? existing.inputMappings,
+    outputMappings: input.outputMappings ?? existing.outputMappings,
+    maxDepth: input.maxDepth ?? existing.maxDepth,
+  };
+
+  const nextHash = flowContentHash(next);
+  const previousHash = flowContentHash(contentFromSubflow(existing));
+  const contentChanged = nextHash !== previousHash;
+
+  // A seeded copy stays eligible for automatic standard updates only while it
+  // still matches the content it was seeded from. Any user edit makes it a
+  // customized copy, so a later sync must never clobber it.
+  let customized = existing.customized;
+  if (existing.sourceKey && contentChanged) {
+    customized =
+      existing.sourceContentHash == null ||
+      nextHash !== existing.sourceContentHash;
+  }
+
   const [updated] = await db
     .update(subflows)
     .set({
-      name: input.name ?? existing.name,
-      definition: input.definition ?? existing.definition,
-      inputMappings: input.inputMappings ?? existing.inputMappings,
-      outputMappings: input.outputMappings ?? existing.outputMappings,
-      maxDepth: input.maxDepth ?? existing.maxDepth,
+      name: next.name,
+      definition: next.definition,
+      inputMappings: next.inputMappings,
+      outputMappings: next.outputMappings,
+      maxDepth: next.maxDepth,
+      version: contentChanged ? existing.version + 1 : existing.version,
+      customized,
+      updatedAt: new Date(),
     })
     .where(eq(subflows.id, input.id))
     .returning();
   return updated;
 }
 
-export async function deleteSubflow(userId: number, id: number): Promise<string> {
+export async function deleteSubflow(
+  userId: number,
+  id: number,
+): Promise<string> {
   const existing = await loadSubflow(userId, id);
 
   if (!existing) {
@@ -123,12 +156,30 @@ export async function deleteSubflow(userId: number, id: number): Promise<string>
     });
   }
 
+  if (existing.sourceKey) {
+    // Remember that the user removed this standard flow so the next catalog
+    // sync does not recreate it behind their back.
+    await db
+      .insert(standardFlowSuppressions)
+      .values({ ownerId: userId, sourceKey: existing.sourceKey })
+      .onConflictDoNothing({
+        target: [
+          standardFlowSuppressions.ownerId,
+          standardFlowSuppressions.sourceKey,
+        ],
+      });
+  }
+
   await db.delete(subflows).where(eq(subflows.id, id));
   return "successfully deleted subflow";
 }
 
 export async function getSubflows(userId: number) {
-  return db.select().from(subflows).where(eq(subflows.ownerId, userId)).orderBy(subflows.name);
+  return db
+    .select()
+    .from(subflows)
+    .where(eq(subflows.ownerId, userId))
+    .orderBy(subflows.name);
 }
 
 export async function getSubflow(userId: number, id: number) {
@@ -183,7 +234,11 @@ export async function cloneSubflow(userId: number, sourceId: number) {
 /** Validates that no cycles exist among subflow references inside definition. */
 export function validateSubflowDefinition(definition: unknown): string[] {
   const warnings: string[] = [];
-  if (definition == null || typeof definition !== "object" || Array.isArray(definition)) {
+  if (
+    definition == null ||
+    typeof definition !== "object" ||
+    Array.isArray(definition)
+  ) {
     return ["Subflow definition must be a JSON object."];
   }
   const obj = definition as Record<string, unknown>;

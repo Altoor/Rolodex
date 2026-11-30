@@ -7,6 +7,7 @@ import { extractUser } from "./src/auth-token.ts";
 import { resetStaleRunningTasks, triggerQueue } from "./src/queue/index.ts";
 import { settleIdleStandardRuns } from "./src/queue/run-store.ts";
 import { warmConfiguredModels } from "./src/queue/model-warmup.ts";
+import { syncStandardFlowsForAllUsers } from "./src/schema/task/standardFlow/service.ts";
 import { apiRuntime } from "./src/api/runtime.ts";
 import { handleFileUploadRequest } from "./src/schema/file/file-upload.ts";
 import { handleFileViewRequest } from "./src/schema/file/file-view-service.ts";
@@ -81,11 +82,23 @@ server.listen(4000, () => {
     });
   triggerQueue();
   void warmConfiguredModels();
+  // Add newly published standard flows/versions without touching customized or
+  // user-created flows. This makes a container update self-applying.
+  void syncStandardFlowsForAllUsers()
+    .then((result) => {
+      console.info(
+        `Standard flows: ${result.added} added, ${result.updated} updated, ${result.skippedCustomized} customized copies left alone`,
+      );
+    })
+    .catch((err: unknown) => {
+      console.error(
+        "Standard flow sync failed:",
+        err instanceof Error ? err.message : String(err),
+      );
+    });
   // Remove trial schemas/directories left behind by a crashed process.
   void import("./src/assisted/application/cleanup-trials.ts")
-    .then(({ cleanUpOrphanTrialWorkspaces }) =>
-      cleanUpOrphanTrialWorkspaces(),
-    )
+    .then(({ cleanUpOrphanTrialWorkspaces }) => cleanUpOrphanTrialWorkspaces())
     .catch((err: unknown) => {
       console.error("Orphan trial cleanup failed:", err);
     });

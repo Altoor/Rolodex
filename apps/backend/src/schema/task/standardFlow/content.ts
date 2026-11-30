@@ -1,0 +1,418 @@
+import { createHash } from "node:crypto";
+
+/** The content that makes up a flow, independent of its database identity. */
+export interface FlowContent {
+  key: string;
+  name: string;
+  definition: unknown;
+  inputMappings: unknown;
+  outputMappings: unknown;
+  maxDepth: number;
+}
+
+export interface SubflowContentRow {
+  key: string;
+  name: string;
+  definition: unknown;
+  inputMappings: unknown;
+  outputMappings: unknown;
+  maxDepth: number;
+}
+
+/** JSON.stringify with object keys sorted so hashes are stable across writers. */
+export function stableStringify(value: unknown): string {
+  const seen = new WeakSet<object>();
+
+  const walk = (current: unknown): unknown => {
+    if (current === null || current === undefined) return null;
+
+    if (typeof current === "number") {
+      return Number.isFinite(current) ? current : null;
+    }
+
+    if (typeof current !== "object") return current;
+
+    if (current instanceof Date) return current.toISOString();
+
+    if (seen.has(current)) {
+      throw new Error("Cannot serialize a cyclic flow value");
+    }
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      const result = current.map(walk);
+      seen.delete(current);
+      return result;
+    }
+
+    const source = current as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(source).sort()) {
+      const nested = source[key];
+      if (nested === undefined) continue;
+      result[key] = walk(nested);
+    }
+    seen.delete(current);
+    return result;
+  };
+
+  return JSON.stringify(walk(value));
+}
+
+/**
+ * A flow's identity (`key`) is tracked through `sourceKey`, not through the
+ * content hash: resetting a copy must never change its local key. Everything
+ * else that a user can edit is covered.
+ */
+export function hashableContent(
+  content: FlowContent,
+): Omit<FlowContent, "key"> {
+  return {
+    name: content.name,
+    definition: content.definition,
+    inputMappings: content.inputMappings,
+    outputMappings: content.outputMappings,
+    maxDepth: content.maxDepth,
+  };
+}
+
+export function flowContentHash(content: FlowContent): string {
+  return createHash("sha256")
+    .update(stableStringify(hashableContent(content)))
+    .digest("hex");
+}
+
+export function contentFromSubflow(row: SubflowContentRow): FlowContent {
+  return {
+    key: row.key,
+    name: row.name,
+    definition: row.definition,
+    inputMappings: row.inputMappings,
+    outputMappings: row.outputMappings,
+    maxDepth: row.maxDepth,
+  };
+}
+
+/** True when two flows have the same user-editable content. */
+export function sameFlowContent(a: FlowContent, b: FlowContent): boolean {
+  return flowContentHash(a) === flowContentHash(b);
+}
+
+export type FlowChangeField =
+  "name" | "definition" | "inputMappings" | "outputMappings" | "maxDepth";
+
+export type FlowChangeKind = "added" | "removed" | "changed";
+
+export interface FlowChange {
+  field: FlowChangeField;
+  kind: FlowChangeKind;
+  label: string;
+  taskId?: number;
+  before?: unknown;
+  after?: unknown;
+}
+
+interface DefinitionTask {
+  id?: unknown;
+  name?: unknown;
+  [key: string]: unknown;
+}
+
+function taskLabel(task: DefinitionTask): string {
+  const name = typeof task.name === "string" ? task.name.trim() : "";
+  if (name) return `Task "${name}"`;
+  return typeof task.id === "number" ? `Task ${task.id}` : "Task";
+}
+
+function taskList(definition: unknown): DefinitionTask[] {
+  if (definition == null || typeof definition !== "object") return [];
+  const tasks = (definition as Record<string, unknown>).tasks;
+  if (!Array.isArray(tasks)) return [];
+  return tasks.filter(
+    (task): task is DefinitionTask =>
+      task != null && typeof task === "object" && !Array.isArray(task),
+  );
+}
+
+/**
+ * Builds a human-readable change list between the user's copy and the target
+ * standard. Task-level entries make "review changes" useful even when the
+ * graph is only slightly different.
+ */
+export function summariseFlowChanges(
+  current: FlowContent,
+  standard: FlowContent,
+): FlowChange[] {
+  const changes: FlowChange[] = [];
+
+  if (current.name !== standard.name) {
+    changes.push({
+      field: "name",
+      kind: "changed",
+      label: "Name changed",
+      before: current.name,
+      after: standard.name,
+    });
+  }
+
+  if (current.maxDepth !== standard.maxDepth) {
+    changes.push({
+      field: "maxDepth",
+      kind: "changed",
+      label: "Maximum nesting depth changed",
+      before: current.maxDepth,
+      after: standard.maxDepth,
+    });
+  }
+
+  for (const field of ["inputMappings", "outputMappings"] as const) {
+    if (stableStringify(current[field]) !== stableStringify(standard[field])) {
+      changes.push({
+        field,
+        kind: "changed",
+        label:
+          field === "inputMappings"
+            ? "Input mappings changed"
+            : "Output mappings changed",
+        before: current[field],
+        after: standard[field],
+      });
+    }
+  }
+
+  const currentTasks = taskList(current.definition);
+  const standardTasks = taskList(standard.definition);
+  const standardById = new Map(standardTasks.map((task) => [task.id, task]));
+  const currentById = new Map(currentTasks.map((task) => [task.id, task]));
+
+  for (const task of currentTasks) {
+    const target = standardById.get(task.id);
+    if (!target) {
+      changes.push({
+        field: "definition",
+        kind: "removed",
+        label: `${taskLabel(task)} removed by the standard`,
+        taskId: typeof task.id === "number" ? task.id : undefined,
+        before: task,
+      });
+      continue;
+    }
+
+    if (stableStringify(task) !== stableStringify(target)) {
+      changes.push({
+        field: "definition",
+        kind: "changed",
+        label: `${taskLabel(task)} changed`,
+        taskId: typeof task.id === "number" ? task.id : undefined,
+        before: task,
+        after: target,
+      });
+    }
+  }
+
+  for (const task of standardTasks) {
+    if (currentById.has(task.id)) continue;
+    changes.push({
+      field: "definition",
+      kind: "added",
+      label: `${taskLabel(task)} added by the standard`,
+      taskId: typeof task.id === "number" ? task.id : undefined,
+      after: task,
+    });
+  }
+
+  if (
+    changes.length === 0 &&
+    stableStringify(current.definition) !== stableStringify(standard.definition)
+  ) {
+    changes.push({
+      field: "definition",
+      kind: "changed",
+      label: "Flow definition changed",
+      before: current.definition,
+      after: standard.definition,
+    });
+  }
+
+  return changes;
+}
+
+export interface StandardSubflowRef {
+  key: string;
+  version?: number;
+}
+
+export interface ResolvedSubflowRef extends StandardSubflowRef {
+  subflowId: number | null;
+  resolvedVersion: number | null;
+}
+
+export type SubflowRefResolver = (
+  key: string,
+) => { id: number; version: number } | null;
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * Seeded flows refer to encapsulated subflows by stable catalog key (and an
+ * optional minimum version), never by a database id. Materialization rewrites
+ * those references to the user's seeded copy so a parent keeps working when
+ * the child is auto-updated or customized.
+ */
+export function resolveSubflowRefs(
+  definition: unknown,
+  resolve: SubflowRefResolver,
+): {
+  definition: unknown;
+  refs: ResolvedSubflowRef[];
+} {
+  if (definition == null || typeof definition !== "object") {
+    return { definition, refs: [] };
+  }
+
+  const cloned = cloneJson(definition) as Record<string, unknown>;
+  const refs: ResolvedSubflowRef[] = [];
+
+  const rawRefs = cloned.subflowRefs;
+  if (Array.isArray(rawRefs)) {
+    const resolved: ResolvedSubflowRef[] = [];
+    for (const raw of rawRefs) {
+      if (raw == null || typeof raw !== "object") continue;
+      const entry = raw as Record<string, unknown>;
+      const key = typeof entry.key === "string" ? entry.key : null;
+      if (!key) continue;
+      const target = resolve(key);
+      resolved.push({
+        key,
+        ...(typeof entry.version === "number"
+          ? { version: entry.version }
+          : {}),
+        subflowId: target?.id ?? null,
+        resolvedVersion: target?.version ?? null,
+      });
+    }
+    cloned.subflowRefs = resolved;
+    refs.push(...resolved);
+  }
+
+  const tasks = cloned.tasks;
+  if (Array.isArray(tasks)) {
+    for (const raw of tasks) {
+      if (raw == null || typeof raw !== "object") continue;
+      const task = raw as Record<string, unknown>;
+      const key = typeof task.subflowKey === "string" ? task.subflowKey : null;
+      if (!key) continue;
+      const target = resolve(key);
+      task.subflowId = target?.id ?? null;
+      if (target) task.subflowVersion = target.version;
+    }
+  }
+
+  return { definition: cloned, refs };
+}
+
+/** Task ids in a seeded definition never collide with real positive task ids. */
+export function seededTaskId(subflowId: number, index: number): number {
+  return -(subflowId * 100_000 + index + 1);
+}
+
+/** Embedded decision ids use a separate negative range from task ids. */
+export function seededDecisionId(subflowId: number, index: number): number {
+  return -(subflowId * 100_000 + 50_000 + index + 1);
+}
+
+function remapId(value: unknown, idMap: Map<number, number>): unknown {
+  if (typeof value !== "number") return value;
+  return idMap.get(value) ?? null;
+}
+
+/**
+ * Rewrites the tasks in a standard definition to stable, collision-free ids
+ * scoped to the seeded subflow, then resolves catalog subflow references.
+ */
+export function materializeStandardDefinition(
+  definition: unknown,
+  subflowId: number,
+  resolve: SubflowRefResolver,
+): { definition: unknown; refs: ResolvedSubflowRef[] } {
+  const { definition: withRefs } = resolveSubflowRefs(definition, resolve);
+  if (withRefs == null || typeof withRefs !== "object") {
+    return { definition: withRefs, refs: [] };
+  }
+
+  const cloned = cloneJson(withRefs) as Record<string, unknown>;
+  const tasks = Array.isArray(cloned.tasks)
+    ? (cloned.tasks as Array<Record<string, unknown>>)
+    : [];
+
+  const idMap = new Map<number, number>();
+  tasks.forEach((task, index) => {
+    if (typeof task.id === "number") {
+      idMap.set(task.id, seededTaskId(subflowId, index));
+    }
+  });
+
+  // Embedded decisions are local to the catalog entry. Remap them too so a
+  // task can never accidentally reference a real decision row in the user's
+  // workspace.
+  const decisionMap = new Map<number, number>();
+  const decisions = Array.isArray(cloned.decisions)
+    ? (cloned.decisions as Array<Record<string, unknown>>)
+    : [];
+  decisions.forEach((decision, index) => {
+    if (typeof decision.id === "number") {
+      const nextId = seededDecisionId(subflowId, index);
+      decisionMap.set(decision.id, nextId);
+      decision.id = nextId;
+    }
+  });
+
+  for (const task of tasks) {
+    if (typeof task.id === "number") {
+      task.id = idMap.get(task.id) ?? task.id;
+    }
+    if ("decisionId" in task) {
+      task.decisionId =
+        typeof task.decisionId === "number"
+          ? (decisionMap.get(task.decisionId) ?? null)
+          : null;
+    }
+    for (const field of [
+      "fallbackTaskId",
+      "onTrueTaskId",
+      "onFalseTaskId",
+      "joinTaskId",
+    ]) {
+      if (field in task) task[field] = remapId(task[field], idMap);
+    }
+
+    const results = task.taskResults;
+    if (Array.isArray(results)) {
+      for (const result of results) {
+        if (result != null && typeof result === "object") {
+          const row = result as Record<string, unknown>;
+          if ("resultTaskId" in row) {
+            row.resultTaskId = remapId(row.resultTaskId, idMap);
+          }
+        }
+      }
+    }
+
+    const options = task.userDecisionOptions;
+    if (Array.isArray(options)) {
+      for (const option of options) {
+        if (option != null && typeof option === "object") {
+          const row = option as Record<string, unknown>;
+          if ("resultTaskId" in row) {
+            row.resultTaskId = remapId(row.resultTaskId, idMap);
+          }
+        }
+      }
+    }
+  }
+
+  const resolved = resolveSubflowRefs(cloned, resolve);
+  return { definition: resolved.definition, refs: resolved.refs };
+}
