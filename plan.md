@@ -177,8 +177,7 @@ hardcoded list of additive DDL.
 
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
-**Status:** `🟡 Doing` — branch: `feature/evaluation-harness`
-**Depends on:** `feature/standard-flow-seeding`
+**Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
 
 **Decisions (approved):**
 
