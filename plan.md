@@ -1,138 +1,162 @@
-# Review fixes + admin roles — implementation plan
+# Rolodex plan
 
-This replaces the previous checklist. Every item below is implemented in this
-working tree. Order matters: database and authorization first, then the file
-access model, then deployment, then UI.
+## Upcoming updates
 
-## 1. Database and admin role
+### Adopt Drizzle migrations and retire `ensure-schema.ts`
 
-- [x] Add `users.isAdmin` (boolean, not null, default false).
-- [x] Make the first account an admin inside a transaction guarded by a
-      Postgres advisory lock, so two concurrent sign-ups cannot both win.
-- [x] Add an idempotent `ensure-schema` script for existing installations:
-      adds `isAdmin`, the file privacy/root columns and indexes, the model
-      default columns/FKs, seeds the earliest user as admin when no admin
-      exists, and repairs legacy root invariants.
-- [x] Replace the backend container's `drizzle-kit push --force` start command
-      with `ensure-schema` (fresh databases still use push once, with no data
-      to lose).
-- [x] Add a guarded SQL migration file documenting the same additive changes.
-- [x] Add `requireAdmin` and expose `isAdmin` on the current user.
+**Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
+is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
+breaks existing installations while fresh databases, tests, and CI still pass.
+Container startup should apply ordered, versioned migrations instead of a
+hardcoded list of additive DDL.
 
-## 2. Admin API + admin page
+**Current state:**
 
-- [x] Add `adminUsers` query (admin only) and `setUserAdmin` mutation
-      (admin only, refuses to remove the last admin).
-- [x] Add a pure `canChangeAdminStatus` rule + unit tests.
-- [x] Require admin for `updateAppSettings`.
-- [x] Add a `AdminUser` GraphQL type and regenerate query types.
-- [x] Add `/admin` page: list every user, show role, toggle admin status.
-- [x] Show the Admin nav item only to admins; gate `/settings` edits to admins.
-- [x] Add `isAdmin` to the auth context and `ME` query.
+- `start:docker` runs `ensure-schema.ts` before `server.ts`.
+- Empty databases get a one-time `drizzle-kit push --force`; existing databases
+  get hardcoded additive DDL plus data repairs.
+- `apps/backend/drizzle/` has per-folder `migration.sql` + `snapshot.json`, but
+  there is no `meta/_journal.json`, and the dev database has no
+  `__drizzle_migrations` table. Drizzle migrations have never been the mechanism.
+- `"migrate"` in `apps/backend/package.json` currently points at
+  `ensure-schema.ts`, not at Drizzle.
+- `server.ts` still says `/health` implies `drizzle-kit push` finished.
 
-## 3. Private-folder access (P0)
+**Plan:**
 
-- [x] Rewrite the access predicate to use the **nearest** private ancestor, so
-      a private folder inside another user's private folder stays visible to
-      its owner.
-- [x] Mirror nearest-ancestor semantics in the in-memory helpers used by scan
-      reports, subscriptions and hidden-path checks.
-- [x] Add `subtreeHasForeignPrivateEntries`; refuse to privatize, move or delete
-      a subtree that contains another user's private entries.
-- [x] Require an explicit access scope on `getFileEntryById`,
-      `getFileEntryByPath`, `listFileEntries` and `listFileEntryChildren`:
-      `{ viewerId }` or `{ bypassAccess: true }` (audited system use only).
-- [x] Make `softDeleteFileEntryTree` and `moveFileEntryTree` access-scoped so
-      they can never rewrite hidden rows.
-- [x] Enforce subtree guards in the GraphQL write service, `delete_file_entry`
-      and `move_files`.
-- [x] Update every existing call site (scripts, sync, tools) to pass a scope.
+- [ ] Back up a representative pre-upgrade database before changing anything.
+- [ ] Confirm the `_journal.json` + `meta/<n>_snapshot.json` layout that
+      drizzle-kit `1.0.0-rc.5` expects, and normalize `apps/backend/drizzle/`
+      to it (or squash the history into a single baseline, see below).
+- [ ] Choose the baseline strategy:
+  - **Recommended:** squash the pre-adoption schema into one baseline migration
+    generated from `packages/db/src/schema.ts`, because `push` was the source of
+    truth and replaying 39 historical folders is noise.
+  - Alternative: restore the journal for the existing folders and mark all of
+    them applied on existing databases.
+- [ ] Add a one-time baseline script for existing installations that creates
+      `__drizzle_migrations` and records the baseline as applied, using the
+      same hash/timestamp format Drizzle writes. Fresh databases skip this.
+- [ ] Move the data repairs currently in `ensure-schema.ts` into an idempotent
+      migration: seed the earliest user as admin when none exists, clear
+      `isRoot` on private folders, and keep only one live root.
+- [ ] Switch startup to migrations:
+  - `drizzle-kit migrate` in `start:docker`, or
+  - a small `src/scripts/migrate.ts` using the `drizzle-orm` migrator so the
+    runtime image does not need the `drizzle-kit` CLI.
+- [ ] Delete `ensure-schema.ts`, point `"migrate"` at the new runner, and fix
+      the stale `/health` comment in `server.ts`.
+- [ ] Add a CI check that `packages/db/src/schema.ts` and the committed
+      migrations agree (for example, `drizzle-kit generate` produces no diff).
+- [ ] Update `README.md` and `plan.md` to describe migrations, the one-time
+      baseline, and the backup step.
 
-## 4. Scan/index ordering + warning leaks (P0)
+**Acceptance criteria:**
 
-- [x] Add `viewerId` to `syncFileTree`; filter the DB snapshot **and** the disk
-      manifest before hashing, type detection, moves or apply.
-- [x] Pass the viewer from `scan_files` and `indexFileTree`, keeping the
-      post-filter as defence in depth.
-- [x] Redact scan warnings that mention hidden/internal paths.
-- [x] Add unit tests for nearest-ancestor visibility and warning redaction.
+- [ ] A fresh empty database reaches the full schema through migrations only.
+- [ ] A database created by the current `ensure-schema` path is baselined once,
+      then `migrate` is a no-op on the next start.
+- [ ] Restarting the container twice applies nothing the second time.
+- [ ] Upgrading from the previous release applies only the new migrations and
+      preserves all data.
+- [ ] No `drizzle-kit push` runs during normal container startup.
+- [ ] CI fails when a schema change is committed without a migration.
 
-## 5. Root folder semantics (P1)
+**Risks:**
 
-- [x] Make the root installation-wide: one public root folder, managed by
-      admins. Setting root clears the previous root; private roots are
-      rejected.
-- [x] Repair legacy data in `ensure-schema` (clear private roots, keep one).
-- [x] Update comments/UI copy so the behaviour is explicit.
+- Seeding `__drizzle_migrations` must match Drizzle's hash/timestamp format, or
+  the baseline will run again against an existing database.
+- A database that skipped several releases may drift from the baseline; run a
+  final additive alignment before baselining.
+- The runtime image must include the migration SQL and journal; check the
+  Dockerfile when the folder layout changes.
+- Keep the Docker Compose `init.sql` (pgvector) concern separate from
+  migrations.
 
-## 6. Vision / OCR (P1)
+### Simplify navigation and page structure
 
-- [x] Emit `visionModel` as a backwards-compatible alias for OCR-only runs.
-- [x] Honour `VISION_EXECUTION=serial` during model preload (no concurrent
-      loading of vision + OCR models).
-- [x] Make `parseMaxImageEdge` treat a negative value as “disabled”, matching
-      its documentation, and update/extend tests.
-- [x] Add tests for result recording and serial model loading.
+- [ ] Keep only `/` (landing), `/todos`, `/files`, `/settings`, and `/user` in
+      the top navigation.
+- [ ] Add an **Advanced** area with sub-tabs for Decisions, Task queue, Tools,
+      Models, API, and Admin (Admin stays admin-only).
+- [ ] Update `packages/ui/src/components/headerMenu/headerMenu.tsx` and add
+      sub-tab navigation; keep deep links and active state working.
+- [ ] Give every page consistent headers, loading/empty/error states, and remove
+      duplicated controls.
 
-## 7. Deployment / runtime (P1)
+### Clean up the Tools and Task queue pages
 
-- [x] Fix SSR API-origin hydration: derive the same origin from request
-      headers on the server that the browser derives from `window.location`
-      when `API_PUBLIC_ORIGIN` is unset.
-- [x] Run tests, type-check and lint on pull requests in CI (not only on
-      publish).
+- [ ] Tools: group and search/filter by category, replace the card grid with a
+      list + detail view, and add a test panel.
+- [ ] Task queue: separate the canvas, inspector, and run controls; add search
+      and filtering; keep the canvas usable on smaller screens.
+- [ ] Decide which parts of both pages move under Advanced.
 
-## 8. Atomic Design / SOLID refactors
+### Flow encapsulation (subflows)
 
-- [x] Extract `FolderBadges` from `file-tree-view.tsx` into an atom.
-- [x] Extract `ModelSelectField` and use it in app and user settings forms.
-- [x] Extract a `CheckboxField` atom and use it in the file metadata editor.
-- [x] Move app-settings data fetching/mutation into a container; keep
-      `AppSettingsForm` presentational.
-- [x] Keep all access decisions behind `access.ts` (one policy module), with
-      write guards expressed as small composable checks.
+- [ ] Define a reusable subflow model: stable key, name, version, input/output
+      mapping, and explicit entry/exit points.
+- [ ] Allow selecting tasks on the canvas and encapsulating them into a
+      subflow, with expand/collapse as a single node.
+- [ ] Allow using a subflow as one node in other flows, including nesting with a
+      depth limit.
+- [ ] Preserve task state and toolState across boundaries through explicit
+      input/output mappings.
+- [ ] Validate cycles, missing mappings, and version mismatches with clear
+      errors.
+- [ ] Define clone and import/export semantics for subflows.
 
-## 9. Validation
+### Standard flow seeding and auto-update
 
-- [x] `pnpm test`, `pnpm check-types`, `pnpm lint`.
-- [x] Regenerate GraphQL types for `@repo/queries` and `apps/web`.
-- [x] Rebuild `@repo/ui` dist used by the web app.
-- [x] Smoke-check the backend `/health` endpoint and the generated schema.
+- [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
+- [ ] On update, add new standard flows and new versions without touching
+      user-created flows.
+- [ ] Track provenance and customization per flow (`sourceKey`,
+      `sourceVersion`, and a customized flag or content hash).
+- [ ] Never overwrite a customized flow; offer "review changes", "reset to
+      standard", or "keep mine".
+- [ ] Provide an admin/publish path for creating new standard versions.
+- [ ] Define how seeded flows reference encapsulated subflow versions.
 
-## Notes
+### Prompt and flow refinement (RAGAS-style evaluation)
 
-- GraphQL types were regenerated for `@repo/queries`. `apps/web` has no
-  GraphQL documents of its own, so its codegen run has nothing to generate
-  (this was already true before the change).
-- Container startup uses `ensure-schema.ts` rather than drizzle snapshots:
-  fresh databases get one `drizzle-kit push`, existing databases get only
-  idempotent additive DDL. The guarded SQL migration is committed alongside it
-  for reference.
-- Validation run: `pnpm test` (213 passed), `pnpm check-types` (11/11),
-  `pnpm lint` (8/8, pre-existing warnings only).
+- [ ] Add an offline evaluation harness for prompts, decisions, and complete
+      flows (RAGAS or equivalent).
+- [ ] Support golden datasets/fixtures with expected outputs or assertions.
+- [ ] Compute and store per-version scores (accuracy, faithfulness, context
+      precision/recall, and custom decision metrics).
+- [ ] Run evaluations on demand or in CI and compare a candidate version with
+      the current standard.
+- [ ] Feed results into publishing new standard flow versions; keep the runtime
+      path unaffected.
 
-## Lazy database handle
+### Reusable picker modal for tasks, flows, and decisions
 
-CI has no `DATABASE_URL`, and importing `@repo/db` used to call `drizzle()`
-eagerly, which made every test that transitively imports the schema fail.
-The production handle is now created on first use.
+- [ ] Build one searchable picker modal with type, name, description,
+      recent/favorites, and "create new".
+- [ ] Replace task dropdowns in `switchTargetSelect`, `branchTaskSelect`,
+      `taskFlowToolbar`, `userDecisionSection`, and the default-task selector.
+- [ ] After encapsulation, list flows/subflows first and tasks underneath them.
+- [ ] Use the same modal for the decision page/selector instead of the current
+      list/dropdown combination.
+- [ ] Keep keyboard navigation and accessible labels.
 
-- [x] Build the production Drizzle client lazily and throw a clear error when
-      `DATABASE_URL` is missing.
-- [x] Keep trial-scope routing and the write allowlist unchanged.
-- [x] Add a regression test that importing the module does not need a URL.
-- [x] Run `pnpm test` with `DATABASE_URL` unset (214 passed), plus
-      `pnpm check-types` and `pnpm lint`.
+### Choice option defaults
 
-## Admin self-demotion guard
+- [ ] When an option is added to a choice decision, automatically create the
+      matching result branch on the referencing choice task.
+- [ ] Default the new branch to `probabilityThreshold = 0.8` and
+      `confidenceThreshold = 0.4`; leave existing branches unchanged.
+- [ ] Confirm whether this applies to every task that references the decision
+      or only the task currently being edited, implement one rule, and document
+      it.
+- [ ] Add tests for the automatic branch creation and defaults.
 
-An administrator must not be able to remove their own admin status; only
-another administrator may do that.
+### Suggested order
 
-- [x] Reject `setUserAdmin` when the caller is the target and `isAdmin` is
-      false, with a clear error.
-- [x] Encode the rule in `canChangeAdminStatus` so future callers inherit it.
-- [x] Disable the "Remove admin" button on the signed-in user's row and explain
-      why in the table copy.
-- [x] Add unit coverage for self-demotion alongside the last-admin rule.
-- [x] Run `pnpm test` (215 passed), `pnpm check-types`, and `pnpm lint`.
+1. Navigation and page cleanup.
+2. Flow encapsulation.
+3. Picker modal and decision selector.
+4. Standard flow seeding and versioning.
+5. Evaluation harness.
+6. Choice option defaults (independent; can ship at any point).
