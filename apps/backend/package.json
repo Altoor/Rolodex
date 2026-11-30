@@ -44,8 +44,8 @@
   "scripts": {
     "api": "pnpm tsx watch server.ts -w",
     "start": "tsx server.ts",
-    "start:docker": "tsx src/scripts/ensure-schema.ts && tsx server.ts",
-    "migrate": "tsx src/scripts/ensure-schema.ts",
+    "start:docker": "tsx src/scripts/baseline.ts && tsx src/scripts/migrate.ts && tsx server.ts",
+    "migrate": "tsx src/scripts/migrate.ts",
     "generate": "drizzle-kit generate",
     "push": "drizzle-kit push",
     "check-types": "tsc --noEmit",
