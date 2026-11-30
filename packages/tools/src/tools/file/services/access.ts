@@ -1,7 +1,40 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNull,
+  ne,
+  not,
+  notExists,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, fileEntries } from "@repo/db";
 import type { ScanCounts, ScanEntry, ScanReport } from "./sync/types";
 import { TEMP_DIR_NAME, TRIALS_DIR_NAME, isInternalPath } from "./paths";
+
+const privateAncestor = alias(fileEntries, "accessAncestor");
+const closerPrivateAncestor = alias(fileEntries, "closerAncestor");
+
+/**
+ * Matches rows whose path is `tree` itself or lives below it. `starts_with` is
+ * used instead of `LIKE` because paths may legitimately contain `%` or `_`.
+ */
+function pathAtOrBelow(column: SQLWrapper, tree: SQLWrapper | string): SQL {
+  return sql`(${column} = ${tree} OR starts_with(${column}, ${tree} || '/'))`;
+}
+
+/** True when the row is hidden because an internal workspace path owns it. */
+function isBelowInternalDirectory(path: string): SQL {
+  return pathAtOrBelow(fileEntries.relativePath, path);
+}
+
+function isForeignOwner(ownerId: SQLWrapper, viewerId: number): SQL {
+  // `IS DISTINCT FROM` includes NULL owners, which `<>` would drop.
+  return or(isNull(ownerId), ne(ownerId, viewerId))!;
+}
 
 /**
  * Internal workspace paths (uploads and assisted trials) are never visible to
@@ -10,15 +43,30 @@ import { TEMP_DIR_NAME, TRIALS_DIR_NAME, isInternalPath } from "./paths";
  * would not catch them; hiding the whole internal tree closes that gap.
  */
 function internalPathCondition(): SQL {
-  return sql`NOT (
-    "fileEntries"."relativePath" = ${TRIALS_DIR_NAME}
-    OR starts_with(
-      "fileEntries"."relativePath",
-      ${`${TRIALS_DIR_NAME}/`}
-    )
-    OR "fileEntries"."relativePath" = ${TEMP_DIR_NAME}
-    OR starts_with("fileEntries"."relativePath", ${`${TEMP_DIR_NAME}/`})
-  )`;
+  return not(
+    or(
+      isBelowInternalDirectory(TRIALS_DIR_NAME),
+      isBelowInternalDirectory(TEMP_DIR_NAME),
+    ),
+  )!;
+}
+
+interface PrivateAncestorColumns {
+  isPrivate: AnyPgColumn;
+  deletedAt: AnyPgColumn;
+  relativePath: AnyPgColumn;
+}
+
+/**
+ * A private ancestor of the current `fileEntries` row. Deleted ancestors only
+ * count for deleted rows, so reusing a path does not keep new entries hidden.
+ */
+function privateAncestorCondition(ancestor: PrivateAncestorColumns): SQL {
+  return and(
+    eq(ancestor.isPrivate, true),
+    sql`(${ancestor.deletedAt} IS NULL OR ${fileEntries.deletedAt} IS NOT NULL)`,
+    pathAtOrBelow(fileEntries.relativePath, ancestor.relativePath),
+  )!;
 }
 
 export interface PrivateFolder {
@@ -102,39 +150,33 @@ export function isPathVisibleToViewer(
  * folder visible even when it is nested inside another user's private folder.
  */
 export function accessibleFileEntryCondition(viewerId: number): SQL {
-  return sql`${internalPathCondition()} AND NOT EXISTS (
-    SELECT 1 FROM "fileEntries" AS "accessAncestor"
-    WHERE "accessAncestor"."isPrivate" = TRUE
-      AND (
-        "accessAncestor"."deletedAt" IS NULL
-        OR "fileEntries"."deletedAt" IS NOT NULL
-      )
-      AND "accessAncestor"."ownerId" IS DISTINCT FROM ${viewerId}
-      AND (
-        "fileEntries"."relativePath" = "accessAncestor"."relativePath"
-        OR starts_with(
-          "fileEntries"."relativePath",
-          "accessAncestor"."relativePath" || '/'
-        )
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM "fileEntries" AS "closerAncestor"
-        WHERE "closerAncestor"."isPrivate" = TRUE
-          AND (
-            "closerAncestor"."deletedAt" IS NULL
-            OR "fileEntries"."deletedAt" IS NOT NULL
-          )
-          AND (
-            "fileEntries"."relativePath" = "closerAncestor"."relativePath"
-            OR starts_with(
-              "fileEntries"."relativePath",
-              "closerAncestor"."relativePath" || '/'
-            )
-          )
-          AND length("closerAncestor"."relativePath") >
-            length("accessAncestor"."relativePath")
-      )
-  )`;
+  return and(
+    internalPathCondition(),
+    notExists(
+      db
+        .select({ present: sql`1` })
+        .from(privateAncestor)
+        .where(
+          and(
+            privateAncestorCondition(privateAncestor),
+            isForeignOwner(privateAncestor.ownerId, viewerId),
+            // A nearer private folder always wins, even when it belongs to the
+            // viewer: only the nearest ancestor decides visibility.
+            notExists(
+              db
+                .select({ present: sql`1` })
+                .from(closerPrivateAncestor)
+                .where(
+                  and(
+                    privateAncestorCondition(closerPrivateAncestor),
+                    sql`length(${closerPrivateAncestor.relativePath}) > length(${privateAncestor.relativePath})`,
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+  )!;
 }
 
 /**
@@ -151,8 +193,7 @@ export async function hiddenPrivateFolderPaths(
     .filter(
       (folder) =>
         folder.ownerId !== viewerId &&
-        isPathVisibleToViewer(folder.relativePath, folders, viewerId) ===
-          false,
+        isPathVisibleToViewer(folder.relativePath, folders, viewerId) === false,
     )
     .map((folder) => folder.relativePath);
 }
@@ -262,11 +303,8 @@ export async function subtreeHasForeignPrivateEntries(
       and(
         isNull(fileEntries.deletedAt),
         eq(fileEntries.isPrivate, true),
-        sql`${fileEntries.ownerId} IS DISTINCT FROM ${viewerId}`,
-        or(
-          eq(fileEntries.relativePath, relativePath),
-          sql`starts_with(${fileEntries.relativePath}, ${`${relativePath}/`})`,
-        ),
+        isForeignOwner(fileEntries.ownerId, viewerId),
+        pathAtOrBelow(fileEntries.relativePath, relativePath),
       ),
     )
     .limit(1);
@@ -306,9 +344,8 @@ export async function fileSearchScopeCondition(
   if (roots.length === 0) return undefined;
 
   return or(
-    ...roots.map(
-      ({ relativePath }) =>
-        sql`(${fileEntries.relativePath} = ${relativePath} OR starts_with(${fileEntries.relativePath}, ${`${relativePath}/`}))`,
+    ...roots.map(({ relativePath }) =>
+      pathAtOrBelow(fileEntries.relativePath, relativePath),
     ),
   );
 }
