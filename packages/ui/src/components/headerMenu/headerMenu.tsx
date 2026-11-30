@@ -58,7 +58,8 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
 
   const renderItem = (item: NavItem) => {
     const active = isActive(item.href, currentPath);
-    const label = item.href === "/user" && user ? `User · ${user.name}` : item.label;
+    const label =
+      item.href === "/user" && user ? `User · ${user.name}` : item.label;
 
     return (
       <NavigationMenuItem key={item.href}>
@@ -77,7 +78,7 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
   const advancedItems = ADVANCED_ITEMS.filter(isVisible);
 
   return (
-    <header>
+    <header className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4">
       <NavigationMenu>
         <NavigationMenuList>
           {LEADING_ITEMS.filter(isVisible).map(renderItem)}
