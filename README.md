@@ -475,15 +475,15 @@ or a build toolchain.
 4. **Create the data directories.** Postgres runs as UID/GID `999`:
 
    ```sh
-   mkdir -p /mnt/user/appdata/rolodex/{pgdata,ollama}
+   mkdir -p /mnt/user/appdata/rolodex/{pgdata,ollama,whisper}
    mkdir -p /mnt/user/files/rolodex
    chown -R 999:999 /mnt/user/appdata/rolodex/pgdata
    ```
 
-   `ROLODEX_DATA_DIR` holds Postgres and Ollama data; `ROLODEX_FILES_DIR` is the
-   files workspace and can point at any array/cache share. Both are required, so
-   a missing value fails the stack instead of writing to the USB flash under
-   `/boot`.
+   `ROLODEX_DATA_DIR` holds Postgres, Ollama, and Whisper data;
+   `ROLODEX_FILES_DIR` is the files workspace and can point at any array/cache
+   share. Both are required, so a missing value fails the stack instead of
+   writing to the USB flash under `/boot`.
 
 5. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
    start the stack. Enable HTTPS certificates for the tailnet in the Tailscale
@@ -510,6 +510,15 @@ Do not port-forward either port on the router.
 The bundled Ollama container is behind the `ollama` Compose profile. The example
 `.env` enables it with `COMPOSE_PROFILES=ollama`; remove that line to skip it and
 point `OLLAMA_BASE_URL` at an existing Ollama server instead.
+
+The bundled Whisper container ([Speaches](https://github.com/speaches-ai/speaches))
+is behind the `whisper` Compose profile. The example `.env` enables both with
+`COMPOSE_PROFILES=ollama,whisper`; drop `whisper` to skip it and set
+`WHISPER_API_URL` to an existing transcription server instead. On first start
+`WHISPER_MODEL` (default `Systran/faster-whisper-large-v3`) is downloaded into
+`$ROLODEX_DATA_DIR/whisper`. For an NVIDIA GPU set
+`WHISPER_IMAGE=ghcr.io/speaches-ai/speaches:latest-cuda` and optionally
+`WHISPER_COMPUTE_TYPE=float16`.
 
 ### Updating
 

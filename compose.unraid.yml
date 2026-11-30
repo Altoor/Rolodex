@@ -6,7 +6,7 @@
 #    docker-compose.yml, so paste this file's contents into the stack's
 #    compose.yml (or rename this file to compose.yml).
 # 3. Create the data and files directories:
-#      mkdir -p "$ROLODEX_DATA_DIR"/{pgdata,ollama} "$ROLODEX_FILES_DIR"
+#      mkdir -p "$ROLODEX_DATA_DIR"/{pgdata,ollama,whisper} "$ROLODEX_FILES_DIR"
 #      chown -R 999:999 "$ROLODEX_DATA_DIR"/pgdata
 #    ROLODEX_FILES_DIR is the host folder that backs /app/files. Point it at a
 #    dedicated share or volume; it does not have to live under appdata.
@@ -67,9 +67,9 @@ services:
       VISION_MODEL: ${VISION_MODEL:-}
       OCR_MODEL: ${OCR_MODEL:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
-      WHISPER_API_URL: ${WHISPER_API_URL:-}
-      WHISPER_BACKEND: ${WHISPER_BACKEND:-}
-      WHISPER_MODEL: ${WHISPER_MODEL:-}
+      WHISPER_BACKEND: ${WHISPER_BACKEND:-faster_whisper}
+      WHISPER_API_URL: ${WHISPER_API_URL:-http://whisper:9000/v1/audio/transcriptions}
+      WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-large-v3}
       MAX_STREAM_UPLOAD_BYTES: ${MAX_STREAM_UPLOAD_BYTES:-}
     ports:
       - "${ROLODEX_BIND_ADDR:-127.0.0.1}:4000:4000"
@@ -80,6 +80,13 @@ services:
         condition: service_healthy
       postgres-init:
         condition: service_completed_successfully
+      # Only applied when the "whisper" profile is enabled.
+      whisper:
+        condition: service_healthy
+        required: false
+      whisper-init:
+        condition: service_completed_successfully
+        required: false
     healthcheck:
       test:
         [
@@ -127,3 +134,58 @@ services:
     #           count: all
     #           capabilities: [gpu]
     restart: unless-stopped
+
+  # Optional bundled Whisper (Speaches). Enabled by COMPOSE_PROFILES=whisper in
+  # .env; combine profiles as COMPOSE_PROFILES=ollama,whisper. Remove it (and
+  # point WHISPER_API_URL at your own server) to skip it.
+  whisper:
+    # CPU by default. For NVIDIA GPUs (install the Nvidia Driver plugin first):
+    #   WHISPER_IMAGE=ghcr.io/speaches-ai/speaches:latest-cuda
+    #   WHISPER_COMPUTE_TYPE=float16
+    image: ${WHISPER_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
+    profiles: ["whisper"]
+    environment:
+      # Speaches listens on 8000 by default; keep 9000 so WHISPER_API_URL is
+      # unchanged from the standalone compose files.
+      UVICORN_PORT: 9000
+      ENABLE_UI: "false"
+      WHISPER__COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER__INFERENCE_DEVICE: ${WHISPER_INFERENCE_DEVICE:-auto}
+      WHISPER__CPU_THREADS: ${WHISPER_THREADS:-4}
+    volumes:
+      - ${ROLODEX_DATA_DIR:?set ROLODEX_DATA_DIR in .env}/whisper:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 300s
+    # Unraid NVIDIA GPU (install the Nvidia Driver plugin first):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    restart: unless-stopped
+
+  # Speaches only transcribes with models that are already downloaded. Fetch
+  # WHISPER_MODEL into the shared cache once, then let the backend start.
+  whisper-init:
+    image: ${WHISPER_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
+    profiles: ["whisper"]
+    depends_on:
+      whisper:
+        condition: service_healthy
+    volumes:
+      - ${ROLODEX_DATA_DIR:?set ROLODEX_DATA_DIR in .env}/whisper:/home/ubuntu/.cache/huggingface/hub
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-large-v3}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        curl --fail --silent --show-error --request POST
+        "http://whisper:9000/v1/models/$${WHISPER_MODEL}"
+    restart: "no"
