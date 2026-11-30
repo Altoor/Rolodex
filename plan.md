@@ -2,7 +2,43 @@
 
 ## Upcoming updates
 
-### Adopt Drizzle migrations and retire `ensure-schema.ts`
+---
+
+## Feature status legend
+
+| Status       | Meaning                                                              |
+| ------------ | -------------------------------------------------------------------- |
+| `🔵 Ready`   | No blockers; safe to start. Branch exists, agents can pick it up.     |
+| `🟡 Doing`   | Agent is actively working on this branch. Do not start another agent. |
+| `🟢 Done`    | Branch built and pushed to origin. PR to merge into target branch.    |
+| `🔴 Blocked` | Waiting on another feature to complete.                              |
+
+## Dependency graph (simplified)
+
+```
+Batch 1 (independent):
+  ┌─ drizzle-migrations ─────────────────────────────────────────┐
+  │  navigations ──► tools-task-queue-cleanup                     │
+  ├─ flow-encapsulation ─┬─► picker-modal ──► standard-flow-seeding ─┐
+  │                       └─► evaluation-harness                     │
+  ├─ choice-option-defaults                           ┌───────────────┤
+  └─ read-only-files ─────────────────────────────────► file-multi-select
+
+Batch 2 (depends on Batch 1):
+  tools-task-queue-cleanup  (on top of navigation)
+  picker-modal              (on top of flow-encapsulation)
+  file-multi-select         (on top of read-only-files)
+
+Batch 3 (depends on Batch 2):
+  standard-flow-seeding     (on top of picker-modal + flow-encapsulation)
+  evaluation-harness        (on top of standard-flow-seeding)
+```
+
+---
+
+### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
+
+**Status:** `🔵 Ready` — branch: `feature/drizzle-migrations`
 
 **Why:** `apps/backend/src/scripts/ensure-schema.ts` is load-bearing today, but it
 is a hand-maintained duplicate of `packages/db/src/schema.ts`. A forgotten entry
@@ -74,7 +110,11 @@ hardcoded list of additive DDL.
 - Keep the Docker Compose `init.sql` (pgvector) concern separate from
   migrations.
 
-### Simplify navigation and page structure
+---
+
+### 2. Simplify navigation and page structure
+
+**Status:** `🔵 Ready` — branch: `feature/navigation`
 
 - [ ] Keep only `/` (landing), `/todos`, `/files`, `/settings`, and `/user` in
       the top navigation.
@@ -85,7 +125,12 @@ hardcoded list of additive DDL.
 - [ ] Give every page consistent headers, loading/empty/error states, and remove
       duplicated controls.
 
-### Clean up the Tools and Task queue pages
+---
+
+### 3. Clean up the Tools and Task queue pages
+
+**Status:** `🔵 Ready` — branch: `feature/tools-task-queue-cleanup`
+**Depends on:** `feature/navigation` (merge into navigation branch)
 
 - [ ] Tools: group and search/filter by category, replace the card grid with a
       list + detail view, and add a test panel.
@@ -93,7 +138,11 @@ hardcoded list of additive DDL.
       and filtering; keep the canvas usable on smaller screens.
 - [ ] Decide which parts of both pages move under Advanced.
 
-### Flow encapsulation (subflows)
+---
+
+### 4. Flow encapsulation (subflows)
+
+**Status:** `🔵 Ready` — branch: `feature/flow-encapsulation`
 
 - [ ] Define a reusable subflow model: stable key, name, version, input/output
       mapping, and explicit entry/exit points.
@@ -107,7 +156,13 @@ hardcoded list of additive DDL.
       errors.
 - [ ] Define clone and import/export semantics for subflows.
 
-### Standard flow seeding and auto-update
+---
+
+### 5. Standard flow seeding and auto-update
+
+**Status:** `🔵 Ready` — branch: `feature/standard-flow-seeding`
+**Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
+              (merge into picker-modal branch, then picker into flow-encapsulation)
 
 - [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
 - [ ] On update, add new standard flows and new versions without touching
@@ -119,7 +174,12 @@ hardcoded list of additive DDL.
 - [ ] Provide an admin/publish path for creating new standard versions.
 - [ ] Define how seeded flows reference encapsulated subflow versions.
 
-### Prompt and flow refinement (RAGAS-style evaluation)
+---
+
+### 6. Prompt and flow refinement (RAGAS-style evaluation)
+
+**Status:** `🔵 Ready` — branch: `feature/evaluation-harness`
+**Depends on:** `feature/standard-flow-seeding`
 
 - [ ] Add an offline evaluation harness for prompts, decisions, and complete
       flows (RAGAS or equivalent).
@@ -131,7 +191,12 @@ hardcoded list of additive DDL.
 - [ ] Feed results into publishing new standard flow versions; keep the runtime
       path unaffected.
 
-### Reusable picker modal for tasks, flows, and decisions
+---
+
+### 7. Reusable picker modal for tasks, flows, and decisions
+
+**Status:** `🔵 Ready` — branch: `feature/picker-modal`
+**Depends on:** `feature/flow-encapsulation` (merge into flow-encapsulation branch)
 
 - [ ] Build one searchable picker modal with type, name, description,
       recent/favorites, and "create new".
@@ -142,7 +207,11 @@ hardcoded list of additive DDL.
       list/dropdown combination.
 - [ ] Keep keyboard navigation and accessible labels.
 
-### Choice option defaults
+---
+
+### 8. Choice option defaults
+
+**Status:** `🔵 Ready` — branch: `feature/choice-option-defaults`
 
 - [ ] When an option is added to a choice decision, automatically create the
       matching result branch on the referencing choice task.
@@ -153,7 +222,11 @@ hardcoded list of additive DDL.
       it.
 - [ ] Add tests for the automatic branch creation and defaults.
 
-### Read-only files and folders
+---
+
+### 9. Read-only files and folders
+
+**Status:** `🔵 Ready` — branch: `feature/read-only-files`
 
 **Goal:** let an owner mark a file or folder read-only, alongside the existing
 private flag. Other users can still see the entry and read it, but cannot
@@ -241,7 +314,12 @@ current meaning: only the owner can see it at all.
 - [ ] No write path bypasses the rule (GraphQL, uploads, tools, sync/indexing).
 - [ ] Existing public entries keep working under the chosen null-owner policy.
 
-### File tree multi-select and drag-and-drop move
+---
+
+### 10. File tree multi-select and drag-and-drop move
+
+**Status:** `🔵 Ready` — branch: `feature/file-multi-select`
+**Depends on:** `feature/read-only-files` (merge into read-only-files branch)
 
 **Goal:** let a user select a range of files/folders with Shift+click and move
 the selected entries into another folder (or the files-tree root) by dragging
@@ -330,7 +408,11 @@ and dropping them.
       unchanged.
 - [ ] Selection and drag/drop are usable without a mouse.
 
-### Prompt awareness of users and todo assignment
+---
+
+### 11. Prompt awareness of users and todo assignment
+
+**Status:** `🔵 Ready` — branch: `feature/user-directory-context`
 
 **Goal:** let the `prompt` tool include a compact directory of the other
 accounts (id and display name, no emails) so a model can resolve a name from the
@@ -417,16 +499,12 @@ the author.
       to the caller.
 - [ ] Existing tools and flows are unaffected.
 
-### Suggested order
+---
 
-1. Navigation and page cleanup.
-2. Flow encapsulation.
-3. Picker modal and decision selector.
-4. Standard flow seeding and versioning.
-5. Evaluation harness.
-6. Choice option defaults (independent; can ship at any point).
-7. Read-only file/folder locks (independent; can ship at any point).
-8. File tree multi-select and drag-and-drop move (independent; can ship at any
-   point).
-9. Prompt user-directory context and todo actor assignment (independent; can
-   ship at any point).
+## Stack
+
+- **Monorepo**: pnpm workspaces + Turborepo
+- **Frontend**: Next.js 16, React 19, Apollo Client (GraphQL), Tailwind CSS 4
+- **Backend**: Node.js, graphql-yoga, Pothos (GraphQL schema builder), drizzle-orm
+- **Database**: PostgreSQL + pgvector
+- **Testing**: Vitest
