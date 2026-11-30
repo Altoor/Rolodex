@@ -129,7 +129,7 @@ hardcoded list of additive DDL.
 
 ### 3. Clean up the Tools and Task queue pages
 
-**Status:** `🔵 Ready` — branch: `feature/tools-task-queue-cleanup`
+**Status:** `🟡 Doing` — branch: `feature/tools-task-queue-cleanup`
 **Depends on:** `feature/navigation` (merge into navigation branch)
 
 - [ ] Tools: group and search/filter by category, replace the card grid with a
@@ -160,7 +160,7 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🔵 Ready` — branch: `feature/standard-flow-seeding`
+**Status:** `🔴 Blocked` — branch: `feature/standard-flow-seeding`
 **Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
 
 - [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
@@ -177,7 +177,7 @@ hardcoded list of additive DDL.
 
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
-**Status:** `🔵 Ready` — branch: `feature/evaluation-harness`
+**Status:** `🔴 Blocked` — branch: `feature/evaluation-harness`
 **Depends on:** `feature/standard-flow-seeding`
 
 - [ ] Add an offline evaluation harness for prompts, decisions, and complete
@@ -194,7 +194,7 @@ hardcoded list of additive DDL.
 
 ### 7. Reusable picker modal for tasks, flows, and decisions
 
-**Status:** `🔵 Ready` — branch: `feature/picker-modal`
+**Status:** `🟡 Doing` — branch: `feature/picker-modal`
 **Depends on:** `feature/flow-encapsulation` (merge into flow-encapsulation branch)
 
 - [ ] Build one searchable picker modal with type, name, description,
@@ -317,7 +317,7 @@ current meaning: only the owner can see it at all.
 
 ### 10. File tree multi-select and drag-and-drop move
 
-**Status:** `🔵 Ready` — branch: `feature/file-multi-select`
+**Status:** `🟡 Doing` — branch: `feature/file-multi-select`
 **Depends on:** `feature/read-only-files` (merge into read-only-files branch)
 
 **Goal:** let a user select a range of files/folders with Shift+click and move
@@ -411,7 +411,7 @@ and dropping them.
 
 ### 11. Prompt awareness of users and todo assignment
 
-**Status:** `🔵 Ready` — branch: `feature/user-directory-context`
+**Status:** `🟡 Doing` — branch: `feature/user-directory-context`
 
 **Goal:** let the `prompt` tool include a compact directory of the other
 accounts (id and display name, no emails) so a model can resolve a name from the
