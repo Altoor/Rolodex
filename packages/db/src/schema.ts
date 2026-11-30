@@ -592,6 +592,69 @@ export const appSettings = pgTable("appSettings", {
     .notNull(),
 });
 
+/**
+ * A reusable subflow that can be instantiated as a single node inside other
+ * flows. Each subflow carries a stable `key` (machine-readable identifier),
+ * a human-friendly `name`, and a `version` that changes whenever the
+ * definition is mutated.
+ *
+ * The actual task graph lives inside `definition` as a flat list of task
+ * objects whose ids are remapped during instantiation.  The `inputSchema`
+ * and `outputSchema` describe the typed interface the subflow exposes so
+ * that callers can connect parent-flow tasks to the subflow's entry and
+ * exit points.
+ *
+ * `entryPoints` lists which task ids (inside the definition) accept input
+ * edges from outside the subflow.  `exitPoints` lists which task ids may
+ * produce output edges to parent-flow tasks.
+ */
+export const subflows = pgTable(
+  "subflows",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    ownerId: integer("ownerId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Unique, slug-like key scoped to the owner. */
+    key: text("key").notNull(),
+    /** Human-readable label shown in the builder. */
+    name: text("name").notNull(),
+    /** Semver-style version that increments on every schema change. */
+    version: integer("version").notNull().default(1),
+    /**
+     * Full task graph definition. Shape: { format: "rolodex-tasks", version,
+     * tasks: ExportTask[], decisions: ExportDecision[] }.
+     */
+    definition: json("definition").notNull(),
+    /**
+     * Input mappings: which parent-task fields or results connect to the
+     * subflow's entry points. Shape: [{ subflowTaskId, sourceTaskId,
+     * sourceKind: "input" | "taskField" | "taskResult", sourceHandle }].
+     */
+    inputMappings: json("inputMappings").notNull().default(sql`'[]'::json`),
+    /**
+     * Output mappings: which subflow exit tasks connect to parent tasks.
+     * Shape: [{ subflowTaskId, targetTaskId, targetField, targetHandle }].
+     */
+    outputMappings: json("outputMappings").notNull().default(sql`'[]'::json`),
+    /**
+     * Maximum nesting depth when this subflow is used inside another
+     * subflow. Prevents stack overflows and confusing UI.
+     */
+    maxDepth: integer("maxDepth").notNull().default(5),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("subflows_owner_key_idx").on(table.ownerId, table.key),
+    index("subflows_owner_idx").on(table.ownerId),
+  ],
+);
+
 export const userSettings = pgTable(
   "userSettings",
   {
