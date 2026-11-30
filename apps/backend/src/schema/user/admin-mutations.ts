@@ -11,13 +11,13 @@ builder.mutationType({
     setUserAdmin: t.field({
       type: AdminUser,
       description:
-        "Promote or demote an account. Administrators only; the last admin cannot be demoted.",
+        "Promote or demote an account. Administrators only; you cannot demote yourself, and the last admin cannot be demoted.",
       args: {
         id: t.arg.int({ required: true }),
         isAdmin: t.arg.boolean({ required: true }),
       },
       resolve: async (_root, { id, isAdmin }, ctx) => {
-        requireAdmin(ctx);
+        const actor = requireAdmin(ctx);
 
         const target = await db.query.users.findFirst({ where: { id } });
         if (!target) {
@@ -27,6 +27,14 @@ builder.mutationType({
         }
 
         if (target.isAdmin === isAdmin) return target;
+
+        const isSelf = actor.id === id;
+        if (isSelf && !isAdmin) {
+          throw new GraphQLError(
+            "You cannot remove your own administrator status. Ask another administrator to do it.",
+            { extensions: { code: "BAD_USER_INPUT" } },
+          );
+        }
 
         const [adminCountRow] = await db
           .select({ count: sql<number>`count(*)::int` })
@@ -39,6 +47,7 @@ builder.mutationType({
             adminCount,
             targetIsAdmin: target.isAdmin,
             nextIsAdmin: isAdmin,
+            isSelf,
           })
         ) {
           throw new GraphQLError(

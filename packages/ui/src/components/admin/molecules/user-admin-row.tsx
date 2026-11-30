@@ -26,6 +26,10 @@ export function UserAdminRow({
   disabled,
   onToggle,
 }: UserAdminRowProps) {
+  // Only another administrator may remove someone's admin status, including
+  // when the target is the signed-in administrator.
+  const selfDemotionBlocked = isCurrentUser && user.isAdmin;
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
       <div className="min-w-0">
@@ -42,7 +46,12 @@ export function UserAdminRow({
       <Button
         variant={user.isAdmin ? "outline" : "default"}
         size="sm"
-        disabled={pending || disabled}
+        disabled={pending || disabled || selfDemotionBlocked}
+        title={
+          selfDemotionBlocked
+            ? "Only another administrator can remove your admin status."
+            : undefined
+        }
         onClick={() => onToggle(user)}
       >
         {pending ? <Spinner /> : null}

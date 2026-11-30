@@ -123,3 +123,16 @@ The production handle is now created on first use.
 - [x] Add a regression test that importing the module does not need a URL.
 - [x] Run `pnpm test` with `DATABASE_URL` unset (214 passed), plus
       `pnpm check-types` and `pnpm lint`.
+
+## Admin self-demotion guard
+
+An administrator must not be able to remove their own admin status; only
+another administrator may do that.
+
+- [x] Reject `setUserAdmin` when the caller is the target and `isAdmin` is
+      false, with a clear error.
+- [x] Encode the rule in `canChangeAdminStatus` so future callers inherit it.
+- [x] Disable the "Remove admin" button on the signed-in user's row and explain
+      why in the table copy.
+- [x] Add unit coverage for self-demotion alongside the last-admin rule.
+- [x] Run `pnpm test` (215 passed), `pnpm check-types`, and `pnpm lint`.

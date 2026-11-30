@@ -8,18 +8,31 @@ describe("canChangeAdminStatus", () => {
         adminCount: 1,
         targetIsAdmin: false,
         nextIsAdmin: true,
+        isSelf: false,
       }),
     ).toBe(true);
   });
 
-  it("allows demoting an admin while another admin remains", () => {
+  it("allows demoting another admin while another admin remains", () => {
     expect(
       canChangeAdminStatus({
         adminCount: 2,
         targetIsAdmin: true,
         nextIsAdmin: false,
+        isSelf: false,
       }),
     ).toBe(true);
+  });
+
+  it("refuses to let an admin demote themselves", () => {
+    expect(
+      canChangeAdminStatus({
+        adminCount: 2,
+        targetIsAdmin: true,
+        nextIsAdmin: false,
+        isSelf: true,
+      }),
+    ).toBe(false);
   });
 
   it("refuses to remove the last admin", () => {
@@ -28,6 +41,7 @@ describe("canChangeAdminStatus", () => {
         adminCount: 1,
         targetIsAdmin: true,
         nextIsAdmin: false,
+        isSelf: false,
       }),
     ).toBe(false);
   });
@@ -38,6 +52,7 @@ describe("canChangeAdminStatus", () => {
         adminCount: 1,
         targetIsAdmin: true,
         nextIsAdmin: true,
+        isSelf: true,
       }),
     ).toBe(true);
   });
