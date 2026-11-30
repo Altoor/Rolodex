@@ -472,37 +472,37 @@ the author.
 
 **Plan:**
 
-- [ ] Add a `user-directory` service to `@repo/tools` that returns
+- [x] Add a `user-directory` service to `@repo/tools` that returns
       `{ id, name }[]` sorted deterministically, plus `resolveUserByName`
       (trimmed, case-insensitive, unique match) and `resolveUserRef` accepting
       either an id or a name.
-- [ ] Add `formatUserDirectoryContext` / `withUserDirectory` next to
+- [x] Add `formatUserDirectoryContext` / `withUserDirectory` next to
       `withCurrentTime`. Emit a clearly delimited "Known users" block with
       `id: name` lines, the caller's own identity, and an instruction to use
       only the listed ids. Escape newlines and control characters, and treat
       names as data rather than instructions.
-- [ ] Add `includeUsers: boolean` to the prompt definition and tool, default
+- [x] Add `includeUsers: boolean` to the prompt definition and tool, default
       `false`. When enabled, append the directory to the system prompt; allow it
       to combine with `includeCurrentTime`. Keep it opt-in to avoid token cost
       and accidental exposure.
-- [ ] Include the caller as "You are <name>, id <id>" so "remind me" and
+- [x] Include the caller as "You are <name>, id <id>" so "remind me" and
       "assign to me" resolve correctly. Never include emails, admin flags, or
       password material.
-- [ ] Add optional `actorId` and `actorName` inputs to `create_todo`, defaulting
+- [x] Add optional `actorId` and `actorName` inputs to `create_todo`, defaulting
       to the caller. `authorId` always stays the caller. Validate ids exist and
       resolve names uniquely; fail clearly on unknown or ambiguous names instead
       of silently falling back to self.
-- [ ] Consider the same actor inputs on `update_todo` so an existing todo can be
+- [x] Consider the same actor inputs on `update_todo` so an existing todo can be
       reassigned, matching the GraphQL `updateTodo` mutation.
-- [ ] Return actor id and name in the tool output. `toToolTodo` currently returns
+- [x] Return actor id and name in the tool output. `toToolTodo` currently returns
       only `actorId`; add the name if assignees are shown in the UI.
-- [ ] Document and seed a standard-flow example: state → prompt with
+- [x] Document a standard-flow example: state → prompt with
       `includeUsers: true` and a `fields.actorId` output → `create_todo` with
       `actorId: "{{actorId}}"`. Document the `actorName` alternative for models
-      that return names.
-- [ ] Update the prompt hints (`promptFieldsHint.tsx`, `toolTaskHints.ts`) and
+      that return names. (Seeding waits for the standard-flow seed work.)
+- [x] Update the prompt hints (`promptFieldsHint.tsx`, `toolTaskHints.ts`) and
       the README/plan docs with the new option.
-- [ ] Add tests:
+- [x] Add tests:
   - directory formatting: ordering, caller identity, newline escaping, no email,
     empty list, and duplicate names.
   - prompt tool: `includeUsers` on and off, alone and combined with
@@ -510,9 +510,9 @@ the author.
   - `create_todo`: default self, explicit actor id, name resolution, unknown or
     ambiguous name, and that the author cannot be spoofed.
   - an end-to-end flow test for "remind Maria..." assigning Maria.
-- [ ] Keep the directory bounded: cap the list with an explicit truncation note,
+- [x] Keep the directory bounded: cap the list with an explicit truncation note,
       and fall back to a dedicated `find_user` tool if installations grow large.
-- [ ] Query the directory only when `includeUsers` is enabled.
+- [x] Query the directory only when `includeUsers` is enabled.
 
 **Open questions:**
 
@@ -527,14 +527,14 @@ the author.
 
 **Acceptance criteria:**
 
-- [ ] With `includeUsers: true`, a prompt receives id and name for every account
+- [x] With `includeUsers: true`, a prompt receives id and name for every account
       (or the configured subset) plus the caller's identity, with no emails.
-- [ ] Without the flag, prompts are unchanged.
-- [ ] A flow can create a todo whose `actorId` is Maria's while the author is the
+- [x] Without the flag, prompts are unchanged.
+- [x] A flow can create a todo whose `actorId` is Maria's while the author is the
       caller.
-- [ ] Unknown or ambiguous names produce a clear error and never silently assign
+- [x] Unknown or ambiguous names produce a clear error and never silently assign
       to the caller.
-- [ ] Existing tools and flows are unaffected.
+- [x] Existing tools and flows are unaffected.
 
 ---
 

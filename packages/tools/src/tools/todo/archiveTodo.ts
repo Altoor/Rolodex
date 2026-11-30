@@ -44,7 +44,9 @@ export const archiveTodoTool: Tool = {
     const todo = await resolveTodoId(context, { includeArchived: true });
 
     if (!canManageTodo(todo, context.userId)) {
-      throw new ToolInputError("only the todo's author can archive or restore it");
+      throw new ToolInputError(
+        "only the todo's author can archive or restore it",
+      );
     }
 
     const [updated] = await db
@@ -58,7 +60,7 @@ export const archiveTodoTool: Tool = {
     }
 
     return {
-      output: { todo: toToolTodo(updated) },
+      output: { todo: await toToolTodo(updated) },
       summary: archived
         ? `Archived todo "${updated.name}"`
         : `Restored todo "${updated.name}"`,
