@@ -2,12 +2,14 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "dependsOn": ["build:styles", "build:components"]
+      "dependsOn": ["^build", "build:styles", "build:components"]
     },
     "build:styles": {
+      "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
     "build:components": {
+      "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
     "dev": {
