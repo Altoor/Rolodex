@@ -12,13 +12,15 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Client } from "pg";
+import { assertMigrationsDirExists } from "./migration-paths";
 
-const MIGRATIONS_DIR = new URL(
-  "../../../drizzle/",
-  import.meta.url,
-);
 const MIGRATION_FOLDER = "20261130120554_chief_cardiac";
+
+// Resolve (and verify) apps/backend/drizzle from the shared helper so this
+// script cannot disagree with migrate.ts about the relative depth.
+const MIGRATIONS_PATH = assertMigrationsDirExists();
 
 // Epoch milliseconds derived from the folder prefix (YYYYMMDDHHmmss).
 // This matches Drizzle's `folderMillis` used in the insert statement.
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
 
     // Verify the SQL hash matches our expected baseline before touching the DB.
     const sql = await readFile(
-      new URL(`${MIGRATION_FOLDER}/migration.sql`, MIGRATIONS_DIR),
+      join(MIGRATIONS_PATH, MIGRATION_FOLDER, "migration.sql"),
       "utf8",
     );
     const actualHash = createHash("sha256").update(sql).digest("hex");

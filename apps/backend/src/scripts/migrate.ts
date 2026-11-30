@@ -14,14 +14,12 @@
  *
  * Run manually: `pnpm --filter backend migrate`
  */
-import { fileURLToPath } from "node:url";
 import "dotenv/config";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { db } from "@repo/db";
+import { assertMigrationsDirExists } from "./migration-paths";
 
-const DRIZZLE_DIR = fileURLToPath(
-  new URL("../../drizzle/", import.meta.url),
-);
+const DRIZZLE_DIR = assertMigrationsDirExists();
 
 async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
