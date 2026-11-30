@@ -147,6 +147,9 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
       (!item.adminOnly || user?.isAdmin === true),
   );
 
+  /** Index in TOP_ITEMS where Advanced should appear (after Files, before Settings). */
+  const ADVANCED_INDEX = 2;
+
   // Advanced group is visible to all authenticated users;
   // Admin sub-item is shown only to admins.
   const visibleAdvancedItems = ADVANCED_GROUP.items.filter(
@@ -169,13 +172,9 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
       <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-4 py-3 md:px-6">
         <NavigationMenu className="min-w-0 flex-1">
           <NavigationMenuList className="w-full flex-wrap justify-start gap-1">
-            {/* Top-level items */}
-            {visibleTopItems.map((item) => {
+            {/* Top-level items, split around Advanced */}
+            {visibleTopItems.slice(0, ADVANCED_INDEX).map((item) => {
               const active = isActivePath(item.href, currentPath);
-              const label =
-                item.href === "/user" && user
-                  ? `User · ${user.name}`
-                  : item.label;
 
               return (
                 <NavigationMenuItem key={item.href}>
@@ -187,7 +186,7 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
                     )}
                     aria-current={active ? "page" : undefined}
                   >
-                    <span className="truncate">{label}</span>
+                    <span className="truncate">{item.label}</span>
                   </NavigationMenuLink>
                 </NavigationMenuItem>
               );
@@ -230,6 +229,30 @@ export default function HeaderMenu({ currentPath }: HeaderMenuProps) {
                 )}
               </NavigationMenuItem>
             )}
+
+            {/* Top-level items after Advanced */}
+            {visibleTopItems.slice(ADVANCED_INDEX).map((item) => {
+              const active = isActivePath(item.href, currentPath);
+              const label =
+                item.href === "/user" && user
+                  ? `User · ${user.name}`
+                  : item.label;
+
+              return (
+                <NavigationMenuItem key={item.href}>
+                  <NavigationMenuLink
+                    href={item.href}
+                    className={cn(
+                      "max-w-48",
+                      active && "bg-muted font-semibold",
+                    )}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <span className="truncate">{label}</span>
+                  </NavigationMenuLink>
+                </NavigationMenuItem>
+              );
+            })}
           </NavigationMenuList>
         </NavigationMenu>
         {loading ? <Spinner /> : null}
