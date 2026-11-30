@@ -180,6 +180,18 @@ hardcoded list of additive DDL.
 **Status:** `🔴 Blocked` — branch: `feature/evaluation-harness`
 **Depends on:** `feature/standard-flow-seeding`
 
+**Decisions (approved):**
+
+- **Hybrid TS-first:** build the harness in TypeScript with a pluggable metric
+  provider. Implement RAGAS-style metrics natively; keep an optional adapter for
+  official (Python) RAGAS later. RAGAS is the conceptual spec, not a runtime dep.
+- **Dedicated judge model:** require a separate, stronger Ollama judge model,
+  configurable, independent of the generation model.
+- **Runs:** on demand (CLI/UI) plus optional nightly CI; not a required PR gate.
+- **v1 metrics:** correctness (exact match / factual) for prompts and decisions,
+  plus agent metrics (tool-call accuracy, tool-call F1, goal accuracy) for flows.
+  RAG retrieval metrics (faithfulness, context precision/recall) deferred.
+
 - [ ] Add an offline evaluation harness for prompts, decisions, and complete
       flows (RAGAS or equivalent).
 - [ ] Support golden datasets/fixtures with expected outputs or assertions.
@@ -317,7 +329,7 @@ current meaning: only the owner can see it at all.
 
 ### 10. File tree multi-select and drag-and-drop move
 
-**Status:** `🟡 Doing` — branch: `feature/file-multi-select`
+**Status:** `🟢 Done` — branch: `feature/file-multi-select` — merge into `feature/read-only-files` first
 **Depends on:** `feature/read-only-files` (merge into read-only-files branch)
 
 **Goal:** let a user select a range of files/folders with Shift+click and move
