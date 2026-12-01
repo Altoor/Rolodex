@@ -17,8 +17,10 @@ interface TaskFlowContextMenuProps {
   canEncapsulate?: boolean;
   /** Inside a subflow, adds a new named exit boundary node. */
   onAddExit?: () => void;
-  /** Hide "add task"/paste actions when editing a subflow definition. */
+  /** Hide the add-task actions; defaults to true. */
   allowTaskCreation?: boolean;
+  /** Pasting imports non-members, so it is hidden inside a subflow. */
+  allowPaste?: boolean;
 }
 
 interface MenuItemProps {
@@ -64,6 +66,7 @@ const TaskFlowContextMenu = ({
   canEncapsulate,
   onAddExit,
   allowTaskCreation = true,
+  allowPaste = true,
 }: TaskFlowContextMenuProps) => {
   const taskCount = menu.kind === "nodes" ? menu.taskIds.length : 0;
   const taskLabel = taskCount === 1 ? "task" : `${taskCount} tasks`;
@@ -145,7 +148,7 @@ const TaskFlowContextMenu = ({
               >
                 Delete edge
               </MenuItem>
-            ) : allowTaskCreation ? (
+            ) : allowTaskCreation && allowPaste ? (
               <MenuItem
                 icon={<ClipboardPaste className="size-4" />}
                 onSelect={() => onPasteTasks(menu.position)}

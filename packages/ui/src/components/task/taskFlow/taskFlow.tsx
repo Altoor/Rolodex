@@ -54,6 +54,7 @@ import {
   type SubflowBoundaryNode,
   type SubflowDefinition,
   type SubflowExit,
+  type SubflowNestedTask,
   type SubflowNode,
 } from "./subflowTypes";
 
@@ -319,6 +320,23 @@ const TaskFlow = ({
       });
     },
     [activeSubflow, handleUpdateSubflow],
+  );
+
+  /**
+   * A task created while viewing a subflow belongs to it: append its snapshot
+   * to the definition so it stays visible instead of disappearing on refetch.
+   */
+  const addCreatedTaskToSubflow = useCallback(
+    (created: SubflowNestedTask | null) => {
+      if (!created || currentSubflowId == null) return;
+      updateActiveDefinition((definition) => {
+        if (definition.tasks.some((task) => task.id === created.id)) {
+          return definition;
+        }
+        return { ...definition, tasks: [...definition.tasks, created] };
+      });
+    },
+    [currentSubflowId, updateActiveDefinition],
   );
 
   const handleRenameEntry = useCallback(
@@ -609,11 +627,12 @@ const TaskFlow = ({
   );
 
   const handleInsertOnEdge = useCallback(
-    (edge: Edge) => {
+    async (edge: Edge) => {
       closeContextMenu();
-      void insertTaskOnEdge(edge);
+      const created = await insertTaskOnEdge(edge);
+      addCreatedTaskToSubflow(created);
     },
-    [closeContextMenu, insertTaskOnEdge],
+    [addCreatedTaskToSubflow, closeContextMenu, insertTaskOnEdge],
   );
 
   const handleDeleteEdge = useCallback(
@@ -625,12 +644,18 @@ const TaskFlow = ({
   );
 
   const handleAddAtPosition = useCallback(
-    (position: XYPosition) => {
+    async (position: XYPosition) => {
       closeContextMenu();
-      void addTaskAtPosition(position);
+      const created = await addTaskAtPosition(position);
+      addCreatedTaskToSubflow(created);
     },
-    [addTaskAtPosition, closeContextMenu],
+    [addCreatedTaskToSubflow, addTaskAtPosition, closeContextMenu],
   );
+
+  const handleCreateTaskInContext = useCallback(async () => {
+    const created = await handleCreateTask();
+    addCreatedTaskToSubflow(created);
+  }, [addCreatedTaskToSubflow, handleCreateTask]);
 
   const handleCopyTasks = useCallback(
     (taskIds: number[]) => {
@@ -821,7 +846,7 @@ const TaskFlow = ({
         tasks={graphTasks}
         effectiveRootId={effectiveRootId}
         onRootChange={handleRootChange}
-        onCreateTask={currentSubflowId == null ? handleCreateTask : undefined}
+        onCreateTask={handleCreateTaskInContext}
         subflows={subflowOptions}
         activeSubflowId={currentSubflowId}
         activeSubflowName={activeSubflow?.name}
@@ -866,7 +891,7 @@ const TaskFlow = ({
           canEncapsulate ? handleEncapsulateIntoSubflow : undefined
         }
         canEncapsulate={canEncapsulate}
-        allowTaskCreation={currentSubflowId == null}
+        allowPaste={currentSubflowId == null}
         onAddExit={currentSubflowId != null ? handleAddExit : undefined}
       />
       {exporting ? (

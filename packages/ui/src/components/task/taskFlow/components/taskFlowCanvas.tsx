@@ -46,6 +46,7 @@ interface TaskFlowCanvasProps {
   canEncapsulate?: boolean;
   onAddExit?: () => void;
   allowTaskCreation?: boolean;
+  allowPaste?: boolean;
 }
 
 const TaskFlowCanvas = ({
@@ -77,6 +78,7 @@ const TaskFlowCanvas = ({
   canEncapsulate,
   onAddExit,
   allowTaskCreation,
+  allowPaste,
 }: TaskFlowCanvasProps) => (
   <div
     ref={containerRef}
@@ -128,6 +130,7 @@ const TaskFlowCanvas = ({
         canEncapsulate={canEncapsulate}
         onAddExit={onAddExit}
         allowTaskCreation={allowTaskCreation}
+        allowPaste={allowPaste}
       />
     ) : null}
   </div>
