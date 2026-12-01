@@ -86,6 +86,9 @@ export PORT="$WEB_PORT"
 export API_PUBLIC_ORIGIN="${API_PUBLIC_ORIGIN:-}"
 export API_CORS_ORIGINS="${API_CORS_ORIGINS:-*}"
 export OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://172.17.0.1:11434}"
+# The web process proxies /graphql, /files, /health, and /api to the backend
+# on the same origin, so a single published port (3001) serves the whole app.
+export INTERNAL_API_ORIGIN="${INTERNAL_API_ORIGIN:-http://127.0.0.1:4000}"
 
 # ---------------------------------------------------------------------------
 # Migrations. Idempotent; a fresh database is created by the migrator.

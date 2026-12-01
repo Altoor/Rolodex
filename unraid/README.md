@@ -50,11 +50,30 @@ run (the Unraid Ollama container, or another machine).
 
 | Port | Purpose |
 | --- | --- |
-| 3001 | Web UI |
-| 4000 | API called directly by the browser |
+| 3001 | Web UI and API proxy |
+| 4000 | Optional direct API access |
 
-Port 4000 is intentionally published: the browser talks to the API on the same
-host. Both ports must be reachable from the machine running the browser.
+The web server proxies `/graphql`, `/files`, `/health`, and `/api` to the
+backend on the same origin. For LAN access you can use only port 3001 if you
+set `API_PUBLIC_ORIGIN` to the web URL, for example
+`http://<unraid-ip>:3001`. Otherwise the web app calls the API on port 4000 and
+both ports must be reachable. Tailscale needs only port 3001.
+
+## Tailscale
+
+Keep the container bound as it is and expose just the web port:
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:3001
+```
+
+Open `https://<host>.<tailnet>.ts.net/`. Because the API is proxied on the same
+origin, you do **not** need a second Serve port, `API_PUBLIC_ORIGIN`, or CORS
+settings. Leave **API public origin** empty.
+
+If actions return 404, the request is reaching Next.js instead of the backend:
+check that `tailscale serve status` points 443 at port **3001** and that
+`API_PUBLIC_ORIGIN` is empty (or points at a port you actually serve).
 
 ## Ollama and Whisper
 
