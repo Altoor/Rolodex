@@ -11,7 +11,6 @@ import {
   updateSubflow,
   validateSubflowDefinition,
 } from "./subflow-service";
-import { SubflowValidationError } from "./subflow-validation";
 import type { CreateSubflowInput, UpdateSubflowInput } from "./subflow-service";
 import {
   exportSubflowFile,
@@ -56,7 +55,7 @@ builder.mutationType({
         key: t.arg.string(),
       },
       resolve: async (_query, _root, args, ctx) => {
-        const userId = requireUserId(ctx);
+        requireUserId(ctx);
         const input: UpdateSubflowInput = {
           id: args.id,
           name: args.name ?? undefined,
@@ -75,7 +74,7 @@ builder.mutationType({
             });
           }
         }
-        return updateSubflow(userId, input);
+        return updateSubflow(input);
       },
     }),
 
@@ -85,8 +84,8 @@ builder.mutationType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        const userId = requireUserId(ctx);
-        return deleteSubflow(userId, id);
+        requireUserId(ctx);
+        return deleteSubflow(id);
       },
     }),
 
@@ -108,8 +107,8 @@ builder.mutationType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        const userId = requireUserId(ctx);
-        return exportSubflowFile(userId, id);
+        requireUserId(ctx);
+        return exportSubflowFile(id);
       },
     }),
 

@@ -1,7 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import { db, subflows } from "@repo/db";
-import { requireUserId } from "../../auth";
 
 export interface CreateSubflowInput {
   key: string;
@@ -22,11 +21,6 @@ export interface UpdateSubflowInput {
   key?: string;
 }
 
-/** Returns the provided value when defined, otherwise the stored fallback. */
-function keepOrSet<T>(provided: T | undefined, fallback: T): T {
-  return provided !== undefined ? provided : fallback;
-}
-
 /** Normalises a key: lowercase, replace non-alphanumeric with dashes. */
 export function normaliseKey(input: string): string {
   return input
@@ -35,12 +29,12 @@ export function normaliseKey(input: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** Checks that a key is unique for the current owner. */
-export async function assertKeyUnique(userId: number, key: string, skipId?: number) {
+/** Checks that a key is unique across the shared subflow library. */
+export async function assertKeyUnique(key: string, skipId?: number) {
   const existing = await db
     .select({ id: subflows.id })
     .from(subflows)
-    .where(and(eq(subflows.ownerId, userId), eq(subflows.key, key)))
+    .where(eq(subflows.key, key))
     .limit(1);
 
   if (existing.length > 0) {
@@ -53,19 +47,24 @@ export async function assertKeyUnique(userId: number, key: string, skipId?: numb
   }
 }
 
-/** Loads a subflow and verifies ownership. Returns null when not found. */
-export async function loadSubflow(userId: number, id: number) {
+/**
+ * Loads a subflow from the shared library. Returns null when not found.
+ *
+ * Subflows are shared: every signed-in user can read and edit them. `ownerId`
+ * records who created the row for attribution only.
+ */
+export async function loadSubflow(id: number) {
   const [row] = await db
     .select()
     .from(subflows)
-    .where(and(eq(subflows.id, id), eq(subflows.ownerId, userId)))
+    .where(eq(subflows.id, id))
     .limit(1);
   return row ?? null;
 }
 
 export async function createSubflow(userId: number, input: CreateSubflowInput) {
   const key = normaliseKey(input.key);
-  await assertKeyUnique(userId, key);
+  await assertKeyUnique(key);
 
   const [created] = await db
     .insert(subflows)
@@ -82,8 +81,8 @@ export async function createSubflow(userId: number, input: CreateSubflowInput) {
   return created;
 }
 
-export async function updateSubflow(userId: number, input: UpdateSubflowInput) {
-  const existing = await loadSubflow(userId, input.id);
+export async function updateSubflow(input: UpdateSubflowInput) {
+  const existing = await loadSubflow(input.id);
 
   if (!existing) {
     throw new GraphQLError("Subflow not found.", {
@@ -97,7 +96,7 @@ export async function updateSubflow(userId: number, input: UpdateSubflowInput) {
       : existing.key;
 
   if (input.key != null) {
-    await assertKeyUnique(userId, key, input.id);
+    await assertKeyUnique(key, input.id);
   }
 
   const [updated] = await db
@@ -114,8 +113,8 @@ export async function updateSubflow(userId: number, input: UpdateSubflowInput) {
   return updated;
 }
 
-export async function deleteSubflow(userId: number, id: number): Promise<string> {
-  const existing = await loadSubflow(userId, id);
+export async function deleteSubflow(id: number): Promise<string> {
+  const existing = await loadSubflow(id);
 
   if (!existing) {
     throw new GraphQLError("Subflow not found.", {
@@ -127,21 +126,17 @@ export async function deleteSubflow(userId: number, id: number): Promise<string>
   return "successfully deleted subflow";
 }
 
-export async function getSubflows(userId: number) {
-  return db.select().from(subflows).where(eq(subflows.ownerId, userId)).orderBy(subflows.name);
+/** Lists the whole shared subflow library, newest names last. */
+export async function getSubflows() {
+  return db.select().from(subflows).orderBy(subflows.name);
 }
 
-export async function getSubflow(userId: number, id: number) {
-  const [row] = await db
-    .select()
-    .from(subflows)
-    .where(and(eq(subflows.id, id), eq(subflows.ownerId, userId)))
-    .limit(1);
-  return row ?? null;
+export async function getSubflow(id: number) {
+  return loadSubflow(id);
 }
 
-export async function exportSubflow(userId: number, id: number) {
-  const subflow = await getSubflow(userId, id);
+export async function exportSubflow(id: number) {
+  const subflow = await getSubflow(id);
   if (!subflow) {
     throw new GraphQLError("Subflow not found.", {
       extensions: { code: "NOT_FOUND" },
@@ -151,10 +146,10 @@ export async function exportSubflow(userId: number, id: number) {
 }
 
 /**
- * Clones a subflow: creates a new row with a derived key and a bumped version.
+ * Clones a shared subflow into a new row owned by the signed-in user.
  */
 export async function cloneSubflow(userId: number, sourceId: number) {
-  const source = await getSubflow(userId, sourceId);
+  const source = await getSubflow(sourceId);
   if (!source) {
     throw new GraphQLError("Subflow not found.", {
       extensions: { code: "NOT_FOUND" },
@@ -162,7 +157,7 @@ export async function cloneSubflow(userId: number, sourceId: number) {
   }
 
   const cloneKey = `${source.key}-copy`;
-  await assertKeyUnique(userId, cloneKey);
+  await assertKeyUnique(cloneKey);
 
   const [created] = await db
     .insert(subflows)
