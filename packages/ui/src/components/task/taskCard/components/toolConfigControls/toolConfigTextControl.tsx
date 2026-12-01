@@ -1,21 +1,27 @@
 "use client";
 
 import { Field, FieldDescription, FieldLabel } from "#components/ui/field";
-import { Textarea } from "#components/ui/textarea";
+import type { ToolStatePathSuggestion } from "#lib/toolStatePaths";
 import { useId } from "react";
+import { PathTextControl } from "../../../toolStatePaths/pathTextControl";
 
 interface ToolConfigTextControlProps {
   name: string;
   value?: string;
+  suggestions: ToolStatePathSuggestion[];
   description?: string;
   onChange: (value: string) => void;
   onClear: () => void;
 }
 
-/** One schema-driven free-form string config setting (multiline). */
+/**
+ * One schema-driven free-form string config setting. Uses the path-aware text
+ * control so earlier tool-state badges can be inserted as `{{path}}`.
+ */
 export function ToolConfigTextControl({
   name,
   value,
+  suggestions,
   description,
   onChange,
   onClear,
@@ -27,14 +33,16 @@ export function ToolConfigTextControl({
       <FieldLabel htmlFor={id} className="font-mono text-sm">
         {name}
       </FieldLabel>
-      <Textarea
+      <PathTextControl
         id={id}
         value={value ?? ""}
+        suggestions={suggestions}
+        textarea
         placeholder="Tool default"
         className="min-h-24 font-mono text-xs"
-        onChange={(event) => {
-          const next = event.target.value;
-          if (next.trim()) {
+        wrapInTemplate="always"
+        onChange={(next) => {
+          if (next.length > 0) {
             onChange(next);
           } else {
             onClear();

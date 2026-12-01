@@ -95,6 +95,15 @@ export function stringConfigValue(
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
+/** Raw string value for text controls, preserving whitespace and newlines. */
+export function textConfigValue(
+  config: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = config[key];
+  return typeof value === "string" ? value : undefined;
+}
+
 export function numberConfigValue(
   config: Record<string, unknown>,
   key: string,

@@ -93,14 +93,18 @@ function insideJsonStringValue(text: string, position: number): boolean {
   return rest.match(/^\s*([:,}\]]|$)/)?.[1] !== ":";
 }
 
-/** Wraps a dropped path as `{{path}}` when the cursor is inside a string value. */
+/**
+ * Wraps a dropped path as `{{path}}`. `true` only wraps inside JSON string
+ * values; `"always"` is for plain-text inputs such as templates.
+ */
 function snippetForPosition(
   text: string,
   position: number,
   snippet: string,
-  wrapInTemplate: boolean,
+  wrapInTemplate: boolean | "always",
 ): string {
-  return wrapInTemplate && insideJsonStringValue(text, position)
+  return wrapInTemplate === "always" ||
+    (wrapInTemplate && insideJsonStringValue(text, position))
     ? `{{${snippet}}}`
     : snippet;
 }
@@ -204,8 +208,8 @@ export interface PathTextControlProps {
   className?: string;
   invalid?: boolean;
   knownPaths?: string[];
-  /** Wrap dropped/clicked paths in `{{...}}` when inserting inside a string. */
-  wrapInTemplate?: boolean;
+  /** Wrap dropped/clicked paths in `{{...}}`; `"always"` for plain text. */
+  wrapInTemplate?: boolean | "always";
   /** Hide the badge list behind a collapsed accordion. */
   collapseSuggestions?: boolean;
 }

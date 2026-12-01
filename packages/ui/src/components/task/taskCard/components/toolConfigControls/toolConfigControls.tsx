@@ -6,6 +6,7 @@ import {
   hasConfigKey,
   numberConfigValue,
   stringConfigValue,
+  textConfigValue,
   type ToolConfigControl,
 } from "#lib/toolConfigControls";
 import type { ToolStatePathSuggestion } from "#lib/toolStatePaths";
@@ -118,7 +119,8 @@ export function ToolConfigControls({
                 <ToolConfigTextControl
                   key={key}
                   name={key}
-                  value={stringConfigValue(config, key)}
+                  value={textConfigValue(config, key)}
+                  suggestions={suggestions}
                   description={description}
                   onChange={(value) => onChange(key, value)}
                   onClear={() => onClear(key)}
