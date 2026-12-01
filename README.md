@@ -499,20 +499,22 @@ or a build toolchain.
    > `*.ts.net` host you have not set up yet, clear `API_PUBLIC_ORIGIN` in
    > `.env`, recreate the `web` and `backend` containers, and reload.
 
-6. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
+6. **Expose it on the tailnet.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
    start the stack. Enable HTTPS certificates for the tailnet in the Tailscale
-   admin console, then publish both ports with Tailscale Serve:
+   admin console, then publish the web port:
 
    ```sh
-   tailscale serve --bg --https=443  http://127.0.0.1:3001
-   tailscale serve --bg --https=8443 http://127.0.0.1:4000
+   tailscale serve --bg --https=443 http://127.0.0.1:3001
    ```
 
-   Set `API_PUBLIC_ORIGIN=https://<host>.<tailnet>.ts.net:8443` and
-   `API_CORS_ORIGINS=https://<host>.<tailnet>.ts.net`, then open
-   `https://<host>.<tailnet>.ts.net/` from a tailnet device.
+   Open `https://<host>.<tailnet>.ts.net/` from a tailnet device. The web server
+   proxies `/graphql`, `/files`, `/health`, and `/api` to the backend on the
+   same origin, so you do **not** need a second Serve port or
+   `API_PUBLIC_ORIGIN`.
 
-For direct tailnet access without Serve, set `ROLODEX_BIND_ADDR=0.0.0.0` and:
+For direct tailnet access without Serve, set `ROLODEX_BIND_ADDR=0.0.0.0` and
+either leave `API_PUBLIC_ORIGIN` empty (the web app calls the API on port 4000
+of the same host) or point it at the backend directly:
 
 ```sh
 API_PUBLIC_ORIGIN=http://<host>:4000
