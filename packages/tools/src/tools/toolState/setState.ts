@@ -52,7 +52,9 @@ export const setStateTool: Tool = {
     console.log(state);
 
     return {
-      output: { state: state ?? serialized, entries: context.toolState.length },
+      output: {
+        state: state ?? serialized,
+      },
       summary: `Replaced state with ${context.toolState.length} tool-state entries`,
       nextState: state ?? serialized,
       clearToolState,
