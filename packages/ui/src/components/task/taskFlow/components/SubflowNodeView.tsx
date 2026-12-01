@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { cn } from "#lib/utils";
-import type { SubflowNode, SubflowNodeData } from "../subflowTypes";
+import type { SubflowNode } from "../subflowTypes";
 
 const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
   const { name, expanded, onToggle, onDelete, subflowId } = data;

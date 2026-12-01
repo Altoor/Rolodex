@@ -1,4 +1,4 @@
-import type { Edge, Node, XYPosition } from "@xyflow/react";
+import type { Node } from "@xyflow/react";
 import type { TaskFlowNode } from "./taskFlowTypes";
 
 /**

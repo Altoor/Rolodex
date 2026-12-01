@@ -9,14 +9,12 @@ import type {
   OnNodesChange,
 } from "@xyflow/react";
 import { TASKS } from "@repo/queries/tasks/task-queries";
-import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import type { GetTasksQuery } from "@repo/queries/__generated__/graphql";
 import { Spinner } from "#components/ui/spinner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TaskFlowNodeView from "./taskFlowNode";
 import SubflowNodeView from "./components/SubflowNodeView";
-import type { FlowTask, TaskFlowNode, TaskFlowProps } from "./taskFlowTypes";
-import type { SubflowNode, SubflowRow } from "./subflowTypes";
+import type { FlowTask, TaskFlowProps } from "./taskFlowTypes";
 import TaskFlowCanvas from "./components/taskFlowCanvas";
 import TaskFlowHelpText from "./components/taskFlowHelpText";
 import TaskFlowToolbar from "./components/taskFlowToolbar";
@@ -27,74 +25,22 @@ import { useTaskTransfer } from "./hooks/useTaskTransfer";
 import { useSubflowState } from "./hooks/useSubflowState";
 import { buildSubflowNodes } from "./hooks/useSubflowState";
 import {
-  SUBFLOW_ENTRY_HANDLE_PREFIX,
-  SUBFLOW_EXIT_HANDLE_PREFIX,
-  getParentSubflowId,
   isSubflowNode,
   isTopLevelNode,
   type CanvasNode,
   type SubflowDefinition,
 } from "./subflowTypes";
-import { isValidConnection } from "./services/connection";
 
 const nodeTypes: NodeTypes = {
   taskFlow: TaskFlowNodeView,
   subflow: SubflowNodeView,
 };
 
+// Stable empty selection so hook arguments keep their identity across renders.
+const EMPTY_SELECTED_TASK_IDS: Set<number> = new Set();
+
 type QueryTask = NonNullable<GetTasksQuery["tasks"]>[number];
 type IdTask = QueryTask & { id: number };
-
-/**
- * Builds edges for subflow entry/exit handles. Entry handles accept connections
- * from parent nodes; exit handles produce connections to parent nodes.
- */
-function buildSubflowEdges(
-  subflowNodes: SubflowNode[],
-  allNodes: CanvasNode[],
-): Edge[] {
-  const edges: Edge[] = [];
-
-  for (const node of allNodes) {
-    if (!isTopLevelNode(node)) continue;
-    const sourceId = String(node.id);
-
-    // Collect output handles from the node's data
-    const outputHandles = new Set<string>();
-    const nodeData = node.data as Record<string, unknown>;
-    const taskResults = nodeData.taskResults as Array<{ id?: number }> | undefined;
-    if (taskResults) {
-      for (const r of taskResults) {
-        if (r?.id != null) outputHandles.add(String(r.id));
-      }
-    }
-    if (nodeData.toolKey === "if") {
-      outputHandles.add("true");
-      outputHandles.add("false");
-    }
-    if (nodeData.toolOutputType === "foreach") {
-      outputHandles.add("join");
-    }
-    outputHandles.add("fallback");
-
-    for (const handle of outputHandles) {
-      // Try to connect to subflow entry handles
-      for (const sf of subflowNodes) {
-        edges.push({
-          id: `e-${sf.id}-${sourceId}-${handle}-entry`,
-          source: sourceId,
-          sourceHandle: handle,
-          target: sf.id,
-          targetHandle: `${SUBFLOW_ENTRY_HANDLE_PREFIX}input`,
-          animated: true,
-          markerEnd: { type: "arrowclosed" as never, width: 16, height: 16 },
-        });
-      }
-    }
-  }
-
-  return edges;
-}
 
 const TaskFlow = ({
   selectedTaskId,
@@ -103,7 +49,6 @@ const TaskFlow = ({
   onDefaultTaskChange,
 }: TaskFlowProps) => {
   const { data: tasksData, loading: tasksLoading } = useQuery(TASKS);
-  const { data: subflowsData, loading: subflowsLoading } = useQuery(SUBFLOWS);
 
   const tasks = useMemo<FlowTask[]>(
     () =>
@@ -167,46 +112,35 @@ const TaskFlow = ({
     onPaneContextMenu,
   } = useTaskFlowContextMenu(flowInstance);
 
-  // Create stub callbacks first; subflowState will override them.
-  const handleDeleteSubflow = useCallback((_id: number) => {}, []);
-  const handleCreateSubflow = useCallback((_taskIds: number[], _name: string) => {}, []);
-
   const subflowState = useSubflowState({
     tasks,
-    subflows: (subflowsData?.subflows ?? [])
-      .filter((sf): sf is SubflowRow => sf != null)
-      .map((sf) => ({
-        ...sf,
-        definition:
-          typeof sf.definition === "string"
-            ? JSON.parse(sf.definition)
-            : sf.definition,
-      })),
-    selectedTaskIds: new Set(),
-    expandedSubflowIds,
-    onToggleSubflow: handleToggleSubflow,
-    onDeleteSubflow: handleDeleteSubflow,
-    onCreateSubflow: handleCreateSubflow,
+    selectedTaskIds: EMPTY_SELECTED_TASK_IDS,
   });
 
-  // Override stub callbacks with the real ones from subflowState.
-  const realDeleteSubflow = useCallback(
-    (id: number) => subflowState.handleDeleteSubflow(id),
-    [subflowState],
-  );
-  const realCreateSubflow = useCallback(
-    (taskIds: number[], name: string) => subflowState.handleCreateSubflow(taskIds, name),
-    [subflowState],
+  // The hook returns stable callbacks (useCallback), so reuse them directly.
+  const realDeleteSubflow = subflowState.handleDeleteSubflow;
+  const realCreateSubflow = subflowState.handleCreateSubflow;
+
+  // Tasks that belong to a subflow are rendered inside the subflow node.
+  // Memoized because useTaskFlowGraph rebuilds nodes in an effect keyed on
+  // this array; a fresh array on every render would loop forever.
+  const topLevelTaskIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const sf of subflowState.subflows) {
+      const definition = sf?.definition as SubflowDefinition | null;
+      for (const task of definition?.tasks ?? []) ids.add(task.id);
+    }
+    return ids;
+  }, [subflowState.subflows]);
+
+  const canvasTasks = useMemo(
+    () => tasks.filter((task) => !topLevelTaskIds.has(task.id)),
+    [tasks, topLevelTaskIds],
   );
 
   // Merge subflow nodes with regular nodes for the canvas
   const { nodes: taskNodes, onNodesChange, edges, setNodes } = useTaskFlowGraph({
-    tasks: tasks.filter(
-      (t) => !(subflowState.subflows ?? []).some((sf) => {
-        const def = sf?.definition as SubflowDefinition | null;
-        return def?.tasks?.some((nested) => nested.id === t.id);
-      }),
-    ),
+    tasks: canvasTasks,
     rootTask,
     effectiveRootId,
     selectedTaskId,
@@ -224,7 +158,13 @@ const TaskFlow = ({
       onToggle,
       onDelete,
     );
-  }, [subflowState.subflows, tasks, expandedSubflowIds, handleToggleSubflow]);
+  }, [
+    subflowState.subflows,
+    tasks,
+    expandedSubflowIds,
+    handleToggleSubflow,
+    realDeleteSubflow,
+  ]);
 
   // Combine all nodes: task nodes first, then subflow nodes
   const allNodes = useMemo(() => {
@@ -457,7 +397,7 @@ const TaskFlow = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [copyTasks, allNodes, pasteAtCanvasCenter]);
 
-  if (tasksLoading || subflowsLoading) {
+  if (tasksLoading || subflowState.loading) {
     return <Spinner />;
   }
 
