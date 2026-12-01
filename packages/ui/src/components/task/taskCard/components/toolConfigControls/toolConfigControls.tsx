@@ -14,6 +14,7 @@ import { ToolConfigEnumControl } from "./toolConfigEnumControl";
 import { ToolConfigModelControl } from "./toolConfigModelControl";
 import { ToolConfigNumberControl } from "./toolConfigNumberControl";
 import { ToolConfigPathControl } from "./toolConfigPathControl";
+import { ToolConfigTextControl } from "./toolConfigTextControl";
 
 interface ToolConfigControlsProps {
   controls: ToolConfigControl[];
@@ -107,6 +108,17 @@ export function ToolConfigControls({
                   name={key}
                   value={stringConfigValue(config, key)}
                   models={models}
+                  description={description}
+                  onChange={(value) => onChange(key, value)}
+                  onClear={() => onClear(key)}
+                />
+              );
+            case "text":
+              return (
+                <ToolConfigTextControl
+                  key={key}
+                  name={key}
+                  value={stringConfigValue(config, key)}
                   description={description}
                   onChange={(value) => onChange(key, value)}
                   onClear={() => onClear(key)}
