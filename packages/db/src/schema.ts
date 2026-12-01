@@ -592,6 +592,70 @@ export const appSettings = pgTable("appSettings", {
     .notNull(),
 });
 
+/**
+ * A reusable subflow that can be instantiated as a single node inside other
+ * flows. Each subflow carries a stable `key` (machine-readable identifier),
+ * a human-friendly `name`, and a `version` that changes whenever the
+ * definition is mutated.
+ *
+ * The actual task graph lives inside `definition` as a flat list of task
+ * objects whose ids are remapped during instantiation.  The `inputSchema`
+ * and `outputSchema` describe the typed interface the subflow exposes so
+ * that callers can connect parent-flow tasks to the subflow's entry and
+ * exit points.
+ *
+ * Subflows are a shared library: all signed-in users can read and edit every
+ * row. `ownerId` records the creator for attribution only.
+ */
+export const subflows = pgTable(
+  "subflows",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    /** Creator of the row; does not restrict access. */
+    ownerId: integer("ownerId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Unique, slug-like key shared across the whole library. */
+    key: text("key").notNull(),
+    /** Human-readable label shown in the builder. */
+    name: text("name").notNull(),
+    /** Semver-style version that increments on every schema change. */
+    version: integer("version").notNull().default(1),
+    /**
+     * Full task graph definition. Shape: { format: "rolodex-tasks", version,
+     * tasks: ExportTask[], decisions: ExportDecision[] }.
+     */
+    definition: json("definition").notNull(),
+    /**
+     * Input mappings: which parent-task fields or results connect to the
+     * subflow's entry points. Shape: [{ subflowTaskId, sourceTaskId,
+     * sourceKind: "input" | "taskField" | "taskResult", sourceHandle }].
+     */
+    inputMappings: json("inputMappings").notNull().default(sql`'[]'::json`),
+    /**
+     * Output mappings: which subflow exit tasks connect to parent tasks.
+     * Shape: [{ subflowTaskId, targetTaskId, targetField, targetHandle }].
+     */
+    outputMappings: json("outputMappings").notNull().default(sql`'[]'::json`),
+    /**
+     * Maximum nesting depth when this subflow is used inside another
+     * subflow. Prevents stack overflows and confusing UI.
+     */
+    maxDepth: integer("maxDepth").notNull().default(5),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    // Subflows are a shared library, so keys are globally unique.
+    uniqueIndex("subflows_key_idx").on(table.key),
+    index("subflows_owner_idx").on(table.ownerId),
+  ],
+);
+
 export const userSettings = pgTable(
   "userSettings",
   {

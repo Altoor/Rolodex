@@ -199,4 +199,11 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.models.name,
     }),
   },
+
+  subflows: {
+    owner: r.one.users({
+      from: r.subflows.ownerId,
+      to: r.users.id,
+    }),
+  },
 }));

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Edge, ReactFlowInstance } from "@xyflow/react";
-import type { FlowContextMenu, TaskFlowNode } from "../taskFlowTypes";
+import type { FlowContextMenu } from "../taskFlowTypes";
+import type { CanvasNode } from "../subflowTypes";
 
 /** Owns the edge/pane context menu and its open/close handlers. */
 export function useTaskFlowContextMenu(
-  flowInstance: React.RefObject<ReactFlowInstance<TaskFlowNode, Edge> | null>,
+  flowInstance: React.RefObject<ReactFlowInstance<CanvasNode, Edge> | null>,
 ) {
   const [contextMenu, setContextMenu] = useState<FlowContextMenu | null>(null);
 

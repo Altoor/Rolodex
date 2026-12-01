@@ -6,6 +6,7 @@ import { assertTasksVisible } from "./task-visibility";
 
 export type TaskOutputType = "normal" | "foreach";
 export type TaskType = "decision" | "textPrompt" | "tool" | "userDecision";
+export type DecisionType = "choice" | "noul" | "score";
 export type UserDecisionType = "yesNo" | "list" | "dropdown";
 export type UserDecisionOptionKind = "static" | "dynamic";
 

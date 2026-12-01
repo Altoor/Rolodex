@@ -12,24 +12,26 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import type { RefObject } from "react";
-import type { FlowContextMenu, TaskFlowNode } from "../taskFlowTypes";
+import type { FlowContextMenu } from "../taskFlowTypes";
 import { isValidConnection } from "../services/connection";
 import TaskFlowContextMenu from "./taskFlowContextMenu";
+import type { CanvasNode } from "../subflowTypes";
 
 interface TaskFlowCanvasProps {
-  nodes: TaskFlowNode[];
+  nodes: CanvasNode[];
   edges: Edge[];
   nodeTypes: NodeTypes;
-  onNodesChange: OnNodesChange<TaskFlowNode>;
+  onNodesChange: OnNodesChange<CanvasNode>;
   onConnect: (connection: Connection) => void;
   onReconnect: (oldEdge: Edge, connection: Connection) => void;
   onEdgesDelete: (edges: Edge[]) => void;
-  onDelete: (args: { nodes: TaskFlowNode[]; edges: Edge[] }) => void;
-  onNodeClick: (event: React.MouseEvent, node: TaskFlowNode) => void;
-  onNodeContextMenu: (event: React.MouseEvent, node: TaskFlowNode) => void;
+  onDelete: (args: { nodes: CanvasNode[]; edges: Edge[] }) => void;
+  onNodeClick: (event: React.MouseEvent, node: CanvasNode) => void;
+  onNodeDoubleClick: (event: React.MouseEvent, node: CanvasNode) => void;
+  onNodeContextMenu: (event: React.MouseEvent, node: CanvasNode) => void;
   onEdgeContextMenu: (event: React.MouseEvent, edge: Edge) => void;
   onPaneContextMenu: (event: MouseEvent | React.MouseEvent) => void;
-  onInit: (instance: ReactFlowInstance<TaskFlowNode, Edge>) => void;
+  onInit: (instance: ReactFlowInstance<CanvasNode, Edge>) => void;
   containerRef: RefObject<HTMLDivElement | null>;
   contextMenu: FlowContextMenu | null;
   onCloseContextMenu: () => void;
@@ -40,6 +42,11 @@ interface TaskFlowCanvasProps {
   onExportTasks: (taskIds: number[]) => void;
   onDeleteTasks: (taskIds: number[]) => void;
   onPasteTasks: (position: XYPosition) => void;
+  onEncapsulateIntoSubflow?: (taskIds: number[]) => void;
+  canEncapsulate?: boolean;
+  onAddExit?: () => void;
+  allowTaskCreation?: boolean;
+  allowPaste?: boolean;
 }
 
 const TaskFlowCanvas = ({
@@ -52,6 +59,7 @@ const TaskFlowCanvas = ({
   onEdgesDelete,
   onDelete,
   onNodeClick,
+  onNodeDoubleClick,
   onNodeContextMenu,
   onEdgeContextMenu,
   onPaneContextMenu,
@@ -66,6 +74,11 @@ const TaskFlowCanvas = ({
   onExportTasks,
   onDeleteTasks,
   onPasteTasks,
+  onEncapsulateIntoSubflow,
+  canEncapsulate,
+  onAddExit,
+  allowTaskCreation,
+  allowPaste,
 }: TaskFlowCanvasProps) => (
   <div
     ref={containerRef}
@@ -81,6 +94,7 @@ const TaskFlowCanvas = ({
       onEdgesDelete={onEdgesDelete}
       onDelete={onDelete}
       onNodeClick={onNodeClick}
+      onNodeDoubleClick={onNodeDoubleClick}
       onNodeContextMenu={onNodeContextMenu}
       onEdgeContextMenu={onEdgeContextMenu}
       onPaneContextMenu={onPaneContextMenu}
@@ -112,6 +126,11 @@ const TaskFlowCanvas = ({
         onExportTasks={onExportTasks}
         onDeleteTasks={onDeleteTasks}
         onPasteTasks={onPasteTasks}
+        onEncapsulateIntoSubflow={onEncapsulateIntoSubflow}
+        canEncapsulate={canEncapsulate}
+        onAddExit={onAddExit}
+        allowTaskCreation={allowTaskCreation}
+        allowPaste={allowPaste}
       />
     ) : null}
   </div>
