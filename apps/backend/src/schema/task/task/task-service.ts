@@ -1,5 +1,11 @@
 import { eq } from "drizzle-orm";
-import { db, taskResults, tasks, userDecisionOptions } from "@repo/db";
+import {
+  db,
+  decisions,
+  taskResults,
+  tasks,
+  userDecisionOptions,
+} from "@repo/db";
 import {
   assertValidTaskConfig,
   defaultCanRunInParallel,
@@ -14,6 +20,7 @@ import {
   loadVisibleTask,
   taskNotFound,
 } from "./task-visibility";
+import { syncResultBranches } from "./task-result-branch-sync-db";
 
 /** Returns the provided value when defined, otherwise the stored fallback. */
 function keepOrSet<T>(provided: T | undefined, fallback: T): T {
@@ -170,6 +177,16 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     .set(taskDto)
     .where(eq(tasks.id, input.id))
     .returning();
+
+  if (!updated) {
+    throw taskNotFound();
+  }
+
+  // Sync result branches when the task references a choice decision.
+  if (updated.decisionId != null) {
+    await syncResultBranches(userId, updated.id, updated.decisionId);
+  }
+
   return updated;
 }
 
