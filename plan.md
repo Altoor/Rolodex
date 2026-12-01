@@ -36,6 +36,33 @@ Batch 3 (depends on Batch 2):
 
 ---
 
+## Drizzle migration reconciliation — done
+
+`feature/drizzle-migrations` merged as PR #13, but the committed folder kept a
+`meta/_journal.json`. drizzle-kit 1.0-rc5 rejects that layout ("migrations
+folder format is outdated") and drizzle-orm 1.0-rc5's migrator throws whenever
+the journal exists. `fix/drizzle-folder-format` removes it and updates the CI
+schema check. **Merge that fix first.**
+
+Every feature branch was then rebased onto the fix and its `ensure-schema.ts` /
+hand-written SQL removed; real migrations were generated with
+`drizzle-kit generate`:
+
+| Branch | Migration |
+| --- | --- |
+| `feature/flow-encapsulation` | `20261130135807_powerful_matthew_murdock` — `subflows` |
+| `feature/standard-flow-seeding` | `20261130135942_thin_scorpion` — standard flow catalog |
+| `feature/evaluation-harness` | `20261130140058_omniscient_thing` — eval tables |
+| `feature/read-only-files` | `20261130140150_rainy_jack_flag` — `fileEntries.isReadOnly` |
+| `picker-modal`, `file-multi-select`, `choice-option-defaults`, `tools-task-queue-cleanup`, `user-directory-context` | no schema change |
+
+Verified by applying each chain to a fresh Postgres 18 + pgvector: all
+migrations apply, expected tables/columns exist, `drizzle-kit generate` reports
+no drift afterward. Type checks and tests pass on the reconciled branches
+(280 / 267 / 244 / 229 / 215 tests).
+
+---
+
 ### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
 
 **Status:** `🟢 Done` — branch: `feature/drizzle-migrations` — merged PR to main: (pending)

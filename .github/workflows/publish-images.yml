@@ -49,6 +49,15 @@ jobs:
           push: false
           cache-from: type=gha,scope=rolodex-validate
 
+      - name: Build all-in-one image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: all-in-one
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=rolodex-validate
+
   # Pull requests also run the unit tests, type checker and linter. The publish
   # job already does this for main/tags, but PRs used to build images without
   # validating behaviour.
@@ -196,5 +205,28 @@ jobs:
           push: true
           tags: ${{ steps.meta-web.outputs.tags }}
           labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha,scope=rolodex
+          cache-to: type=gha,mode=max,scope=rolodex
+
+      - name: All-in-one image metadata
+        id: meta-all-in-one
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.vars.outputs.owner }}/rolodex
+          tags: |
+            type=sha,format=short
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push all-in-one
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: all-in-one
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta-all-in-one.outputs.tags }}
+          labels: ${{ steps.meta-all-in-one.outputs.labels }}
           cache-from: type=gha,scope=rolodex
           cache-to: type=gha,mode=max,scope=rolodex
