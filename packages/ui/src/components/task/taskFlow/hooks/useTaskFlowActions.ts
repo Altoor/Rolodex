@@ -35,8 +35,14 @@ interface UseTaskFlowActionsArgs {
   onSelectTaskId?: (id: number | undefined) => void;
   /** Resolves a subflow node id to the nested task that receives incoming edges. */
   resolveSubflowTargetTaskId?: (nodeId: string) => number | null;
-  /** Resolves a subflow node id to the nested task that emits outgoing edges. */
-  resolveSubflowSourceTaskId?: (nodeId: string) => number | null;
+  /**
+   * Resolves a collapsed subflow output handle to the nested task and source
+   * handle that emit outgoing edges.
+   */
+  resolveSubflowExit?: (
+    nodeId: string,
+    sourceHandle: string | null | undefined,
+  ) => { taskId: number; sourceHandle: string | null } | null;
 }
 
 /** Owns the flow's mutations and the callbacks that map gestures to them. */
@@ -45,7 +51,7 @@ export function useTaskFlowActions({
   pendingPositions,
   onSelectTaskId,
   resolveSubflowTargetTaskId,
-  resolveSubflowSourceTaskId,
+  resolveSubflowExit,
 }: UseTaskFlowActionsArgs) {
   const [createTask] = useMutation(CREATE_TASK, { refetchQueries: [TASKS] });
   const [deleteTask] = useMutation(DELETE_TASK, { refetchQueries: [TASKS] });
@@ -142,10 +148,10 @@ export function useTaskFlowActions({
     (connection: Connection) => {
       const targetFromSubflow =
         resolveSubflowTargetTaskId?.(connection.target) ?? null;
-      const sourceFromSubflow =
-        resolveSubflowSourceTaskId?.(connection.source) ?? null;
+      const sourceExit =
+        resolveSubflowExit?.(connection.source, connection.sourceHandle) ?? null;
 
-      if (targetFromSubflow == null && sourceFromSubflow == null) {
+      if (targetFromSubflow == null && sourceExit == null) {
         applyConnectionTarget(connection, writer);
         return;
       }
@@ -153,9 +159,18 @@ export function useTaskFlowActions({
       const targetTaskId = targetFromSubflow ?? Number(connection.target);
       if (!Number.isFinite(targetTaskId)) return;
 
-      if (sourceFromSubflow != null) {
-        // Subflow output: continue the flow from its exit task.
-        writer.setTaskField(sourceFromSubflow, "fallbackTaskId", targetTaskId);
+      if (sourceExit != null) {
+        // Subflow output: continue the flow from the nested exit task.
+        const sourceHandle = parseSourceHandle(sourceExit.sourceHandle);
+        if (sourceHandle) {
+          setSourceLink(sourceExit.taskId, sourceHandle, targetTaskId, writer);
+        } else {
+          writer.setTaskField(
+            sourceExit.taskId,
+            "fallbackTaskId",
+            targetTaskId,
+          );
+        }
         return;
       }
 
@@ -165,7 +180,7 @@ export function useTaskFlowActions({
       setSourceLink(sourceTaskId, sourceHandle, targetTaskId, writer);
     },
     [
-      resolveSubflowSourceTaskId,
+      resolveSubflowExit,
       resolveSubflowTargetTaskId,
       writer,
     ],

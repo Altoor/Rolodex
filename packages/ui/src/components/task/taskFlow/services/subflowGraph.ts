@@ -1,9 +1,14 @@
-import type { Edge } from "@xyflow/react";
-import type { FlowTask } from "../taskFlowTypes";
+import { MarkerType, type Edge, type XYPosition } from "@xyflow/react";
+import { FALLBACK_HANDLE_ID, type FlowTask } from "../taskFlowTypes";
 import {
+  SUBFLOW_ENTER_HANDLE_ID,
   SUBFLOW_INPUT_HANDLE_ID,
   SUBFLOW_OUTPUT_HANDLE_ID,
+  subflowBoundaryNodeId,
+  subflowExitHandleId,
+  type SubflowBoundaryNode,
   type SubflowDefinition,
+  type SubflowExit,
   type SubflowNestedTask,
   type SubflowRow,
 } from "../subflowTypes";
@@ -11,6 +16,7 @@ import { buildEdges } from "./edges";
 import { parseSwitchConfig } from "./switch-config";
 
 const SUBFLOW_NODE_PREFIX = "subflow:";
+const LEGACY_EXIT_ID = "legacy-exit";
 
 export function subflowNodeId(subflowId: number): string {
   return `${SUBFLOW_NODE_PREFIX}${subflowId}`;
@@ -76,14 +82,20 @@ function canUseFallback(task: SubflowNestedTask): boolean {
 }
 
 /**
- * The task a connection into the subflow should target: the first nested task
- * that nothing inside the subflow points at.
+ * The task a connection into the subflow should target: the explicitly
+ * configured entry task, or the first nested task that nothing inside the
+ * subflow points at.
  */
 export function getSubflowEntryTaskId(
   definition: SubflowDefinition | null | undefined,
 ): number | null {
   const tasks = definition?.tasks ?? [];
   if (tasks.length === 0) return null;
+
+  const explicit = definition?.entryTaskId;
+  if (explicit != null && tasks.some((task) => task.id === explicit)) {
+    return explicit;
+  }
 
   const ids = new Set(tasks.map((task) => task.id));
   const hasIncoming = new Set<number>();
@@ -125,6 +137,36 @@ export function getSubflowExitTaskId(
 }
 
 /**
+ * The subflow's named outputs. Definitions created before exits existed get a
+ * single synthetic output wired to the computed exit task, so older subflows
+ * still render a usable output handle.
+ */
+export function getSubflowExits(
+  definition: SubflowDefinition | null | undefined,
+): SubflowExit[] {
+  if (definition?.exits != null) return definition.exits;
+  const exitTaskId = getSubflowExitTaskId(definition);
+  if (exitTaskId == null) return [];
+  return [
+    {
+      id: LEGACY_EXIT_ID,
+      name: "Out",
+      sourceTaskId: exitTaskId,
+      sourceHandle: null,
+    },
+  ];
+}
+
+/** Resolves the named exit selected by a handle on the collapsed node. */
+export function resolveSubflowExit(
+  definition: SubflowDefinition | null | undefined,
+  exitId: string | null | undefined,
+): SubflowExit | null {
+  if (exitId == null) return null;
+  return getSubflowExits(definition).find((exit) => exit.id === exitId) ?? null;
+}
+
+/**
  * Edges for the parent canvas. Internal edges inside a subflow are hidden and
  * edges crossing a subflow boundary are re-pointed at the collapsed node, so
  * the parent flow keeps its shape without showing nested tasks.
@@ -132,19 +174,35 @@ export function getSubflowExitTaskId(
 export function buildCollapsedEdges(
   tasks: FlowTask[],
   taskToSubflow: Map<number, number>,
+  exitsBySubflow: Map<number, SubflowExit[]> = new Map(),
 ): Edge[] {
   const result: Edge[] = [];
+
+  /** Picks the named output that matches a nested task's outgoing edge. */
+  const exitHandleFor = (subflowId: number, sourceTaskId: number) => {
+    const exits = exitsBySubflow.get(subflowId);
+    // No exit list supplied (older callers/tests): keep the legacy handle.
+    if (exits == null) return SUBFLOW_OUTPUT_HANDLE_ID;
+    const exit =
+      exits.find((candidate) => candidate.sourceTaskId === sourceTaskId) ??
+      exits[0];
+    return exit ? subflowExitHandleId(exit.id) : null;
+  };
 
   for (const edge of buildEdges(tasks)) {
     const sourceSubflow = taskToSubflow.get(Number(edge.source));
     const targetSubflow = taskToSubflow.get(Number(edge.target));
+    const sourceHandle =
+      sourceSubflow != null
+        ? exitHandleFor(sourceSubflow, Number(edge.source))
+        : null;
 
     if (sourceSubflow != null && targetSubflow != null) {
-      if (sourceSubflow === targetSubflow) continue;
+      if (sourceSubflow === targetSubflow || sourceHandle == null) continue;
       result.push({
         ...edge,
         source: subflowNodeId(sourceSubflow),
-        sourceHandle: SUBFLOW_OUTPUT_HANDLE_ID,
+        sourceHandle,
         target: subflowNodeId(targetSubflow),
         targetHandle: SUBFLOW_INPUT_HANDLE_ID,
         reconnectable: false,
@@ -153,10 +211,12 @@ export function buildCollapsedEdges(
     }
 
     if (sourceSubflow != null) {
+      // A subflow with no exits cannot express an outgoing edge.
+      if (sourceHandle == null) continue;
       result.push({
         ...edge,
         source: subflowNodeId(sourceSubflow),
-        sourceHandle: SUBFLOW_OUTPUT_HANDLE_ID,
+        sourceHandle,
         reconnectable: false,
       });
       continue;
@@ -176,4 +236,124 @@ export function buildCollapsedEdges(
   }
 
   return result;
+}
+
+export interface SubflowBoundaryCallbacks {
+  onRenameEntry: (name: string) => void;
+  onRenameExit: (exitId: string, name: string) => void;
+  onDeleteExit: (exitId: string) => void;
+}
+
+const ENTER_OFFSET_X = 340;
+const EXIT_OFFSET_X = 320;
+
+/**
+ * Boundary nodes shown while editing a subflow: one enter node and one node
+ * per named exit. They are anchored beside their linked task so wiring reads
+ * left-to-right.
+ */
+export function buildSubflowBoundaryNodes(
+  subflowId: number,
+  definition: SubflowDefinition | null | undefined,
+  positions: Map<number, XYPosition>,
+  callbacks: SubflowBoundaryCallbacks,
+): SubflowBoundaryNode[] {
+  const entryTaskId = getSubflowEntryTaskId(definition);
+  const entryPosition =
+    entryTaskId != null ? positions.get(entryTaskId) : undefined;
+
+  const nodes: SubflowBoundaryNode[] = [
+    {
+      id: subflowBoundaryNodeId(subflowId, "enter"),
+      type: "subflowBoundary",
+      draggable: false,
+      deletable: false,
+      position: {
+        x: entryPosition ? entryPosition.x - ENTER_OFFSET_X : 0,
+        y: entryPosition?.y ?? 40,
+      },
+      data: {
+        role: "enter",
+        name: definition?.entryName ?? "Enter",
+        subflowId,
+        onRename: callbacks.onRenameEntry,
+      },
+    },
+  ];
+
+  const usedY = new Map<number, number>();
+  getSubflowExits(definition).forEach((exit) => {
+    const sourceTaskId = exit.sourceTaskId ?? null;
+    const sourcePosition =
+      sourceTaskId != null ? positions.get(sourceTaskId) : undefined;
+    const baseY = sourcePosition?.y ?? 40;
+    const slot = usedY.get(baseY) ?? 0;
+    usedY.set(baseY, slot + 1);
+
+    nodes.push({
+      id: subflowBoundaryNodeId(subflowId, exit.id),
+      type: "subflowBoundary",
+      draggable: false,
+      deletable: false,
+      position: {
+        x: sourcePosition ? sourcePosition.x + EXIT_OFFSET_X : 760,
+        y: baseY + slot * 130,
+      },
+      data: {
+        role: "exit",
+        name: exit.name,
+        subflowId,
+        exitId: exit.id,
+        onRename: (name) => callbacks.onRenameExit(exit.id, name),
+        onDelete: () => callbacks.onDeleteExit(exit.id),
+      },
+    });
+  });
+
+  return nodes;
+}
+
+/**
+ * Edges that visualise a subflow's boundary inside its own chart. They are
+ * derived from the definition, not the task graph, and cannot be reconnected
+ * by dragging (wiring happens through `onConnect`).
+ */
+export function buildBoundaryEdges(
+  subflowId: number,
+  definition: SubflowDefinition | null | undefined,
+  entryTaskId: number | null,
+  exits: SubflowExit[],
+): Edge[] {
+  const edges: Edge[] = [];
+
+  if (entryTaskId != null) {
+    edges.push({
+      id: `boundary-enter-${subflowId}`,
+      source: subflowBoundaryNodeId(subflowId, "enter"),
+      sourceHandle: SUBFLOW_ENTER_HANDLE_ID,
+      target: String(entryTaskId),
+      targetHandle: "input",
+      animated: true,
+      deletable: false,
+      reconnectable: false,
+      markerEnd: MarkerType.ArrowClosed,
+    });
+  }
+
+  for (const exit of exits) {
+    if (exit.sourceTaskId == null) continue;
+    edges.push({
+      id: `boundary-exit-${subflowId}-${exit.id}`,
+      source: String(exit.sourceTaskId),
+      sourceHandle: exit.sourceHandle ?? FALLBACK_HANDLE_ID,
+      target: subflowBoundaryNodeId(subflowId, exit.id),
+      targetHandle: SUBFLOW_INPUT_HANDLE_ID,
+      animated: true,
+      deletable: false,
+      reconnectable: false,
+      markerEnd: MarkerType.ArrowClosed,
+    });
+  }
+
+  return edges;
 }

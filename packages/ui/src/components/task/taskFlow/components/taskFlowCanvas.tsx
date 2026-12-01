@@ -44,6 +44,8 @@ interface TaskFlowCanvasProps {
   onPasteTasks: (position: XYPosition) => void;
   onEncapsulateIntoSubflow?: (taskIds: number[]) => void;
   canEncapsulate?: boolean;
+  onAddExit?: () => void;
+  allowTaskCreation?: boolean;
 }
 
 const TaskFlowCanvas = ({
@@ -73,6 +75,8 @@ const TaskFlowCanvas = ({
   onPasteTasks,
   onEncapsulateIntoSubflow,
   canEncapsulate,
+  onAddExit,
+  allowTaskCreation,
 }: TaskFlowCanvasProps) => (
   <div
     ref={containerRef}
@@ -122,6 +126,8 @@ const TaskFlowCanvas = ({
         onPasteTasks={onPasteTasks}
         onEncapsulateIntoSubflow={onEncapsulateIntoSubflow}
         canEncapsulate={canEncapsulate}
+        onAddExit={onAddExit}
+        allowTaskCreation={allowTaskCreation}
       />
     ) : null}
   </div>

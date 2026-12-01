@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { FlowTask } from "../taskFlowTypes";
 import type {
   SubflowDefinition,
+  SubflowExit,
   SubflowNestedTask,
   SubflowRow,
 } from "../subflowTypes";
 import {
+  buildBoundaryEdges,
   buildCollapsedEdges,
+  buildSubflowBoundaryNodes,
   buildTaskToSubflowMap,
   getSubflowEntryTaskId,
   getSubflowExitTaskId,
+  getSubflowExits,
   parseSubflowNodeId,
+  resolveSubflowExit,
   subflowNodeId,
 } from "./subflowGraph";
 
@@ -143,6 +148,15 @@ describe("getSubflowEntryTaskId", () => {
     expect(getSubflowEntryTaskId(null)).toBeNull();
     expect(getSubflowEntryTaskId(subflow(1, []).definition)).toBeNull();
   });
+
+  it("prefers an explicit entry task", () => {
+    const definition: SubflowDefinition = {
+      ...subflow(1, [nestedTask(11), nestedTask(12)]).definition,
+      entryTaskId: 12,
+    };
+
+    expect(getSubflowEntryTaskId(definition)).toBe(12);
+  });
 });
 
 describe("getSubflowExitTaskId", () => {
@@ -164,6 +178,55 @@ describe("getSubflowExitTaskId", () => {
     ]).definition;
 
     expect(getSubflowExitTaskId(definition)).toBe(12);
+  });
+});
+
+describe("getSubflowExits", () => {
+  it("synthesises a legacy output for definitions without exits", () => {
+    const definition = subflow(1, [
+      nestedTask(11, { fallbackTaskId: 12 }),
+      nestedTask(12),
+    ]).definition;
+
+    expect(getSubflowExits(definition)).toEqual([
+      {
+        id: "legacy-exit",
+        name: "Out",
+        sourceTaskId: 12,
+        sourceHandle: null,
+      },
+    ]);
+  });
+
+  it("returns configured exits, including an empty list", () => {
+    const exits: SubflowExit[] = [
+      { id: "ok", name: "Success", sourceTaskId: 12, sourceHandle: "true" },
+      { id: "fail", name: "Failure", sourceTaskId: 13, sourceHandle: null },
+    ];
+    const definition: SubflowDefinition = {
+      ...subflow(1, [nestedTask(12), nestedTask(13)]).definition,
+      exits,
+    };
+
+    expect(getSubflowExits(definition)).toEqual(exits);
+    expect(
+      getSubflowExits({ ...definition, exits: [] }),
+    ).toEqual([]);
+  });
+});
+
+describe("resolveSubflowExit", () => {
+  it("finds an exit by handle id", () => {
+    const definition: SubflowDefinition = {
+      ...subflow(1, [nestedTask(12)]).definition,
+      exits: [
+        { id: "ok", name: "Success", sourceTaskId: 12, sourceHandle: null },
+      ],
+    };
+
+    expect(resolveSubflowExit(definition, "ok")?.name).toBe("Success");
+    expect(resolveSubflowExit(definition, "missing")).toBeNull();
+    expect(resolveSubflowExit(definition, null)).toBeNull();
   });
 });
 
@@ -230,5 +293,109 @@ describe("buildCollapsedEdges", () => {
     expect(buildCollapsedEdges(tasks, new Map())).toEqual([
       expect.objectContaining({ id: "e-fallback-1", source: "1", target: "2" }),
     ]);
+  });
+
+  it("uses the named exit handle that owns the source task", () => {
+    const tasks = [
+      task(10, { fallbackTaskId: 11 }),
+      task(11, { fallbackTaskId: 2 }),
+      task(2),
+    ];
+    const map = new Map([
+      [10, 100],
+      [11, 100],
+    ]);
+    const exits = new Map<number, SubflowExit[]>([
+      [
+        100,
+        [
+          { id: "first", name: "First", sourceTaskId: 10, sourceHandle: null },
+          { id: "second", name: "Second", sourceTaskId: 11, sourceHandle: null },
+        ],
+      ],
+    ]);
+
+    const edges = buildCollapsedEdges(tasks, map, exits);
+
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toMatchObject({
+      source: "subflow:100",
+      sourceHandle: "exit:second",
+      target: "2",
+    });
+  });
+
+  it("drops outgoing edges when the subflow has no exits", () => {
+    const tasks = [task(10, { fallbackTaskId: 2 }), task(2)];
+    const map = new Map([[10, 100]]);
+    const exits = new Map<number, SubflowExit[]>([[100, []]]);
+
+    expect(buildCollapsedEdges(tasks, map, exits)).toEqual([]);
+  });
+});
+
+describe("subflow boundary", () => {
+  const definition: SubflowDefinition = {
+    format: "rolodex-tasks",
+    version: 1,
+    tasks: [nestedTask(11), nestedTask(12)],
+    decisions: [],
+    entryTaskId: 11,
+    entryName: "Start",
+    exits: [
+      { id: "ok", name: "Success", sourceTaskId: 12, sourceHandle: null },
+    ],
+  };
+
+  it("builds an enter node and one node per exit", () => {
+    const nodes = buildSubflowBoundaryNodes(
+      7,
+      definition,
+      new Map([
+        [11, { x: 400, y: 100 }],
+        [12, { x: 800, y: 300 }],
+      ]),
+      {
+        onRenameEntry: () => {},
+        onRenameExit: () => {},
+        onDeleteExit: () => {},
+      },
+    );
+
+    expect(nodes.map((node) => node.id)).toEqual([
+      "boundary:7:enter",
+      "boundary:7:ok",
+    ]);
+    expect(nodes[0]).toMatchObject({
+      position: { x: 60, y: 100 },
+      data: { role: "enter", name: "Start" },
+    });
+    expect(nodes[1]).toMatchObject({
+      position: { x: 1120, y: 300 },
+      data: { role: "exit", name: "Success", exitId: "ok" },
+    });
+  });
+
+  it("builds boundary edges from the wired entry and exit tasks", () => {
+    const edges = buildBoundaryEdges(7, definition, 11, definition.exits ?? []);
+
+    expect(edges).toEqual([
+      expect.objectContaining({
+        id: "boundary-enter-7",
+        source: "boundary:7:enter",
+        target: "11",
+        deletable: false,
+      }),
+      expect.objectContaining({
+        id: "boundary-exit-7-ok",
+        source: "12",
+        target: "boundary:7:ok",
+        deletable: false,
+      }),
+    ]);
+  });
+
+  it("omits the enter edge when there is no entry task", () => {
+    expect(buildBoundaryEdges(7, definition, null, [])).toEqual([]);
   });
 });

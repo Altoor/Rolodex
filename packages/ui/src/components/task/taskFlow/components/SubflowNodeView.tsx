@@ -1,16 +1,30 @@
 "use client";
 
-import { ChevronRight, FolderOpen, Ungroup } from "lucide-react";
+import { ChevronRight, FolderOpen, Pencil, Ungroup } from "lucide-react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { cn } from "#lib/utils";
 import {
   SUBFLOW_INPUT_HANDLE_ID,
-  SUBFLOW_OUTPUT_HANDLE_ID,
+  subflowExitHandleId,
   type SubflowNode,
 } from "../subflowTypes";
 
 const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
-  const { name, version, onOpen, onDissolve, subflowId } = data;
+  const {
+    name,
+    version,
+    exits = [],
+    onOpen,
+    onRename,
+    onDissolve,
+    subflowId,
+  } = data;
+
+  const rename = () => {
+    if (typeof window === "undefined" || !onRename) return;
+    const next = window.prompt("Rename subflow:", name);
+    if (next != null) onRename(next);
+  };
 
   return (
     <div
@@ -34,19 +48,59 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpen?.();
-        }}
-        onDoubleClick={(e) => e.stopPropagation()}
-        className="mt-0.5 flex w-full items-center gap-1 text-left text-sm font-semibold hover:text-primary"
-        title="Open subflow"
-      >
-        {name}
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
+      <div className="mt-0.5 flex items-start gap-1">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen?.();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="flex min-w-0 flex-1 items-center gap-1 text-left text-sm font-semibold hover:text-primary"
+          title="Open subflow"
+        >
+          <span className="truncate">{name}</span>
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            rename();
+          }}
+          className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          title="Rename subflow"
+          aria-label="Rename subflow"
+        >
+          <Pencil className="size-3.5" />
+        </button>
+      </div>
+
+      {exits.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Outputs
+          </p>
+          {exits.map((exit) => (
+            <div
+              key={exit.id}
+              className="relative flex items-center justify-between rounded bg-background/70 px-2 py-0.5 text-[11px]"
+            >
+              <span className="truncate">{exit.name}</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id={subflowExitHandleId(exit.id)}
+                className="!size-2.5"
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          No outputs yet — open it to add an exit.
+        </p>
+      )}
 
       <div className="mt-2 flex items-center gap-2">
         <span className="text-[11px] text-muted-foreground">v{version}</span>
@@ -64,13 +118,6 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
           Dissolve
         </button>
       </div>
-
-      {/* Outgoing edges leave from the subflow's exit task. */}
-      <Handle
-        type="source"
-        position={Position.Right}
-        id={SUBFLOW_OUTPUT_HANDLE_ID}
-      />
     </div>
   );
 };

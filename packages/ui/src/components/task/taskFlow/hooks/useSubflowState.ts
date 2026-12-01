@@ -7,10 +7,22 @@ import {
   CREATE_SUBFLOW,
   DELETE_SUBFLOW,
   CLONE_SUBFLOW,
+  UPDATE_SUBFLOW,
 } from "@repo/queries/tasks/subflow-mutations";
 import type { FlowTask } from "../taskFlowTypes";
-import type { SubflowNode, SubflowRow, SubflowDefinition } from "../subflowTypes";
-import { subflowNodeId } from "../services/subflowGraph";
+import type {
+  SubflowDefinition,
+  SubflowExit,
+  SubflowNestedTask,
+  SubflowNode,
+  SubflowRow,
+} from "../subflowTypes";
+import {
+  getSubflowEntryTaskId,
+  getSubflowExitTaskId,
+  getSubflowExits,
+  subflowNodeId,
+} from "../services/subflowGraph";
 
 interface UseSubflowStateArgs {
   tasks: FlowTask[];
@@ -18,8 +30,8 @@ interface UseSubflowStateArgs {
 }
 
 /**
- * Manages subflow state: querying subflows, detecting which subflow a task
- * belongs to, and providing mutation hooks for create/delete/clone.
+ * Manages subflow state: querying the shared library, detecting which subflow
+ * a task belongs to, and providing mutation hooks for create/update/delete.
  */
 export function useSubflowState({
   tasks,
@@ -40,11 +52,17 @@ export function useSubflowState({
     refetchQueries: [SUBFLOWS, TASKS],
   });
 
+  const [updateSubflowMutation] = useMutation(UPDATE_SUBFLOW, {
+    refetchQueries: [SUBFLOWS],
+  });
+
   const [deleteSubflowMutation] = useMutation(DELETE_SUBFLOW, {
     refetchQueries: [SUBFLOWS, TASKS],
   });
 
-  const [cloneSubflowMutation] = useMutation(CLONE_SUBFLOW);
+  const [cloneSubflowMutation] = useMutation(CLONE_SUBFLOW, {
+    refetchQueries: [SUBFLOWS],
+  });
 
   /**
    * Determines which subflow (if any) a task belongs to.
@@ -99,40 +117,60 @@ export function useSubflowState({
 
   const handleCreateSubflow = useCallback(
     (taskIds: number[], name: string) => {
+      const nestedTasks: SubflowNestedTask[] = tasks
+        .filter((t) => taskIds.includes(t.id))
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          type: t.type,
+          decisionId: t.decision?.id ?? null,
+          fallbackTaskId: t.fallbackTaskId,
+          toolKey: t.toolKey,
+          toolConfig: t.toolConfig,
+          toolOutputType: t.toolOutputType,
+          onTrueTaskId: t.onTrueTaskId,
+          onFalseTaskId: t.onFalseTaskId,
+          joinTaskId: t.joinTaskId,
+          model: t.model,
+          decisionModel: t.decisionModel,
+          decisionStateConfig: t.decisionStateConfig,
+          forceUserDecideIfNoMatch: t.forceUserDecideIfNoMatch,
+          canRunInParallel: t.canRunInParallel,
+          prioritize: t.prioritize,
+          userDecisionType: t.userDecisionType,
+          userDecisionConfig: t.userDecisionConfig,
+          taskResults: t.taskResults,
+          userDecisionOptions: t.userDecisionOptions,
+        }) as SubflowNestedTask);
+
+      const draft: SubflowDefinition = {
+        format: "rolodex-tasks",
+        version: 1,
+        tasks: nestedTasks,
+        decisions: [],
+        entryName: "Enter",
+      };
+      draft.entryTaskId = getSubflowEntryTaskId(draft);
+      // Start with one output wired to the natural exit so the collapsed node
+      // can be connected immediately; users can add more exits.
+      const exitTaskId = getSubflowExitTaskId(draft);
+      draft.exits =
+        exitTaskId != null
+          ? [
+              {
+                id: "out",
+                name: "Out",
+                sourceTaskId: exitTaskId,
+                sourceHandle: null,
+              },
+            ]
+          : [];
+
       void createSubflowMutation({
         variables: {
           key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
           name,
-          definition: {
-            format: "rolodex-tasks",
-            version: 1,
-            tasks: tasks
-              .filter((t) => taskIds.includes(t.id))
-              .map((t) => ({
-                id: t.id,
-                name: t.name,
-                type: t.type,
-                decisionId: t.decision?.id ?? null,
-                fallbackTaskId: t.fallbackTaskId,
-                toolKey: t.toolKey,
-                toolConfig: t.toolConfig,
-                toolOutputType: t.toolOutputType,
-                onTrueTaskId: t.onTrueTaskId,
-                onFalseTaskId: t.onFalseTaskId,
-                joinTaskId: t.joinTaskId,
-                model: t.model,
-                decisionModel: t.decisionModel,
-                decisionStateConfig: t.decisionStateConfig,
-                forceUserDecideIfNoMatch: t.forceUserDecideIfNoMatch,
-                canRunInParallel: t.canRunInParallel,
-                prioritize: t.prioritize,
-                userDecisionType: t.userDecisionType,
-                userDecisionConfig: t.userDecisionConfig,
-                taskResults: t.taskResults,
-                userDecisionOptions: t.userDecisionOptions,
-              })),
-            decisions: [],
-          },
+          definition: draft,
           inputMappings: [],
           outputMappings: [],
           maxDepth: 5,
@@ -140,6 +178,31 @@ export function useSubflowState({
       });
     },
     [createSubflowMutation, tasks],
+  );
+
+  /** Persists a new definition snapshot (boundary wiring, exits, entry name). */
+  const handleUpdateSubflow = useCallback(
+    (id: number, updates: { name?: string; definition?: SubflowDefinition }) => {
+      void updateSubflowMutation({
+        variables: {
+          id,
+          ...(updates.name != null ? { name: updates.name } : {}),
+          ...(updates.definition != null
+            ? { definition: updates.definition }
+            : {}),
+        },
+      });
+    },
+    [updateSubflowMutation],
+  );
+
+  const handleRenameSubflow = useCallback(
+    (id: number, name: string) => {
+      const next = name.trim();
+      if (next.length === 0) return;
+      handleUpdateSubflow(id, { name: next });
+    },
+    [handleUpdateSubflow],
   );
 
   /**
@@ -177,6 +240,8 @@ export function useSubflowState({
     getTaskSubflowId,
     selectedTasksInSubflows,
     handleCreateSubflow,
+    handleUpdateSubflow,
+    handleRenameSubflow,
     handleDissolveSubflow,
     handleCloneSubflow,
   };
@@ -191,6 +256,7 @@ export function buildSubflowNodes(
   allTasks: FlowTask[],
   positions: Map<number, XYPosition>,
   onOpenSubflow: (id: number) => void,
+  onRenameSubflow: (id: number, name: string) => void,
   onDissolveSubflow: (id: number) => void,
 ): SubflowNode[] {
   const taskIds = new Set(allTasks.map((t) => t.id));
@@ -206,6 +272,8 @@ export function buildSubflowNodes(
     const nestedTaskIds = definition.tasks.filter((t) => taskIds.has(t.id));
     if (nestedTaskIds.length === 0) continue;
 
+    const exits: SubflowExit[] = getSubflowExits(definition);
+
     nodes.push({
       id: subflowNodeId(sf.id),
       type: "subflow" as const,
@@ -215,6 +283,8 @@ export function buildSubflowNodes(
         name: sf.name,
         key: sf.key,
         version: sf.version,
+        exits,
+        onRename: (name: string) => onRenameSubflow(sf.id, name),
         onOpen: () => onOpenSubflow(sf.id),
         onDissolve: onDissolveSubflow,
       },

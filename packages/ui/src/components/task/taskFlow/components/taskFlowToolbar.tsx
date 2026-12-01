@@ -1,4 +1,4 @@
-import { Plus, Ungroup } from "lucide-react";
+import { Pencil, Plus, Ungroup } from "lucide-react";
 import { Button } from "#components/ui/button";
 import {
   Select,
@@ -26,7 +26,9 @@ interface TaskFlowToolbarProps {
   onCreateTask?: () => void;
   subflows: SubflowOption[];
   activeSubflowId: number | null;
+  activeSubflowName?: string;
   onSubflowChange: (subflowId: number | null) => void;
+  onRenameSubflow?: () => void;
   onDissolveSubflow?: () => void;
 }
 
@@ -37,7 +39,9 @@ const TaskFlowToolbar = ({
   onCreateTask,
   subflows,
   activeSubflowId,
+  activeSubflowName,
   onSubflowChange,
+  onRenameSubflow,
   onDissolveSubflow,
 }: TaskFlowToolbarProps) => (
   <div className="flex flex-wrap items-center gap-2">
@@ -87,6 +91,20 @@ const TaskFlowToolbar = ({
     {onCreateTask ? (
       <Button onClick={onCreateTask}>
         New Task <Plus />
+      </Button>
+    ) : null}
+
+    {activeSubflowId != null && onRenameSubflow ? (
+      <Button
+        variant="outline"
+        onClick={onRenameSubflow}
+        title={
+          activeSubflowName
+            ? `Rename ${activeSubflowName}`
+            : "Rename subflow"
+        }
+      >
+        Rename <Pencil />
       </Button>
     ) : null}
 
