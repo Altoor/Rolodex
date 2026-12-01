@@ -1,4 +1,9 @@
-import { mergeToolInput, readBoolean, readString, serializeToolState } from "../../utils";
+import {
+  mergeToolInput,
+  readBoolean,
+  readString,
+  serializeToolState,
+} from "../../utils";
 import type { Tool, ToolDefinition } from "../../model";
 
 const definition: ToolDefinition = {
@@ -22,6 +27,11 @@ const definition: ToolDefinition = {
         description: "Clear toolState after replacing state.",
         default: true,
       },
+      state: {
+        type: "string",
+        description:
+          "If you want to set the state directly, you can do it from here. This will override any other toolState decision",
+      },
     },
   },
   outputDescription: "The serialized tool state and entry count.",
@@ -37,11 +47,12 @@ export const setStateTool: Tool = {
     const format = formatInput === "text" ? "text" : "json";
     const clearToolState = readBoolean(input, "clearToolState") ?? true;
     const serialized = serializeToolState(context.toolState, format);
+    const state = readString(input, "state") ?? null;
 
     return {
       output: { state: serialized, entries: context.toolState.length },
       summary: `Replaced state with ${context.toolState.length} tool-state entries`,
-      nextState: serialized,
+      nextState: state ?? serialized,
       clearToolState,
       appendOutput: false,
     };
