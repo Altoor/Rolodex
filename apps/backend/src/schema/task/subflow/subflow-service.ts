@@ -126,7 +126,7 @@ export async function deleteSubflow(id: number): Promise<string> {
   return "successfully deleted subflow";
 }
 
-/** Lists the whole shared subflow library, newest names last. */
+/** Lists the whole shared subflow library, ordered by name. */
 export async function getSubflows() {
   return db.select().from(subflows).orderBy(subflows.name);
 }
