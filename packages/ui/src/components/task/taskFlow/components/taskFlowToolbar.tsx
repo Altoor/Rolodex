@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#components/ui/select";
+import { TaskPicker } from "#components/picker/taskPicker";
 import type { FlowTask } from "../taskFlowTypes";
 import TaskTransfer from "./taskTransfer";
 
@@ -46,23 +47,14 @@ const TaskFlowToolbar = ({
 }: TaskFlowToolbarProps) => (
   <div className="flex flex-wrap items-center gap-2">
     <span className="text-sm text-muted-foreground">First task</span>
-    <Select
-      value={effectiveRootId != null ? String(effectiveRootId) : ""}
-      onValueChange={(value) => onRootChange(Number(value))}
-    >
-      <SelectTrigger className="w-(--size-flow-root-select)">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {tasks.map((task) => (
-            <SelectItem key={task.id} value={String(task.id)}>
-              {task.name ?? "Untitled task"}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <TaskPicker
+      label="First task"
+      value={effectiveRootId != null ? String(effectiveRootId) : undefined}
+      tasks={tasks}
+      triggerClassName="w-(--size-flow-root-select)"
+      onChange={(value) => onRootChange(Number(value))}
+      onCreateNew={onCreateTask}
+    />
 
     <span className="text-sm text-muted-foreground">Subflow</span>
     <Select

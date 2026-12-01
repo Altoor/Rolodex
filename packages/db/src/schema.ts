@@ -564,6 +564,11 @@ export const appSettings = pgTable("appSettings", {
   // Warm model-backed steps before they run, and optionally at startup.
   preloadModels: boolean("preloadModels").default(true).notNull(),
   warmModelsOnStartup: boolean("warmModelsOnStartup").default(false).notNull(),
+  // Installation-wide default starting task. Users inherit it until they pick
+  // their own task on the account page; null means "choose each run".
+  defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
+    onDelete: "set null",
+  }),
   // Installation-wide model defaults. Users may override any of these in their
   // own settings; null falls back to the built-in or environment default.
   defaultModelName: text("defaultModelName").references(() => models.name, {

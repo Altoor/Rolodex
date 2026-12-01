@@ -1,11 +1,4 @@
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "#components/ui/select";
+import { TaskPicker } from "#components/picker/taskPicker";
 import type { TaskOption } from "../taskCard.types";
 import { NO_TASK } from "./switchTaskConfig";
 
@@ -14,6 +7,7 @@ interface SwitchTargetSelectProps {
   value: string;
   tasks: TaskOption[];
   noTargetLabel: string;
+  label?: string;
   onChange: (value: string) => void;
 }
 
@@ -22,23 +16,22 @@ export function SwitchTargetSelect({
   value,
   tasks,
   noTargetLabel,
+  label = "Target task",
   onChange,
 }: SwitchTargetSelectProps) {
   return (
-    <Select value={value} onValueChange={(next) => onChange(next ?? NO_TASK)}>
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue placeholder="Choose a task" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value={NO_TASK}>{noTargetLabel}</SelectItem>
-          {tasks.map((task) => (
-            <SelectItem key={task.id} value={String(task.id)}>
-              {task.name}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <TaskPicker
+      label={label}
+      triggerId={id}
+      value={value}
+      tasks={tasks}
+      placeholder="Choose a task"
+      noneOption={{
+        value: NO_TASK,
+        label: noTargetLabel,
+        description: "No follow-up task is queued for this case.",
+      }}
+      onChange={onChange}
+    />
   );
 }

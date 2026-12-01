@@ -168,7 +168,10 @@ export function useSubflowState({
 
       void createSubflowMutation({
         variables: {
-          key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
+          key: name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, ""),
           name,
           definition: draft,
           inputMappings: [],
