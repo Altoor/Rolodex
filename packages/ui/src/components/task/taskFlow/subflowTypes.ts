@@ -70,18 +70,20 @@ export type SubflowNodeData = {
   name: string;
   key: string;
   version: number;
-  expanded: boolean;
-  entryTaskIds: number[];
-  exitTaskIds: number[];
-  onToggle: () => void;
-  onDelete?: (subflowId: number) => void;
+  /** Enter the subflow view (also triggered by double-click). */
+  onOpen?: () => void;
+  /** Dissolve the subflow, returning its tasks to the parent flow. */
+  onDissolve?: (subflowId: number) => void;
 } & Record<string, unknown>;
 
 export type SubflowNode = Node<SubflowNodeData, "subflow">;
 
-/** Prefix for subflow task entry/exit handles. */
-export const SUBFLOW_ENTRY_HANDLE_PREFIX = "subflow-entry:";
-export const SUBFLOW_EXIT_HANDLE_PREFIX = "subflow-exit:";
+/**
+ * Handles on a collapsed subflow node. Incoming edges from the parent flow
+ * attach to its entry task; outgoing edges come from its exit task.
+ */
+export const SUBFLOW_INPUT_HANDLE_ID = "input";
+export const SUBFLOW_OUTPUT_HANDLE_ID = "output";
 
 /** A task node or a subflow node displayed on the canvas. */
 export type CanvasNode = TaskFlowNode | SubflowNode;

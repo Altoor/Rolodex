@@ -33,6 +33,10 @@ interface UseTaskFlowActionsArgs {
   tasks: FlowTask[];
   pendingPositions: { current: Map<number, XYPosition> };
   onSelectTaskId?: (id: number | undefined) => void;
+  /** Resolves a subflow node id to the nested task that receives incoming edges. */
+  resolveSubflowTargetTaskId?: (nodeId: string) => number | null;
+  /** Resolves a subflow node id to the nested task that emits outgoing edges. */
+  resolveSubflowSourceTaskId?: (nodeId: string) => number | null;
 }
 
 /** Owns the flow's mutations and the callbacks that map gestures to them. */
@@ -40,6 +44,8 @@ export function useTaskFlowActions({
   tasks,
   pendingPositions,
   onSelectTaskId,
+  resolveSubflowTargetTaskId,
+  resolveSubflowSourceTaskId,
 }: UseTaskFlowActionsArgs) {
   const [createTask] = useMutation(CREATE_TASK, { refetchQueries: [TASKS] });
   const [deleteTask] = useMutation(DELETE_TASK, { refetchQueries: [TASKS] });
@@ -130,9 +136,39 @@ export function useTaskFlowActions({
   );
 
   // Connecting an output to another task's input updates the relationship.
+  // Edges to/from a collapsed subflow are translated to the subflow's entry or
+  // exit task so the relationship is real and survives collapse/expand.
   const onConnect = useCallback(
-    (connection: Connection) => applyConnectionTarget(connection, writer),
-    [writer],
+    (connection: Connection) => {
+      const targetFromSubflow =
+        resolveSubflowTargetTaskId?.(connection.target) ?? null;
+      const sourceFromSubflow =
+        resolveSubflowSourceTaskId?.(connection.source) ?? null;
+
+      if (targetFromSubflow == null && sourceFromSubflow == null) {
+        applyConnectionTarget(connection, writer);
+        return;
+      }
+
+      const targetTaskId = targetFromSubflow ?? Number(connection.target);
+      if (!Number.isFinite(targetTaskId)) return;
+
+      if (sourceFromSubflow != null) {
+        // Subflow output: continue the flow from its exit task.
+        writer.setTaskField(sourceFromSubflow, "fallbackTaskId", targetTaskId);
+        return;
+      }
+
+      const sourceTaskId = Number(connection.source);
+      const sourceHandle = parseSourceHandle(connection.sourceHandle);
+      if (!Number.isFinite(sourceTaskId) || !sourceHandle) return;
+      setSourceLink(sourceTaskId, sourceHandle, targetTaskId, writer);
+    },
+    [
+      resolveSubflowSourceTaskId,
+      resolveSubflowTargetTaskId,
+      writer,
+    ],
   );
 
   const clearSourceLink = useCallback(
