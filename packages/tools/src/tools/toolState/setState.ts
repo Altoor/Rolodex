@@ -49,8 +49,6 @@ export const setStateTool: Tool = {
     const serialized = serializeToolState(context.toolState, format);
     const state = readString(input, "state") ?? null;
 
-    console.log(state);
-
     return {
       output: {
         state: state ?? serialized,
