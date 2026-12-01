@@ -10,6 +10,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
     $ollamaKeepAlive: String
     $preloadModels: Boolean
     $warmModelsOnStartup: Boolean
+    $defaultTaskId: Int
     $defaultModelName: String
     $defaultDecisionModelName: String
     $defaultVisionModelName: String
@@ -24,6 +25,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       ollamaKeepAlive: $ollamaKeepAlive
       preloadModels: $preloadModels
       warmModelsOnStartup: $warmModelsOnStartup
+      defaultTaskId: $defaultTaskId
       defaultModelName: $defaultModelName
       defaultDecisionModelName: $defaultDecisionModelName
       defaultVisionModelName: $defaultVisionModelName
@@ -37,6 +39,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       ollamaKeepAlive
       preloadModels
       warmModelsOnStartup
+      defaultTaskId
       defaultModelName
       defaultDecisionModelName
       defaultVisionModelName

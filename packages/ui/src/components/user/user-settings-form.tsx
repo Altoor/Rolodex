@@ -94,6 +94,12 @@ export function UserSettingsForm({
     model.name ? [{ name: model.name }] : [],
   );
   const appDefaults = appSettingsData?.appSettings;
+  const installationDefaultTaskId = appDefaults?.defaultTaskId ?? null;
+  const installationDefaultTaskName =
+    installationDefaultTaskId != null
+      ? (tasks.find((task) => task.id === installationDefaultTaskId)?.name ??
+        `task ${installationDefaultTaskId}`)
+      : null;
 
   const installationLabel = (
     model: string | null | undefined,
@@ -148,9 +154,12 @@ export function UserSettingsForm({
             placeholder="Choose a task"
             noneOption={{
               value: NONE,
-              label: "No default — choose each run",
-              description:
-                "Ask for a task whenever a run is started without one.",
+              label: installationDefaultTaskName
+                ? `Use installation default (${installationDefaultTaskName})`
+                : "No default — choose each run",
+              description: installationDefaultTaskName
+                ? "Inherit the starting task configured by the administrator until you pick your own."
+                : "Ask for a task whenever a run is started without one.",
             }}
             onChange={(value) => {
               setDefaultTaskId(value ?? NONE);

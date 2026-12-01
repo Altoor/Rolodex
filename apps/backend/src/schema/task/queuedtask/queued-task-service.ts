@@ -1,10 +1,11 @@
 import { GraphQLError } from "graphql";
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
-import { db, fileEntries, queuedTasks } from "@repo/db";
+import { db, fileEntries, getAppSettings, queuedTasks } from "@repo/db";
 import { accessibleFileEntryCondition } from "@repo/tools/tools/file/services/access";
 import { toFileEntryRef } from "@repo/tools/tools/file/services/dto";
 import { getUserRootFolderId } from "@repo/tools/tools/file/services/user-roots";
 import { getUserSettings } from "../../user/user-settings-service";
+import { resolveStartingTaskId } from "./starting-task";
 import { assertTaskVisible } from "../task/task-visibility";
 import { triggerQueue } from "../../../queue";
 import { warmQueuedRows } from "../../../queue/model-warmup";
@@ -84,7 +85,15 @@ export async function createQueuedTask(
   input: CreateQueuedTaskInput,
 ) {
   const settings = await getUserSettings(userId);
-  const resolvedTaskId = input.taskId ?? settings.defaultTaskId;
+  const appDefaultTaskId =
+    input.taskId == null && settings.defaultTaskId == null
+      ? (await getAppSettings()).defaultTaskId
+      : null;
+  const resolvedTaskId = resolveStartingTaskId(
+    input.taskId,
+    settings.defaultTaskId,
+    appDefaultTaskId,
+  );
 
   if (resolvedTaskId == null) {
     throw new GraphQLError(
