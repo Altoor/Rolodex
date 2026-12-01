@@ -1,4 +1,4 @@
-import { ClipboardPaste, Copy, Download, FolderPlus, Plus, Trash2 } from "lucide-react";
+import { ClipboardPaste, Copy, Download, FolderPlus, LogOut, Plus, Trash2 } from "lucide-react";
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { ReactNode } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
@@ -15,6 +15,12 @@ interface TaskFlowContextMenuProps {
   onPasteTasks: (position: XYPosition) => void;
   onEncapsulateIntoSubflow?: (taskIds: number[]) => void;
   canEncapsulate?: boolean;
+  /** Inside a subflow, adds a new named exit boundary node. */
+  onAddExit?: () => void;
+  /** Hide the add-task actions; defaults to true. */
+  allowTaskCreation?: boolean;
+  /** Pasting imports non-members, so it is hidden inside a subflow. */
+  allowPaste?: boolean;
 }
 
 interface MenuItemProps {
@@ -58,6 +64,9 @@ const TaskFlowContextMenu = ({
   onPasteTasks,
   onEncapsulateIntoSubflow,
   canEncapsulate,
+  onAddExit,
+  allowTaskCreation = true,
+  allowPaste = true,
 }: TaskFlowContextMenuProps) => {
   const taskCount = menu.kind === "nodes" ? menu.taskIds.length : 0;
   const taskLabel = taskCount === 1 ? "task" : `${taskCount} tasks`;
@@ -109,18 +118,28 @@ const TaskFlowContextMenu = ({
           </>
         ) : (
           <>
-            <MenuItem
-              icon={<Plus className="size-4" />}
-              onSelect={() => {
-                if (menu.kind === "edge") {
-                  onInsertOnEdge(menu.edge);
-                } else {
-                  onAddAtPosition(menu.position);
-                }
-              }}
-            >
-              {menu.kind === "edge" ? "Add task between" : "Add task here"}
-            </MenuItem>
+            {allowTaskCreation ? (
+              <MenuItem
+                icon={<Plus className="size-4" />}
+                onSelect={() => {
+                  if (menu.kind === "edge") {
+                    onInsertOnEdge(menu.edge);
+                  } else {
+                    onAddAtPosition(menu.position);
+                  }
+                }}
+              >
+                {menu.kind === "edge" ? "Add task between" : "Add task here"}
+              </MenuItem>
+            ) : null}
+            {onAddExit && menu.kind === "pane" ? (
+              <MenuItem
+                icon={<LogOut className="size-4" />}
+                onSelect={onAddExit}
+              >
+                Add exit node
+              </MenuItem>
+            ) : null}
             {menu.kind === "edge" ? (
               <MenuItem
                 icon={<Trash2 className="size-4" />}
@@ -129,14 +148,14 @@ const TaskFlowContextMenu = ({
               >
                 Delete edge
               </MenuItem>
-            ) : (
+            ) : allowTaskCreation && allowPaste ? (
               <MenuItem
                 icon={<ClipboardPaste className="size-4" />}
                 onSelect={() => onPasteTasks(menu.position)}
               >
                 Paste tasks
               </MenuItem>
-            )}
+            ) : null}
           </>
         )}
       </div>

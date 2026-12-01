@@ -604,18 +604,18 @@ export const appSettings = pgTable("appSettings", {
  * that callers can connect parent-flow tasks to the subflow's entry and
  * exit points.
  *
- * `entryPoints` lists which task ids (inside the definition) accept input
- * edges from outside the subflow.  `exitPoints` lists which task ids may
- * produce output edges to parent-flow tasks.
+ * Subflows are a shared library: all signed-in users can read and edit every
+ * row. `ownerId` records the creator for attribution only.
  */
 export const subflows = pgTable(
   "subflows",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    /** Creator of the row; does not restrict access. */
     ownerId: integer("ownerId")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** Unique, slug-like key scoped to the owner. */
+    /** Unique, slug-like key shared across the whole library. */
     key: text("key").notNull(),
     /** Human-readable label shown in the builder. */
     name: text("name").notNull(),
@@ -650,7 +650,8 @@ export const subflows = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("subflows_owner_key_idx").on(table.ownerId, table.key),
+    // Subflows are a shared library, so keys are globally unique.
+    uniqueIndex("subflows_key_idx").on(table.key),
     index("subflows_owner_idx").on(table.ownerId),
   ],
 );

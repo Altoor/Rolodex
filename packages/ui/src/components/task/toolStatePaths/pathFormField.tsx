@@ -25,8 +25,8 @@ interface PathFormFieldProps {
   emptyHint?: string;
   /** Extra content rendered between the label and the input. */
   beforeControl?: ReactNode;
-  /** Wrap dropped/clicked paths in `{{...}}` when inserting inside a string. */
-  wrapInTemplate?: boolean;
+  /** Wrap dropped/clicked paths in `{{...}}`; `"always"` for plain text. */
+  wrapInTemplate?: boolean | "always";
 }
 
 /**

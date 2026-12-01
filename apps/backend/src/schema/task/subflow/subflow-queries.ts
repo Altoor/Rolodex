@@ -1,4 +1,3 @@
-import { subflows } from "@repo/db";
 import { builder } from "../../builder";
 import { requireUserId } from "../../auth";
 import { Subflow } from "./subflow";
@@ -10,8 +9,9 @@ builder.queryType({
     subflows: t.field({
       type: [Subflow],
       resolve: async (_root, _args, ctx) => {
-        const userId = requireUserId(ctx);
-        return getSubflows(userId);
+        // Authentication is still required; the library itself is shared.
+        requireUserId(ctx);
+        return getSubflows();
       },
     }),
 
@@ -21,8 +21,8 @@ builder.queryType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        const userId = requireUserId(ctx);
-        const result = await getSubflow(userId, id);
+        requireUserId(ctx);
+        const result = await getSubflow(id);
         if (!result) throw new SubflowValidationError(id);
         return result;
       },
@@ -39,8 +39,8 @@ builder.queryType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        const userId = requireUserId(ctx);
-        const result = await loadSubflow(userId, id);
+        requireUserId(ctx);
+        const result = await loadSubflow(id);
         if (!result) throw new SubflowValidationError(id);
         return result.definition ?? null;
       },

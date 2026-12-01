@@ -20,7 +20,12 @@
     "SMOKE_DECISION_MODEL",
     "API_CORS_ORIGINS"
   ],
-  "globalPassThroughEnv": ["API_PUBLIC_ORIGIN"],
+  "globalPassThroughEnv": [
+    "API_PUBLIC_ORIGIN",
+    "BIND_HOST",
+    "INTERNAL_API_ORIGIN",
+    "PORT"
+  ],
   "tasks": {
     "codegen": {
       "dependsOn": ["^codegen"],

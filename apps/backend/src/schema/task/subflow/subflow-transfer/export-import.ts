@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
   db,
   decisions,
@@ -7,9 +7,8 @@ import {
   tasks,
   userDecisionOptions,
 } from "@repo/db";
-import type { TaskType, DecisionType, UserDecisionOptionKind } from "../../task/task-config";
-import { requireUserId } from "../../../auth";
-import { normaliseKey } from "../subflow-service";
+import type { DecisionType, UserDecisionOptionKind } from "../../task/task-config";
+import { assertKeyUnique, normaliseKey } from "../subflow-service";
 import {
   FORMAT,
   VERSION,
@@ -17,13 +16,12 @@ import {
 
 /** Exports a subflow (including its nested tasks) as a JSON file blob. */
 export async function exportSubflowFile(
-  userId: number,
   id: number,
 ): Promise<Record<string, unknown>> {
   const [subflow] = await db
     .select()
     .from(subflows)
-    .where(and(eq(subflows.id, id), eq(subflows.ownerId, userId)))
+    .where(eq(subflows.id, id))
     .limit(1);
 
   if (!subflow) {
@@ -164,6 +162,9 @@ export async function importSubflowFile(
   const warnings: string[] = [];
   const taskList = (file.tasks as Array<Record<string, unknown>>) ?? [];
   const key = normaliseKey(String(file.key ?? file.name ?? "imported-subflow"));
+  // Keys are unique across the shared library; reject a conflicting import
+  // before any tasks are created.
+  await assertKeyUnique(key);
 
   return db.transaction(async (tx) => {
     // First pass: create all nested tasks
