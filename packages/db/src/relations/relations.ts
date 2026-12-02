@@ -206,4 +206,26 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.users.id,
     }),
   },
+
+  standardFlows: {
+    versions: r.many.standardFlowVersions(),
+  },
+
+  standardFlowVersions: {
+    standardFlow: r.one.standardFlows({
+      from: r.standardFlowVersions.standardFlowId,
+      to: r.standardFlows.id,
+    }),
+    publisher: r.one.users({
+      from: r.standardFlowVersions.publishedBy,
+      to: r.users.id,
+    }),
+  },
+
+  standardFlowSuppressions: {
+    owner: r.one.users({
+      from: r.standardFlowSuppressions.ownerId,
+      to: r.users.id,
+    }),
+  },
 }));

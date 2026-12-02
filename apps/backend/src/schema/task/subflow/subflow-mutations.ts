@@ -84,8 +84,8 @@ builder.mutationType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        requireUserId(ctx);
-        return deleteSubflow(id);
+        const userId = requireUserId(ctx);
+        return deleteSubflow(id, userId);
       },
     }),
 
