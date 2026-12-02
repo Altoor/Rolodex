@@ -614,7 +614,10 @@ const TaskFlow = ({
     importing,
     notice,
     error,
-  } = useTaskTransfer({ onTasksImported: handlePastedTasks });
+  } = useTaskTransfer({
+    onTasksImported: handlePastedTasks,
+    subflowId: currentSubflowId,
+  });
 
   const handleRootChange = useCallback(
     (taskId: number) => {
