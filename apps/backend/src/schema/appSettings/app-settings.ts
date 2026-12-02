@@ -23,6 +23,7 @@ export const AppSettings = builder
       ollamaKeepAlive: t.exposeString("ollamaKeepAlive", { nullable: true }),
       preloadModels: t.exposeBoolean("preloadModels"),
       warmModelsOnStartup: t.exposeBoolean("warmModelsOnStartup"),
+      defaultTaskId: t.exposeInt("defaultTaskId", { nullable: true }),
       defaultModelName: t.exposeString("defaultModelName", { nullable: true }),
       defaultDecisionModelName: t.exposeString("defaultDecisionModelName", {
         nullable: true,

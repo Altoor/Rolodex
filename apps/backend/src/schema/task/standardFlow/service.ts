@@ -83,7 +83,7 @@ function newestVersion(
 /**
  * Inserts any built-in catalog entries and versions that are missing. Existing
  * rows and versions are never changed, so an administrator's published version
- * and every user's provenance stay valid across deploys.
+ * and every copy's provenance stay valid across deploys.
  */
 export async function ensureStandardCatalog(): Promise<void> {
   const entries = orderCatalogByReferences(BUILT_IN_STANDARD_FLOWS);
@@ -272,12 +272,34 @@ function uniqueKey(desired: string, usedKeys: Set<string>): string {
 }
 
 /**
- * Materializes new catalog entries and applies safe standard updates for one
- * user. A copy is only overwritten when its content still matches the exact
- * standard it was seeded from; customized copies are reported and left alone.
+ * The shared library needs an owner for attribution. Prefer the oldest
+ * administrator, then the oldest account. Copies are seeded lazily once the
+ * first account exists.
  */
-export async function syncStandardFlowsForUser(
-  userId: number,
+async function resolveSeedOwner(executor: Executor): Promise<number | null> {
+  const [admin] = await executor
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.isAdmin, true))
+    .orderBy(users.id)
+    .limit(1);
+  if (admin) return admin.id;
+
+  const [user] = await executor
+    .select({ id: users.id })
+    .from(users)
+    .orderBy(users.id)
+    .limit(1);
+  return user?.id ?? null;
+}
+
+/**
+ * Materializes new catalog entries and applies safe standard updates to the
+ * shared library. A copy is only overwritten when its content still matches
+ * the exact standard it was seeded from; customized copies are reported and
+ * left alone.
+ */
+export async function syncStandardFlows(
   options: { ensureCatalog?: boolean } = {},
 ): Promise<StandardFlowSyncResult> {
   if (options.ensureCatalog !== false) {
@@ -286,30 +308,28 @@ export async function syncStandardFlowsForUser(
 
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`rolodex:standard-flows:${userId}`}))`,
+      sql`SELECT pg_advisory_xact_lock(hashtext('rolodex:standard-flows'))`,
     );
+
+    const seedOwnerId = await resolveSeedOwner(tx);
 
     const catalog = await loadCatalog(tx);
     const seededRows = await tx
       .select()
       .from(subflows)
-      .where(and(eq(subflows.ownerId, userId), isNotNull(subflows.sourceKey)));
+      .where(isNotNull(subflows.sourceKey));
 
     const bySourceKey = new Map<string, SubflowRow>();
     for (const row of seededRows) {
       if (row.sourceKey) bySourceKey.set(row.sourceKey, row);
     }
 
-    const keyRows = await tx
-      .select({ key: subflows.key })
-      .from(subflows)
-      .where(eq(subflows.ownerId, userId));
+    const keyRows = await tx.select({ key: subflows.key }).from(subflows);
     const usedKeys = new Set(keyRows.map((row) => row.key));
 
     const suppressions = await tx
       .select({ sourceKey: standardFlowSuppressions.sourceKey })
-      .from(standardFlowSuppressions)
-      .where(eq(standardFlowSuppressions.ownerId, userId));
+      .from(standardFlowSuppressions);
     const suppressed = new Set(suppressions.map((row) => row.sourceKey));
 
     const result: StandardFlowSyncResult = {
@@ -319,6 +339,10 @@ export async function syncStandardFlowsForUser(
       upToDate: 0,
       conflicts: [],
     };
+
+    // Nothing to seed until the first account exists. The catalog itself is
+    // already stored, and the sign-up hook retries this sync.
+    if (seedOwnerId == null) return result;
 
     for (const item of catalog) {
       const { flow, latest } = item;
@@ -333,7 +357,7 @@ export async function syncStandardFlowsForUser(
         const [inserted] = await tx
           .insert(subflows)
           .values({
-            ownerId: userId,
+            ownerId: seedOwnerId,
             key,
             name: latest.name,
             version: 1,
@@ -440,6 +464,7 @@ export async function syncStandardFlowsForUser(
           })
           .where(eq(subflows.id, existing.id))
           .returning();
+
         if (updated) bySourceKey.set(flow.key, updated);
         result.updated += 1;
         continue;
@@ -452,44 +477,9 @@ export async function syncStandardFlowsForUser(
   });
 }
 
-/** Seeds a single user (used on sign-up and by the public sync mutation). */
-export async function seedStandardFlowsForUser(
-  userId: number,
-): Promise<StandardFlowSyncResult> {
-  return syncStandardFlowsForUser(userId);
-}
-
-/** Applies catalog changes to every account. Safe to run on every startup. */
-export async function syncStandardFlowsForAllUsers(): Promise<{
-  users: number;
-  added: number;
-  updated: number;
-  skippedCustomized: number;
-}> {
-  await ensureStandardCatalog();
-  const userRows = await db.select({ id: users.id }).from(users);
-
-  let added = 0;
-  let updated = 0;
-  let skippedCustomized = 0;
-
-  for (const user of userRows) {
-    try {
-      const result = await syncStandardFlowsForUser(user.id, {
-        ensureCatalog: false,
-      });
-      added += result.added;
-      updated += result.updated;
-      skippedCustomized += result.skippedCustomized;
-    } catch (err) {
-      console.error(
-        `Standard flow sync failed for user ${user.id}:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-  }
-
-  return { users: userRows.length, added, updated, skippedCustomized };
+/** Seeds the shared library (used on sign-up and by the sync mutation). */
+export async function seedStandardFlows(): Promise<StandardFlowSyncResult> {
+  return syncStandardFlows();
 }
 
 async function catalogItemFor(
@@ -515,13 +505,12 @@ async function catalogItemFor(
 
 async function seededRowFor(
   executor: Executor,
-  userId: number,
   subflowId: number,
 ): Promise<SubflowRow> {
   const [row] = await executor
     .select()
     .from(subflows)
-    .where(and(eq(subflows.id, subflowId), eq(subflows.ownerId, userId)))
+    .where(eq(subflows.id, subflowId))
     .limit(1);
 
   if (!row) {
@@ -542,14 +531,13 @@ async function seededRowFor(
   return row;
 }
 
-async function refsForUser(
+async function refsForCatalog(
   executor: Executor,
-  userId: number,
 ): Promise<Map<string, SubflowRow>> {
   const rows = await executor
     .select()
     .from(subflows)
-    .where(and(eq(subflows.ownerId, userId), isNotNull(subflows.sourceKey)));
+    .where(isNotNull(subflows.sourceKey));
   const map = new Map<string, SubflowRow>();
   for (const row of rows) {
     if (row.sourceKey) map.set(row.sourceKey, row);
@@ -557,9 +545,9 @@ async function refsForUser(
   return map;
 }
 
-export async function getStandardFlowUpdates(
-  userId: number,
-): Promise<StandardFlowUpdate[]> {
+export async function getStandardFlowUpdates(): Promise<
+  StandardFlowUpdate[]
+> {
   const catalog = await loadCatalog(db);
   const latestByKey = new Map(
     catalog.map((item) => [item.flow.key, item.latest]),
@@ -568,7 +556,7 @@ export async function getStandardFlowUpdates(
   const rows = await db
     .select()
     .from(subflows)
-    .where(and(eq(subflows.ownerId, userId), isNotNull(subflows.sourceKey)));
+    .where(isNotNull(subflows.sourceKey));
 
   const updates: StandardFlowUpdate[] = [];
   for (const row of rows) {
@@ -600,11 +588,10 @@ export async function getStandardFlowUpdates(
 }
 
 export async function getStandardFlowReview(
-  userId: number,
   subflowId: number,
   version?: number | null,
 ): Promise<StandardFlowReview> {
-  const row = await seededRowFor(db, userId, subflowId);
+  const row = await seededRowFor(db, subflowId);
   const item = await catalogItemFor(db, row.sourceKey!);
   if (!item) {
     throw new GraphQLError(
@@ -620,7 +607,7 @@ export async function getStandardFlowReview(
     });
   }
 
-  const refs = await refsForUser(db, userId);
+  const refs = await refsForCatalog(db);
   const standard = materialize(item, target, row, refs).content;
   const current = contentFromSubflow(row);
 
@@ -638,11 +625,10 @@ export async function getStandardFlowReview(
 }
 
 export async function resetSubflowToStandard(
-  userId: number,
   subflowId: number,
   version?: number | null,
 ): Promise<SubflowRow> {
-  const row = await seededRowFor(db, userId, subflowId);
+  const row = await seededRowFor(db, subflowId);
   const item = await catalogItemFor(db, row.sourceKey!);
   if (!item) {
     throw new GraphQLError(
@@ -658,7 +644,7 @@ export async function resetSubflowToStandard(
     });
   }
 
-  const refs = await refsForUser(db, userId);
+  const refs = await refsForCatalog(db);
   const standard = materialize(item, target, row, refs).content;
 
   const [updated] = await db
@@ -690,16 +676,15 @@ export async function resetSubflowToStandard(
 }
 
 /**
- * "Keep mine" records the user's explicit decision for one standard version.
- * The copy stays customized; the update is hidden until a newer version is
- * published.
+ * "Keep mine" records the library's explicit decision for one standard
+ * version. The shared copy stays customized; the update is hidden until a
+ * newer version is published.
  */
 export async function keepMyStandardFlow(
-  userId: number,
   subflowId: number,
   version?: number | null,
 ): Promise<SubflowRow> {
-  const row = await seededRowFor(db, userId, subflowId);
+  const row = await seededRowFor(db, subflowId);
   const item = await catalogItemFor(db, row.sourceKey!);
   if (!item) {
     throw new GraphQLError(
@@ -734,21 +719,15 @@ export async function keepMyStandardFlow(
   return updated;
 }
 
-/** Removes a user's "deleted standard flow" tombstone and seeds it again. */
+/** Removes the "deleted standard flow" tombstone and seeds it again. */
 export async function restoreStandardFlow(
-  userId: number,
   sourceKey: string,
 ): Promise<StandardFlowSyncResult> {
   await db
     .delete(standardFlowSuppressions)
-    .where(
-      and(
-        eq(standardFlowSuppressions.ownerId, userId),
-        eq(standardFlowSuppressions.sourceKey, sourceKey),
-      ),
-    );
+    .where(eq(standardFlowSuppressions.sourceKey, sourceKey));
 
-  return syncStandardFlowsForUser(userId);
+  return syncStandardFlows();
 }
 
 export interface PublishStandardFlowInput {
@@ -769,7 +748,7 @@ export interface PublishStandardFlowResult {
   flow: StandardFlowRow;
   version: StandardVersionRow;
   created: boolean;
-  sync?: Awaited<ReturnType<typeof syncStandardFlowsForAllUsers>>;
+  sync?: StandardFlowSyncResult;
 }
 
 /** Admin-only publish path. Creates a new immutable version for a catalog key. */
@@ -874,7 +853,7 @@ export async function publishStandardFlowVersion(
   });
 
   if (input.applyToUsers) {
-    return { ...result, sync: await syncStandardFlowsForAllUsers() };
+    return { ...result, sync: await syncStandardFlows() };
   }
 
   return result;
@@ -891,7 +870,7 @@ export async function publishStandardFlowFromSubflow(
     applyToUsers?: boolean;
   } = {},
 ): Promise<PublishStandardFlowResult> {
-  const subflow = await loadSubflow(adminUserId, subflowId);
+  const subflow = await loadSubflow(subflowId);
   if (!subflow) {
     throw new GraphQLError("Subflow not found.", {
       extensions: { code: "NOT_FOUND" },

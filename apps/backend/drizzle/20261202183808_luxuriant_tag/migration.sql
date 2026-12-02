@@ -37,11 +37,10 @@ ALTER TABLE "subflows" ADD COLUMN "sourceContentHash" text;--> statement-breakpo
 ALTER TABLE "subflows" ADD COLUMN "customized" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "subflows" ADD COLUMN "dismissedVersion" integer;--> statement-breakpoint
 ALTER TABLE "subflows" ADD COLUMN "lastSyncedAt" timestamp with time zone;--> statement-breakpoint
-CREATE UNIQUE INDEX "standard_flow_suppressions_owner_key_idx" ON "standardFlowSuppressions" ("ownerId","sourceKey");--> statement-breakpoint
+CREATE UNIQUE INDEX "standard_flow_suppressions_source_key_idx" ON "standardFlowSuppressions" ("sourceKey");--> statement-breakpoint
 CREATE UNIQUE INDEX "standard_flow_versions_flow_version_idx" ON "standardFlowVersions" ("standardFlowId","version");--> statement-breakpoint
 CREATE INDEX "standard_flow_versions_flow_idx" ON "standardFlowVersions" ("standardFlowId");--> statement-breakpoint
-CREATE UNIQUE INDEX "subflows_owner_source_key_idx" ON "subflows" ("ownerId","sourceKey") WHERE "sourceKey" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX "subflows_source_key_idx" ON "subflows" ("sourceKey");--> statement-breakpoint
+CREATE UNIQUE INDEX "subflows_source_key_idx" ON "subflows" ("sourceKey") WHERE "sourceKey" IS NOT NULL;--> statement-breakpoint
 ALTER TABLE "standardFlowSuppressions" ADD CONSTRAINT "standardFlowSuppressions_ownerId_users_id_fkey" FOREIGN KEY ("ownerId") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "standardFlowVersions" ADD CONSTRAINT "standardFlowVersions_standardFlowId_standardFlows_id_fkey" FOREIGN KEY ("standardFlowId") REFERENCES "standardFlows"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "standardFlowVersions" ADD CONSTRAINT "standardFlowVersions_publishedBy_users_id_fkey" FOREIGN KEY ("publishedBy") REFERENCES "users"("id") ON DELETE SET NULL;

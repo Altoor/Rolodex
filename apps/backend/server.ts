@@ -7,7 +7,7 @@ import { extractUser } from "./src/auth-token.ts";
 import { resetStaleRunningTasks, triggerQueue } from "./src/queue/index.ts";
 import { settleIdleStandardRuns } from "./src/queue/run-store.ts";
 import { warmConfiguredModels } from "./src/queue/model-warmup.ts";
-import { syncStandardFlowsForAllUsers } from "./src/schema/task/standardFlow/service.ts";
+import { syncStandardFlows } from "./src/schema/task/standardFlow/service.ts";
 import { apiRuntime } from "./src/api/runtime.ts";
 import { handleFileUploadRequest } from "./src/schema/file/file-upload.ts";
 import { handleFileViewRequest } from "./src/schema/file/file-view-service.ts";
@@ -84,7 +84,7 @@ server.listen(4000, () => {
   void warmConfiguredModels();
   // Add newly published standard flows/versions without touching customized or
   // user-created flows. This makes a container update self-applying.
-  void syncStandardFlowsForAllUsers()
+  void syncStandardFlows()
     .then((result) => {
       console.info(
         `Standard flows: ${result.added} added, ${result.updated} updated, ${result.skippedCustomized} customized copies left alone`,

@@ -136,8 +136,9 @@ export function StandardFlowUpdates() {
         <CardHeader>
           <CardTitle>Standard flow updates</CardTitle>
           <CardDescription>
-            Standard flows have new versions. Copies you customized are never
-            overwritten automatically; review them and choose what to keep.
+            Standard flows in the shared library have new versions.
+            Customized copies are never overwritten automatically; review them
+            and choose what to keep for everyone.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -167,7 +168,7 @@ export function StandardFlowUpdates() {
                   <p className="text-xs text-muted-foreground">
                     Standard v{update.availableVersion}
                     {update.currentVersion != null
-                      ? ` · your copy is based on v${update.currentVersion}`
+                      ? ` · library copy is based on v${update.currentVersion}`
                       : ""}
                   </p>
                 </div>
@@ -256,9 +257,9 @@ function ReviewDialog({
         <DialogHeader>
           <DialogTitle>Review {review?.name ?? "standard flow"}</DialogTitle>
           <DialogDescription>
-            These are the changes the standard would apply. Reset replaces your
-            copy; Keep mine dismisses this version and leaves your copy
-            untouched.
+            These are the changes the standard would apply to the shared copy.
+            Reset replaces it; Keep mine dismisses this version and leaves the
+            current copy untouched.
           </DialogDescription>
         </DialogHeader>
 
@@ -272,7 +273,7 @@ function ReviewDialog({
             <div className="flex flex-wrap gap-2">
               <Badge variant="outline">Standard v{content.targetVersion}</Badge>
               <Badge variant="outline">
-                Your copy v{content.currentVersion ?? "?"}
+                Library copy v{content.currentVersion ?? "?"}
               </Badge>
               {content.customized ? (
                 <Badge variant="secondary">Customized</Badge>

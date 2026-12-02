@@ -36,6 +36,33 @@ Batch 3 (depends on Batch 2):
 
 ---
 
+## Drizzle migration reconciliation — done
+
+`feature/drizzle-migrations` merged as PR #13, but the committed folder kept a
+`meta/_journal.json`. drizzle-kit 1.0-rc5 rejects that layout ("migrations
+folder format is outdated") and drizzle-orm 1.0-rc5's migrator throws whenever
+the journal exists. `fix/drizzle-folder-format` removes it and updates the CI
+schema check. **Merge that fix first.**
+
+Every feature branch was then rebased onto the fix and its `ensure-schema.ts` /
+hand-written SQL removed; real migrations were generated with
+`drizzle-kit generate`:
+
+| Branch | Migration |
+| --- | --- |
+| `feature/flow-encapsulation` | `20261130135807_powerful_matthew_murdock` — `subflows` |
+| `feature/standard-flow-seeding` | `20261130135942_thin_scorpion` — standard flow catalog |
+| `feature/evaluation-harness` | `20261130140058_omniscient_thing` — eval tables |
+| `feature/read-only-files` | `20261130140150_rainy_jack_flag` — `fileEntries.isReadOnly` |
+| `picker-modal`, `file-multi-select`, `choice-option-defaults`, `tools-task-queue-cleanup`, `user-directory-context` | no schema change |
+
+Verified by applying each chain to a fresh Postgres 18 + pgvector: all
+migrations apply, expected tables/columns exist, `drizzle-kit generate` reports
+no drift afterward. Type checks and tests pass on the reconciled branches
+(280 / 267 / 244 / 229 / 215 tests).
+
+---
+
 ### 1. Adopt Drizzle migrations and retire `ensure-schema.ts`
 
 **Status:** `🟢 Done` — branch: `feature/drizzle-migrations` — merged PR to main: (pending)
@@ -160,28 +187,33 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
-**Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
+**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — synced with main's shared subflow library
+**Depends on:** `feature/flow-encapsulation` + `feature/picker-modal` + main's shared subflow library
+
+**Merge note:** main made subflows a shared library (globally unique keys,
+anyone can edit). Seeding now creates exactly one shared copy per standard
+flow, suppressions are global, and review/reset/keep act on the library copy.
+`ownerId` records the seeding account for attribution only.
 
 - [x] Seed a catalog of standard flows/subflows with stable keys and versions.
       Built-in entries live in `standardFlow/catalog.ts`; publishing writes
       immutable rows to `standardFlows` / `standardFlowVersions`.
 - [x] On update, add new standard flows and new versions without touching
-      user-created flows. Startup, sign-up, and the `syncStandardFlows`
+      manually created flows. Startup, sign-up, and the `syncStandardFlows`
       mutation run the same idempotent, add-only sync.
-- [x] Track provenance and customization per flow (`sourceKey`,
+- [x] Track provenance and customization per library copy (`sourceKey`,
       `sourceVersion`, `sourceContentHash`, `customized`, `dismissedVersion`).
       Content hashes use canonical JSON and ignore the local key.
-- [x] Never overwrite a customized flow; offer "review changes", "reset to
-      standard", or "keep mine". Customized copies are skipped by auto-sync
-      and surfaced in the task queue banner.
+- [x] Never overwrite a customized library copy; offer "review changes",
+      "reset to standard", or "keep mine". Customized copies are skipped by
+      auto-sync and surfaced in the task queue banner.
 - [x] Provide an admin/publish path for creating new standard versions.
       Admins can publish raw definitions or publish one of their subflows and
-      optionally apply safe updates to every account.
+      optionally apply safe updates to the shared library copy.
 - [x] Define how seeded flows reference encapsulated subflow versions. Standard
       definitions use `subflowRefs: [{ key, version }]` and task-level
       `subflowKey` / `subflowVersion`; materialization resolves those to the
-      user's seeded copy and records the resolved id/version. Task ids in a
+      shared library copy and records the resolved id/version. Task ids in a
       seeded definition are remapped to a negative, copy-scoped range so they
       never collide with real tasks. Deleted seeded flows leave a suppression
       tombstone and can be restored explicitly.

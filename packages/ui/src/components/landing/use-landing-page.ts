@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@apollo/client/react";
+import { APP_SETTINGS } from "@repo/queries/settings/app-settings-queries";
 import { TASKS } from "@repo/queries/tasks/task-queries";
 import { useMemo, useRef } from "react";
 import { useAuth } from "../auth/auth-provider";
@@ -20,17 +21,26 @@ export function useLandingPage() {
   const { data: tasksData, loading: tasksLoading } = useQuery(TASKS, {
     skip: !loggedIn,
   });
+  const { data: appSettingsData, loading: appSettingsLoading } = useQuery(
+    APP_SETTINGS,
+    { skip: !loggedIn },
+  );
   const tasks = useMemo(() => tasksData?.tasks ?? [], [tasksData]);
 
   const runStream = useLandingRuns({ userId, loggedIn });
   const autoImprovement = user?.settings?.autoImprovement ?? false;
+  // A user's own default wins; otherwise inherit the installation default.
+  const defaultTaskId =
+    user?.settings?.defaultTaskId ??
+    appSettingsData?.appSettings?.defaultTaskId ??
+    null;
   const resetComposerRef = useRef<() => void>(() => {});
   const assisted = useStartedAssistedRuns();
 
   const composer = useLandingComposer({
     tasks,
-    tasksLoading,
-    defaultTaskId: user?.settings?.defaultTaskId ?? null,
+    tasksLoading: tasksLoading || appSettingsLoading,
+    defaultTaskId,
     autoImprovement,
     resetRef: resetComposerRef,
     onTrackedStep: runStream.trackStep,

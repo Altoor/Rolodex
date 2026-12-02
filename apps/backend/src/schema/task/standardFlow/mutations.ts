@@ -7,7 +7,7 @@ import {
   publishStandardFlowVersion,
   restoreStandardFlow,
   resetSubflowToStandard,
-  syncStandardFlowsForUser,
+  syncStandardFlows,
 } from "./service";
 import {
   StandardFlowPublishResultRef,
@@ -20,8 +20,8 @@ builder.mutationType({
     syncStandardFlows: t.field({
       type: StandardFlowSyncResultRef,
       resolve: async (_root, _args, ctx) => {
-        const userId = requireUserId(ctx);
-        return syncStandardFlowsForUser(userId);
+        requireUserId(ctx);
+        return syncStandardFlows();
       },
     }),
 
@@ -36,8 +36,8 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        const userId = requireUserId(ctx);
-        return resetSubflowToStandard(userId, subflowId, version ?? null);
+        requireUserId(ctx);
+        return resetSubflowToStandard(subflowId, version ?? null);
       },
     }),
 
@@ -52,8 +52,8 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        const userId = requireUserId(ctx);
-        return keepMyStandardFlow(userId, subflowId, version ?? null);
+        requireUserId(ctx);
+        return keepMyStandardFlow(subflowId, version ?? null);
       },
     }),
 
@@ -64,15 +64,15 @@ builder.mutationType({
         sourceKey: t.arg.string({ required: true }),
       },
       resolve: async (_root, { sourceKey }, ctx) => {
-        const userId = requireUserId(ctx);
-        return restoreStandardFlow(userId, sourceKey);
+        requireUserId(ctx);
+        return restoreStandardFlow(sourceKey);
       },
     }),
 
     /**
      * Administrator publish path. Publishing creates an immutable version and,
-     * by default, safely applies it to every user who has not customized the
-     * flow.
+     * by default, safely applies it to the shared library copy unless it has
+     * been customized.
      */
     publishStandardFlowVersion: t.field({
       type: StandardFlowPublishResultRef,

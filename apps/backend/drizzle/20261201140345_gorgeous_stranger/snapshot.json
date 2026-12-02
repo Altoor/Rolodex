@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "bf420972-834c-4b08-874f-ca1e98abb230",
+  "id": "7bb4e953-8adf-4708-96dd-20a94ddabe0d",
   "prevIds": [
-    "d2a5b806-08a0-4827-a528-9a57b92b6ad3"
+    "0be40015-6de7-4f4d-9567-d3e4b3ab63c6"
   ],
   "ddl": [
     {
@@ -109,15 +109,6 @@
     },
     {
       "values": [
-        "subflow",
-        "flow"
-      ],
-      "name": "standardFlowKind",
-      "entityType": "enums",
-      "schema": "public"
-    },
-    {
-      "values": [
         "normal",
         "foreach"
       ],
@@ -204,24 +195,6 @@
     {
       "isRlsEnabled": false,
       "name": "standardApiKeys",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "standardFlowSuppressions",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "standardFlowVersions",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "standardFlows",
       "entityType": "tables",
       "schema": "public"
     },
@@ -639,6 +612,19 @@
       "generated": null,
       "identity": null,
       "name": "warmModelsOnStartup",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "appSettings"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "defaultTaskId",
       "entityType": "columns",
       "schema": "public",
       "table": "appSettings"
@@ -1654,332 +1640,6 @@
       "generated": null,
       "identity": {
         "type": "always",
-        "name": "standardFlowSuppressions_id_seq",
-        "increment": "1",
-        "startWith": "1",
-        "minValue": "1",
-        "maxValue": "2147483647",
-        "cache": 1,
-        "cycle": false
-      },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "ownerId",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sourceKey",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "createdAt",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": {
-        "type": "always",
-        "name": "standardFlowVersions_id_seq",
-        "increment": "1",
-        "startWith": "1",
-        "minValue": "1",
-        "maxValue": "2147483647",
-        "cache": 1,
-        "cycle": false
-      },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "standardFlowId",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "version",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "json",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "definition",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "json",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'[]'",
-      "generated": null,
-      "identity": null,
-      "name": "inputMappings",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "json",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'[]'",
-      "generated": null,
-      "identity": null,
-      "name": "outputMappings",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "5",
-      "generated": null,
-      "identity": null,
-      "name": "maxDepth",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "contentHash",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "''",
-      "generated": null,
-      "identity": null,
-      "name": "notes",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "publishedBy",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "publishedAt",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": {
-        "type": "always",
-        "name": "standardFlows_id_seq",
-        "increment": "1",
-        "startWith": "1",
-        "minValue": "1",
-        "maxValue": "2147483647",
-        "cache": 1,
-        "cycle": false
-      },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "''",
-      "generated": null,
-      "identity": null,
-      "name": "description",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "standardFlowKind",
-      "typeSchema": "public",
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'subflow'",
-      "generated": null,
-      "identity": null,
-      "name": "kind",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "createdAt",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "updatedAt",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "standardFlows"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": {
-        "type": "always",
         "name": "stepAttempts_id_seq",
         "increment": "1",
         "startWith": "1",
@@ -2362,84 +2022,6 @@
       "generated": null,
       "identity": null,
       "name": "maxDepth",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sourceKey",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sourceVersion",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sourceContentHash",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "false",
-      "generated": null,
-      "identity": null,
-      "name": "customized",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "dismissedVersion",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "lastSyncedAt",
       "entityType": "columns",
       "schema": "public",
       "table": "subflows"
@@ -3731,83 +3313,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "ownerId",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "sourceKey",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "standard_flow_suppressions_owner_key_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "standardFlowId",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "version",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "standard_flow_versions_flow_version_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "standardFlowId",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "standard_flow_versions_flow_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
           "value": "queuedTaskId",
           "isExpression": false,
           "asc": true,
@@ -3857,13 +3362,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "ownerId",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
           "value": "key",
           "isExpression": false,
           "asc": true,
@@ -3876,35 +3374,7 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "subflows_owner_key_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "ownerId",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "sourceKey",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"sourceKey\" IS NOT NULL",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "subflows_owner_source_key_idx",
+      "name": "subflows_key_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "subflows"
@@ -3926,27 +3396,6 @@
       "method": "btree",
       "concurrently": false,
       "name": "subflows_owner_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "subflows"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "sourceKey",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "subflows_source_key_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "subflows"
@@ -4133,6 +3582,23 @@
     {
       "nameExplicit": false,
       "columns": [
+        "defaultTaskId"
+      ],
+      "schemaTo": "public",
+      "tableTo": "tasks",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "appSettings_defaultTaskId_tasks_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "appSettings"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
         "defaultModelName"
       ],
       "schemaTo": "public",
@@ -4265,57 +3731,6 @@
       "entityType": "fks",
       "schema": "public",
       "table": "standardApiKeys"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "ownerId"
-      ],
-      "schemaTo": "public",
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "standardFlowSuppressions_ownerId_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "standardFlowSuppressions"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "standardFlowId"
-      ],
-      "schemaTo": "public",
-      "tableTo": "standardFlows",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "standardFlowVersions_standardFlowId_standardFlows_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "standardFlowVersions"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "publishedBy"
-      ],
-      "schemaTo": "public",
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "standardFlowVersions_publishedBy_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "standardFlowVersions"
     },
     {
       "nameExplicit": false,
@@ -4616,36 +4031,6 @@
         "id"
       ],
       "nameExplicit": false,
-      "name": "standardFlowSuppressions_pkey",
-      "schema": "public",
-      "table": "standardFlowSuppressions",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "name": "standardFlowVersions_pkey",
-      "schema": "public",
-      "table": "standardFlowVersions",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "name": "standardFlows_pkey",
-      "schema": "public",
-      "table": "standardFlows",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
       "name": "stepAttempts_pkey",
       "schema": "public",
       "table": "stepAttempts",
@@ -4773,17 +4158,6 @@
       "name": "standardApiKeys_keyHash_key",
       "schema": "public",
       "table": "standardApiKeys",
-      "entityType": "uniques"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "key"
-      ],
-      "nullsNotDistinct": false,
-      "name": "standardFlows_key_key",
-      "schema": "public",
-      "table": "standardFlows",
       "entityType": "uniques"
     },
     {

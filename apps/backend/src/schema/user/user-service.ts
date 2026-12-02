@@ -3,7 +3,7 @@ import { db } from "../builder";
 import bcrypt from "bcrypt";
 import { users, userSettings } from "@repo/db";
 import { eq, sql } from "drizzle-orm";
-import { seedStandardFlowsForUser } from "../task/standardFlow/service";
+import { seedStandardFlows } from "../task/standardFlow/service";
 
 export const getUser = async (id: number) => {
   const user = await db.query.users.findFirst({ where: { id: id } });
@@ -84,10 +84,10 @@ export const createUser = async (
     return inserted[0];
   });
 
-  // New accounts start with the standard catalog. A seeding failure must not
-  // block sign-up; the next sync (login/startup) will retry idempotently.
+  // New accounts pick up the standard catalog. A seeding failure must not
+  // block sign-up; the next sync (startup) will retry idempotently.
   try {
-    await seedStandardFlowsForUser(user.id);
+    await seedStandardFlows();
   } catch (err) {
     console.error(
       `Could not seed standard flows for user ${user.id}:`,

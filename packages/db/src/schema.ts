@@ -564,6 +564,11 @@ export const appSettings = pgTable("appSettings", {
   // Warm model-backed steps before they run, and optionally at startup.
   preloadModels: boolean("preloadModels").default(true).notNull(),
   warmModelsOnStartup: boolean("warmModelsOnStartup").default(false).notNull(),
+  // Installation-wide default starting task. Users inherit it until they pick
+  // their own task on the account page; null means "choose each run".
+  defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
+    onDelete: "set null",
+  }),
   // Installation-wide model defaults. Users may override any of these in their
   // own settings; null falls back to the built-in or environment default.
   defaultModelName: text("defaultModelName").references(() => models.name, {
@@ -671,20 +676,25 @@ export const standardFlowVersions = pgTable(
  * edges from outside the subflow.  `exitPoints` lists which task ids may
  * produce output edges to parent-flow tasks.
  *
+ * Subflows are a shared library: all signed-in users can read and edit every
+ * row. `ownerId` records the creator for attribution only.
+ *
  * Standard-flow provenance lives in `sourceKey` / `sourceVersion`. A seeded
  * copy stops receiving automatic updates as soon as its content no longer
  * matches `sourceContentHash` (or `customized` is set by the user). The
  * original standard is always retained in `standardFlowVersions`, so a user
- * can review, reset, or explicitly keep their customized copy.
+ * can review, reset, or explicitly keep their customized copy. Because the
+ * library is shared there is exactly one copy per standard flow.
  */
 export const subflows = pgTable(
   "subflows",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    /** Creator of the row; does not restrict access. */
     ownerId: integer("ownerId")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** Unique, slug-like key scoped to the owner. */
+    /** Unique, slug-like key shared across the whole library. */
     key: text("key").notNull(),
     /** Human-readable label shown in the builder. */
     name: text("name").notNull(),
@@ -739,20 +749,20 @@ export const subflows = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("subflows_owner_key_idx").on(table.ownerId, table.key),
-    // One live copy of each standard flow per user.
-    uniqueIndex("subflows_owner_source_key_idx")
-      .on(table.ownerId, table.sourceKey)
+    // Subflows are a shared library, so keys are globally unique.
+    uniqueIndex("subflows_key_idx").on(table.key),
+    // One shared copy of each standard flow.
+    uniqueIndex("subflows_source_key_idx")
+      .on(table.sourceKey)
       .where(sql`"sourceKey" IS NOT NULL`),
     index("subflows_owner_idx").on(table.ownerId),
-    index("subflows_source_key_idx").on(table.sourceKey),
   ],
 );
 
 /**
- * A user deliberately removed a seeded standard flow. The suppression keeps
- * the next sync from recreating it. Restoring removes the row and seeds the
- * latest version again.
+ * The shared library deliberately removed a seeded standard flow. The
+ * suppression keeps the next sync from recreating it. Restoring removes the
+ * row and seeds the latest version again. `ownerId` records who removed it.
  */
 export const standardFlowSuppressions = pgTable(
   "standardFlowSuppressions",
@@ -767,8 +777,8 @@ export const standardFlowSuppressions = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("standard_flow_suppressions_owner_key_idx").on(
-      table.ownerId,
+    // One global tombstone per removed standard flow.
+    uniqueIndex("standard_flow_suppressions_source_key_idx").on(
       table.sourceKey,
     ),
   ],
