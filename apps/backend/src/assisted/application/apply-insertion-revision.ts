@@ -229,6 +229,7 @@ export async function applyInsertionRevision(
   await enqueueSteps([
     {
       taskId: firstInsertion.id,
+      subflowInstanceId: step.subflowInstanceId ?? null,
       state: step.state,
       toolState: step.toolState,
       depth: step.depth + 1,
