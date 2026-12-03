@@ -1,6 +1,6 @@
 "use client";
 
-import { useLazyQuery, useMutation } from "@apollo/client/react";
+import { useMutation } from "@apollo/client/react";
 import {
   EXPORT_SUBFLOW,
   IMPORT_SUBFLOW,
@@ -37,9 +37,7 @@ export function SubflowTransfer({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [exportSubflow, { loading: exporting }] = useLazyQuery(EXPORT_SUBFLOW, {
-    fetchPolicy: "network-only",
-  });
+  const [exportSubflow, { loading: exporting }] = useMutation(EXPORT_SUBFLOW);
   const [importSubflow, { loading: importing }] = useMutation(IMPORT_SUBFLOW, {
     refetchQueries: [SUBFLOWS],
   });
