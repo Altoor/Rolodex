@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import {
   db,
@@ -37,6 +37,10 @@ import {
   type ResolvedSubflowRef,
 } from "./content";
 import { loadSubflow, normaliseKey } from "../subflow/subflow-service";
+import {
+  materializeTemplateTasks,
+  templateTasksExist,
+} from "../subflow/template-tasks";
 
 type SubflowRow = typeof subflows.$inferSelect;
 type StandardFlowRow = typeof standardFlows.$inferSelect;
@@ -480,6 +484,13 @@ export async function syncStandardFlows(
           .where(eq(subflows.id, inserted.id))
           .returning();
 
+        await materializeTemplateTasks(
+          tx,
+          inserted.id,
+          materialized.content.definition,
+          { authorId: seedOwnerId },
+        );
+
         if (ready) bySourceKey.set(flow.key, ready);
         result.added += 1;
         continue;
@@ -523,6 +534,10 @@ export async function syncStandardFlows(
           .where(eq(subflows.id, existing.id))
           .returning();
 
+        await materializeTemplateTasks(tx, existing.id, target.definition, {
+          authorId: seedOwnerId,
+        });
+
         if (updated) bySourceKey.set(flow.key, updated);
         result.updated += 1;
         continue;
@@ -554,9 +569,25 @@ export async function syncStandardFlows(
           .where(eq(subflows.id, existing.id))
           .returning();
 
+        await materializeTemplateTasks(tx, existing.id, target.definition, {
+          authorId: seedOwnerId,
+        });
+
         if (updated) bySourceKey.set(flow.key, updated);
         result.updated += 1;
         continue;
+      }
+
+      // Backfill real task rows for standards seeded before instance support.
+      // This is skipped for customized copies so a user edit is never
+      // overwritten by the library definition.
+      if (
+        !existing.customized &&
+        !(await templateTasksExist(tx, existing.definition))
+      ) {
+        await materializeTemplateTasks(tx, existing.id, existing.definition, {
+          authorId: seedOwnerId,
+        });
       }
 
       result.upToDate += 1;
@@ -760,6 +791,10 @@ export async function resetSubflowToStandard(
       extensions: { code: "INTERNAL_SERVER_ERROR" },
     });
   }
+
+  await materializeTemplateTasks(db, row.id, standard.definition, {
+    authorId: updated.ownerId,
+  });
 
   return updated;
 }

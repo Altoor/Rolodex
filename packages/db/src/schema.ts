@@ -198,6 +198,16 @@ export const toolOutputTypeEnum = pgEnum("ToolOutputType", [
   "foreach",
 ]);
 
+/**
+ * A real task row that acts as a subflow instance's boundary. Entry rows are
+ * targets for parent edges; exit rows are sources. The queue passes through
+ * them and continues the linked template inside the instance.
+ */
+export const subflowBoundaryRole = pgEnum("subflowBoundaryRole", [
+  "entry",
+  "exit",
+]);
+
 export const tasks = pgTable("tasks", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull(),
@@ -241,6 +251,12 @@ export const tasks = pgTable("tasks", {
   // normal task lists/export and promoted or deleted when the run ends.
   isDraft: boolean("isDraft").default(false).notNull(),
   draftOwnerId: integer("draftOwnerId"),
+  // Boundary rows belong to one placed subflow instance. They are not part of
+  // the reusable template definition; parent edges point at their positive ids.
+  subflowInstanceId: integer("subflowInstanceId"),
+  subflowBoundaryRole: subflowBoundaryRole("subflowBoundaryRole"),
+  /** The named exit this row represents (matches the instance's exit id). */
+  subflowBoundaryExitId: text("subflowBoundaryExitId"),
 });
 
 export const runMode = pgEnum("runMode", ["standard", "assisted"]);
@@ -482,6 +498,8 @@ export const queuedTasks = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
     taskId: integer("taskId").notNull(),
+    /** Set while the step runs inside a placed subflow instance. */
+    subflowInstanceId: integer("subflowInstanceId"),
     state: text("state").notNull(),
     /** Accumulated structured tool output, separate from the immutable state. */
     toolState: json("toolState")
@@ -768,6 +786,45 @@ export const subflows = pgTable(
       .on(table.sourceKey)
       .where(sql`"sourceKey" IS NOT NULL`),
     index("subflows_owner_idx").on(table.ownerId),
+  ],
+);
+
+/**
+ * One placement of a reusable subflow template. Instances share the template's
+ * canonical task rows, so editing the template updates every instance. Only the
+ * boundary is per-instance: `entryTaskId` and each exit's `exitTaskId` are real
+ * task rows that parent flows can connect to.
+ *
+ * `entryTemplateTaskId` and `exits[].sourceTaskId` point at the shared template
+ * tasks. Shape of `exits`:
+ * [{ id, name, sourceTaskId, sourceHandle, exitTaskId }].
+ */
+export const subflowInstances = pgTable(
+  "subflowInstances",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    subflowId: integer("subflowId")
+      .notNull()
+      .references(() => subflows.id, { onDelete: "cascade" }),
+    /** Human-readable label; defaults to the template name. */
+    name: text("name").notNull(),
+    positionX: real("positionX").default(0).notNull(),
+    positionY: real("positionY").default(0).notNull(),
+    /** Boundary task that parent edges target. */
+    entryTaskId: integer("entryTaskId").notNull(),
+    /** Shared template task the entry boundary continues into. */
+    entryTemplateTaskId: integer("entryTemplateTaskId").notNull(),
+    exits: json("exits").notNull().default(sql`'[]'::json`),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("subflow_instances_subflow_idx").on(table.subflowId),
+    index("subflow_instances_entry_task_idx").on(table.entryTaskId),
   ],
 );
 

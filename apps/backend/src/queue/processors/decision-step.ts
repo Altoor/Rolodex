@@ -15,6 +15,7 @@ import { MAX_CHAIN_DEPTH } from "../constants";
 import { inheritedForkFields } from "../joins";
 import { findMatchingResult, summarizeAnswer } from "../result-matcher";
 import { awaitStep, enqueueSteps, finishStep } from "../step-store";
+import { resolveNextTarget } from "../subflow-boundary";
 import type { QueuedRow, TaskRow } from "../types";
 import {
   decisionResultLabel,
@@ -213,7 +214,7 @@ export async function executeDecisionAttempt(
     }
 
     const summary = summarizeAnswer(task.name, effectiveAnswer);
-    const nextTaskId = match.resultTaskId;
+    let nextTaskId: number | null = match.resultTaskId;
     let note: string | undefined;
     const nextToolState = match.appendState
       ? [...row.toolState, { decision: effectiveAnswer }]
@@ -223,19 +224,29 @@ export async function executeDecisionAttempt(
     if (row.depth >= MAX_CHAIN_DEPTH) {
       note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
     } else {
-      nextSteps = [
-        {
-          taskId: nextTaskId,
-          // State is immutable for the whole run; decisions add to toolState.
-          state: row.state,
-          toolState: nextToolState,
-          depth: row.depth + 1,
-          parentQueuedTaskId: row.id,
-          runId: row.runId,
-          queued_by: row.queued_by,
-          ...inheritedForkFields(row),
-        },
-      ];
+      const target = await resolveNextTarget(
+        row,
+        task.id,
+        nextTaskId,
+        match.option,
+      );
+      nextTaskId = target?.taskId ?? null;
+      if (target) {
+        nextSteps = [
+          {
+            taskId: target.taskId,
+            subflowInstanceId: target.subflowInstanceId,
+            // State is immutable for the whole run; decisions add to toolState.
+            state: row.state,
+            toolState: nextToolState,
+            depth: row.depth + 1,
+            parentQueuedTaskId: row.id,
+            runId: row.runId,
+            queued_by: row.queued_by,
+            ...inheritedForkFields(row),
+          },
+        ];
+      }
     }
 
     return {
@@ -344,7 +355,7 @@ export async function executeDecisionAttempt(
   }
 
   const summary = summarizeAnswer(task.name, effectiveAnswer);
-  const nextTaskId = task.fallbackTaskId ?? null;
+  let nextTaskId = task.fallbackTaskId ?? null;
   const branch: "fallback" | "none" =
     nextTaskId != null ? "fallback" : "none";
   let note =
@@ -353,14 +364,18 @@ export async function executeDecisionAttempt(
       : undefined;
 
   let nextSteps: QueuedStepInsert[] = [];
-  if (nextTaskId != null) {
-    if (row.depth >= MAX_CHAIN_DEPTH) {
-      const maxNote = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
-      note = note ? `${note}; ${maxNote}` : maxNote;
-    } else {
+  if (row.depth >= MAX_CHAIN_DEPTH) {
+    const maxNote = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+    note = note ? `${note}; ${maxNote}` : maxNote;
+  } else {
+    const target = await resolveNextTarget(row, task.id, nextTaskId);
+    nextTaskId = target?.taskId ?? null;
+    if (target) {
+      note = undefined;
       nextSteps = [
         {
-          taskId: nextTaskId,
+          taskId: target.taskId,
+          subflowInstanceId: target.subflowInstanceId,
           state: row.state,
           toolState: row.toolState,
           depth: row.depth + 1,

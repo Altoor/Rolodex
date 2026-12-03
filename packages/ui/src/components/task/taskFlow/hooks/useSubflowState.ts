@@ -2,17 +2,25 @@ import { useCallback, useMemo } from "react";
 import type { XYPosition } from "@xyflow/react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { TASKS } from "@repo/queries/tasks/task-queries";
-import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
+import {
+  SUBFLOWS,
+  SUBFLOW_INSTANCES,
+} from "@repo/queries/tasks/subflow-queries";
 import {
   CREATE_SUBFLOW,
+  CREATE_SUBFLOW_INSTANCE,
   DELETE_SUBFLOW,
+  DELETE_SUBFLOW_INSTANCE,
+  UPDATE_SUBFLOW_INSTANCE,
   CLONE_SUBFLOW,
+  FORK_SUBFLOW,
   UPDATE_SUBFLOW,
 } from "@repo/queries/tasks/subflow-mutations";
 import type { FlowTask } from "../taskFlowTypes";
 import type {
   SubflowDefinition,
   SubflowExit,
+  SubflowInstanceRow,
   SubflowNestedTask,
   SubflowNode,
   SubflowRow,
@@ -38,12 +46,24 @@ export function useSubflowState({
   selectedTaskIds,
 }: UseSubflowStateArgs) {
   const { data, loading } = useQuery(SUBFLOWS);
+  const { data: instanceData, loading: instancesLoading } =
+    useQuery(SUBFLOW_INSTANCES);
 
   const subflows = useMemo<SubflowRow[]>(
     () =>
       ((data as { subflows?: (SubflowRow | null)[] | null })?.subflows ?? [])
         .filter((sf): sf is SubflowRow => sf != null),
     [data],
+  );
+
+  const instances = useMemo<SubflowInstanceRow[]>(
+    () =>
+      (
+        (instanceData as
+          | { subflowInstances?: (SubflowInstanceRow | null)[] | null }
+          | undefined)?.subflowInstances ?? []
+      ).filter((instance): instance is SubflowInstanceRow => instance != null),
+    [instanceData],
   );
 
   // Encapsulation hides the member tasks, so both the subflow list and the
@@ -62,6 +82,22 @@ export function useSubflowState({
 
   const [cloneSubflowMutation] = useMutation(CLONE_SUBFLOW, {
     refetchQueries: [SUBFLOWS],
+  });
+
+  const [forkSubflowMutation] = useMutation(FORK_SUBFLOW, {
+    refetchQueries: [SUBFLOWS, TASKS],
+  });
+
+  const [createInstanceMutation] = useMutation(CREATE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [deleteInstanceMutation] = useMutation(DELETE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [updateInstanceMutation] = useMutation(UPDATE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES],
   });
 
   /**
@@ -236,9 +272,50 @@ export function useSubflowState({
     [cloneSubflowMutation],
   );
 
+  /** Adds one placement of a template at the given canvas position. */
+  const handleAddSubflowInstance = useCallback(
+    async (subflowId: number, position: { x: number; y: number }) => {
+      const { data } = await createInstanceMutation({
+        variables: {
+          subflowId,
+          positionX: position.x,
+          positionY: position.y,
+        },
+      });
+      return data?.createSubflowInstance ?? null;
+    },
+    [createInstanceMutation],
+  );
+
+  const handleRemoveSubflowInstance = useCallback(
+    (id: number) => {
+      void deleteInstanceMutation({ variables: { id } });
+    },
+    [deleteInstanceMutation],
+  );
+
+  const handleUpdateSubflowInstance = useCallback(
+    (id: number, input: { name?: string; positionX?: number; positionY?: number }) => {
+      void updateInstanceMutation({ variables: { id, ...input } });
+    },
+    [updateInstanceMutation],
+  );
+
+  /** Forks a template into an independent copy owned by the user. */
+  const handleForkSubflow = useCallback(
+    async (id: number, name?: string) => {
+      const { data } = await forkSubflowMutation({
+        variables: { id, ...(name != null ? { name } : {}) },
+      });
+      return data?.forkSubflow ?? null;
+    },
+    [forkSubflowMutation],
+  );
+
   return {
     subflows,
-    loading: loading,
+    instances,
+    loading: loading || instancesLoading,
     topLevelTasks,
     getTaskSubflowId,
     selectedTasksInSubflows,
@@ -247,6 +324,10 @@ export function useSubflowState({
     handleRenameSubflow,
     handleDissolveSubflow,
     handleCloneSubflow,
+    handleAddSubflowInstance,
+    handleRemoveSubflowInstance,
+    handleUpdateSubflowInstance,
+    handleForkSubflow,
   };
 }
 
@@ -261,6 +342,7 @@ export function buildSubflowNodes(
   onOpenSubflow: (id: number) => void,
   onRenameSubflow: (id: number, name: string) => void,
   onDissolveSubflow: (id: number) => void,
+  placedSubflowIds?: Set<number>,
 ): SubflowNode[] {
   const taskIds = new Set(allTasks.map((t) => t.id));
   const nodes: SubflowNode[] = [];
@@ -269,6 +351,8 @@ export function buildSubflowNodes(
 
   for (const sf of subflows) {
     if (!sf) continue;
+    // Subflows with placements are rendered per instance instead.
+    if (placedSubflowIds?.has(sf.id)) continue;
     const definition = sf.definition as SubflowDefinition | null;
     if (!definition?.tasks) continue;
 

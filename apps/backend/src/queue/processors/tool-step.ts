@@ -13,6 +13,7 @@ import {
 import { planNormalNext } from "./tool-step/enqueue-normal";
 import { resolveToolBranch } from "./tool-step/resolve-tool-branch";
 import { validateToolStep } from "./tool-step/validate-tool";
+import { resolveNextTarget } from "../subflow-boundary";
 
 export interface ToolAttemptOutcome {
   result: Record<string, unknown>;
@@ -89,16 +90,28 @@ export async function executeToolAttempt(
     let joinTaskId: number | undefined;
 
     if (outputType === "normal") {
-      if (nextTaskId != null) {
-        if (row.depth >= MAX_CHAIN_DEPTH) {
-          nextTaskId = null;
-          note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
-        } else {
+      if (endFlow) {
+        nextTaskId = null;
+      } else if (row.depth >= MAX_CHAIN_DEPTH) {
+        nextTaskId = null;
+        note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+      } else {
+        // A task with no internal successor may leave through an instance
+        // exit; otherwise it simply ends the chain.
+        const target = await resolveNextTarget(
+          row,
+          task.id,
+          nextTaskId,
+          execution.branch,
+        );
+        nextTaskId = target?.taskId ?? null;
+        if (target) {
           nextSteps = [
             planNormalNext({
               row,
               execution,
-              nextTaskId,
+              nextTaskId: target.taskId,
+              subflowInstanceId: target.subflowInstanceId,
               nextState,
               nextToolState,
             }),

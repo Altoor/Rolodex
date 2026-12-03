@@ -36,11 +36,13 @@ import { buildEdges } from "./services/edges";
 import { computePositions } from "./services/layout";
 import {
   buildBoundaryEdges,
-  buildCollapsedEdges,
+  buildInstanceEdges,
   buildSubflowBoundaryNodes,
+  buildSubflowInstanceNodes,
   buildTaskToSubflowMap,
   getSubflowEntryTaskId,
   getSubflowExits,
+  parseSubflowInstanceNodeId,
   parseSubflowNodeId,
   resolveSubflowExit as findSubflowExit,
 } from "./services/subflowGraph";
@@ -105,10 +107,15 @@ const TaskFlow = ({
   });
   const {
     subflows,
+    instances,
     handleCreateSubflow,
     handleUpdateSubflow,
     handleRenameSubflow,
     handleDissolveSubflow,
+    handleAddSubflowInstance,
+    handleRemoveSubflowInstance,
+    handleUpdateSubflowInstance,
+    handleForkSubflow,
   } = subflowState;
 
   // Every task owned by a subflow, mapped to the owning subflow.
@@ -142,14 +149,37 @@ const TaskFlow = ({
     return ids;
   }, [activeSubflow]);
 
+  // Subflows with placements are drawn per instance, not as one node.
+  const placedSubflowIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const instance of instances) ids.add(instance.subflowId);
+    return ids;
+  }, [instances]);
+
+  // Boundary rows are routing placeholders and must never look like tasks.
+  const boundaryIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const instance of instances) {
+      ids.add(instance.entryTaskId);
+      for (const exit of instance.exits ?? []) ids.add(exit.exitTaskId);
+    }
+    return ids;
+  }, [instances]);
+
   // In the main flow, member tasks are hidden behind their subflow node.
   // Inside a subflow, only its member tasks are shown.
   const graphTasks = useMemo(
     () =>
       activeSubflow
-        ? tasks.filter((task) => memberTaskIds.has(task.id))
-        : tasks.filter((task) => !taskToSubflow.has(task.id)),
-    [activeSubflow, memberTaskIds, taskToSubflow, tasks],
+        ? tasks.filter(
+            (task) =>
+              memberTaskIds.has(task.id) && !boundaryIds.has(task.id),
+          )
+        : tasks.filter(
+            (task) =>
+              !taskToSubflow.has(task.id) && !boundaryIds.has(task.id),
+          ),
+    [activeSubflow, boundaryIds, memberTaskIds, taskToSubflow, tasks],
   );
 
   const validRootTask =
@@ -204,16 +234,35 @@ const TaskFlow = ({
 
   const resolveSubflowTargetTaskId = useCallback(
     (nodeId: string) => {
+      const instanceId = parseSubflowInstanceNodeId(nodeId);
+      if (instanceId != null) {
+        const instance = instances.find(
+          (candidate) => candidate.id === instanceId,
+        );
+        return instance?.entryTaskId ?? null;
+      }
       const subflowId = parseSubflowNodeId(nodeId);
       return subflowId == null
         ? null
         : entryTaskBySubflow.get(subflowId) ?? null;
     },
-    [entryTaskBySubflow],
+    [entryTaskBySubflow, instances],
   );
 
   const resolveSubflowExit = useCallback(
     (nodeId: string, sourceHandle: string | null | undefined) => {
+      const instanceId = parseSubflowInstanceNodeId(nodeId);
+      if (instanceId != null) {
+        const instance = instances.find(
+          (candidate) => candidate.id === instanceId,
+        );
+        const exitId = parseSubflowExitHandle(sourceHandle);
+        const exit = instance?.exits.find((candidate) => candidate.id === exitId);
+        if (!exit) return null;
+        // Wire the per-instance exit boundary, not the shared template task.
+        return { taskId: exit.exitTaskId, sourceHandle: null };
+      }
+
       const subflowId = parseSubflowNodeId(nodeId);
       if (subflowId == null) return null;
       const definition = subflows.find(
@@ -223,7 +272,7 @@ const TaskFlow = ({
       if (!exit || exit.sourceTaskId == null) return null;
       return { taskId: exit.sourceTaskId, sourceHandle: exit.sourceHandle ?? null };
     },
-    [subflows],
+    [instances, subflows],
   );
 
   const {
@@ -272,15 +321,23 @@ const TaskFlow = ({
   }, []);
 
   const subflowNodeSeeds = useMemo(
-    () =>
-      buildSubflowNodes(
+    () => [
+      ...buildSubflowNodes(
         subflows,
         tasks,
         subflowPositionBySubflow,
         handleOpenSubflow,
         handleRenameSubflow,
         handleDissolveSubflow,
+        placedSubflowIds,
       ),
+      ...buildSubflowInstanceNodes(subflows, instances, {
+        onOpen: handleOpenSubflow,
+        onRename: (instanceId, name) =>
+          handleUpdateSubflowInstance(instanceId, { name }),
+        onRemove: handleRemoveSubflowInstance,
+      }),
+    ],
     [
       subflows,
       tasks,
@@ -288,6 +345,10 @@ const TaskFlow = ({
       handleOpenSubflow,
       handleRenameSubflow,
       handleDissolveSubflow,
+      placedSubflowIds,
+      instances,
+      handleUpdateSubflowInstance,
+      handleRemoveSubflowInstance,
     ],
   );
 
@@ -399,6 +460,30 @@ const TaskFlow = ({
       };
     });
   }, [closeContextMenu, updateActiveDefinition]);
+
+  /** Places one instance of a template at the right-clicked canvas point. */
+  const handleAddSubflowAtPosition = useCallback(
+    (subflowId: number, position: XYPosition) => {
+      closeContextMenu();
+      void handleAddSubflowInstance(subflowId, position);
+    },
+    [closeContextMenu, handleAddSubflowInstance],
+  );
+
+  /** Forks the active standard into an independent, editable copy. */
+  const handleForkActiveSubflow = useCallback(async () => {
+    if (!activeSubflow) return;
+    const name =
+      typeof window !== "undefined"
+        ? window.prompt(
+            "Name for the new independent subflow:",
+            `${activeSubflow.name} (copy)`,
+          )
+        : null;
+    if (name == null) return;
+    const created = await handleForkSubflow(activeSubflow.id, name);
+    if (created?.id != null) setActiveSubflowId(created.id);
+  }, [activeSubflow, handleForkSubflow]);
 
   // Boundary wiring inside a subflow is stored on the definition rather than
   // on the parent tasks: enter -> task sets the entry, task -> exit sets the
@@ -556,7 +641,12 @@ const TaskFlow = ({
               getSubflowExits(activeSubflow.definition),
             ),
           ]
-        : buildCollapsedEdges(tasks, taskToSubflow, exitsBySubflow),
+        : buildInstanceEdges(
+            tasks,
+            taskToSubflow,
+            exitsBySubflow,
+            instances,
+          ),
     [
       activeSubflow,
       entryTaskBySubflow,
@@ -564,6 +654,7 @@ const TaskFlow = ({
       graphTasks,
       taskToSubflow,
       tasks,
+      instances,
     ],
   );
 
@@ -717,10 +808,30 @@ const TaskFlow = ({
 
   const handleNodeDoubleClick = useCallback(
     (_event: React.MouseEvent, node: CanvasNode) => {
+      const instanceId = parseSubflowInstanceNodeId(node.id);
+      if (instanceId != null) {
+        const instance = instances.find(
+          (candidate) => candidate.id === instanceId,
+        );
+        if (instance) setActiveSubflowId(instance.subflowId);
+        return;
+      }
       const subflowId = parseSubflowNodeId(node.id);
       if (subflowId != null) setActiveSubflowId(subflowId);
     },
-    [],
+    [instances],
+  );
+
+  const handleNodeDragStop = useCallback(
+    (_event: MouseEvent | TouchEvent, node: CanvasNode) => {
+      const instanceId = parseSubflowInstanceNodeId(node.id);
+      if (instanceId == null) return;
+      handleUpdateSubflowInstance(instanceId, {
+        positionX: node.position.x,
+        positionY: node.position.y,
+      });
+    },
+    [handleUpdateSubflowInstance],
   );
 
   const handleNodeContextMenu = useCallback(
@@ -759,6 +870,13 @@ const TaskFlow = ({
   // their member tasks instead of deleting them.
   const handleDeleteCanvasNodes = useCallback(
     ({ nodes, edges }: { nodes: CanvasNode[]; edges: Edge[] }) => {
+      const instanceIds = nodes
+        .map((node) => parseSubflowInstanceNodeId(node.id))
+        .filter((id): id is number => id != null);
+      for (const instanceId of instanceIds) {
+        handleRemoveSubflowInstance(instanceId);
+      }
+
       const subflowIds = nodes
         .filter(isSubflowNode)
         .map((node) => parseSubflowNodeId(node.id))
@@ -780,7 +898,12 @@ const TaskFlow = ({
         });
       }
     },
-    [currentSubflowId, handleDissolveSubflow, onDelete],
+    [
+      currentSubflowId,
+      handleDissolveSubflow,
+      handleRemoveSubflowInstance,
+      onDelete,
+    ],
   );
 
   const pasteAtCanvasCenter = useCallback(() => {
@@ -862,6 +985,11 @@ const TaskFlow = ({
             ? () => handleDissolveSubflow(currentSubflowId)
             : undefined
         }
+        onForkSubflow={
+          activeSubflow?.sourceKey != null
+            ? handleForkActiveSubflow
+            : undefined
+        }
         onSubflowImported={setActiveSubflowId}
       />
       <TaskFlowCanvas
@@ -869,6 +997,7 @@ const TaskFlow = ({
         edges={allEdges}
         nodeTypes={nodeTypes}
         onNodesChange={handleNodesChange}
+        onNodeDragStop={handleNodeDragStop}
         onConnect={handleConnect}
         onReconnect={onReconnect}
         onEdgesDelete={handleEdgesDelete}
@@ -897,6 +1026,10 @@ const TaskFlow = ({
         canEncapsulate={canEncapsulate}
         allowPaste={currentSubflowId == null}
         onAddExit={currentSubflowId != null ? handleAddExit : undefined}
+        subflowChoices={currentSubflowId == null ? subflowOptions : undefined}
+        onAddSubflow={
+          currentSubflowId == null ? handleAddSubflowAtPosition : undefined
+        }
       />
       {exporting ? (
         <p className="text-xs text-muted-foreground">Preparing tasks…</p>

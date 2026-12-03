@@ -369,6 +369,34 @@ export function materializeStandardDefinition(
     }
   });
 
+  // Boundary wiring is expressed with the same local task ids, so it has to
+  // move with the tasks when a definition is materialized for a new owner.
+  if (typeof cloned.entryTaskId === "number") {
+    cloned.entryTaskId = idMap.get(cloned.entryTaskId) ?? null;
+  }
+  const exits = cloned.exits;
+  if (Array.isArray(exits)) {
+    for (const exit of exits) {
+      if (exit == null || typeof exit !== "object") continue;
+      const row = exit as Record<string, unknown>;
+      if (typeof row.sourceTaskId === "number") {
+        row.sourceTaskId = idMap.get(row.sourceTaskId) ?? null;
+      }
+    }
+  }
+
+  for (const field of ["inputMappings", "outputMappings"] as const) {
+    const mappings = cloned[field];
+    if (!Array.isArray(mappings)) continue;
+    for (const mapping of mappings) {
+      if (mapping == null || typeof mapping !== "object") continue;
+      const row = mapping as Record<string, unknown>;
+      if (typeof row.subflowTaskId === "number") {
+        row.subflowTaskId = idMap.get(row.subflowTaskId) ?? row.subflowTaskId;
+      }
+    }
+  }
+
   for (const task of tasks) {
     if (typeof task.id === "number") {
       task.id = idMap.get(task.id) ?? task.id;

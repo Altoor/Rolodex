@@ -7,11 +7,13 @@ import { processToolStep } from "./processors/tool-step";
 import { processUserDecisionStep } from "./processors/user-decision-step";
 import {
   claimStep,
+  enqueueStep,
   findNextQueuedStep,
   finishStep,
   hasPrioritizedExclusiveStep,
   resetRunningSteps,
 } from "./step-store";
+import { loadSubflowInstance } from "./subflow-boundary";
 import type { QueuedRow, TaskRow } from "./types";
 
 // A single in-process guard: only one queue loop runs at a time. A wake-up
@@ -200,6 +202,74 @@ async function runQueueLoop(): Promise<void> {
 async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
   const claimed = await claimStep(row, task.name);
   if (!claimed) return;
+
+  // Instance boundaries are routing rows, not tools. The entry row jumps into
+  // the shared template; the exit row continues the parent flow.
+  if (task.subflowBoundaryRole === "entry") {
+    const instance = await loadSubflowInstance(task.subflowInstanceId ?? -1);
+    if (!instance) {
+      await finishStep(row.id, "failed", {
+        note: "subflow instance no longer exists",
+      });
+      return;
+    }
+    const nextTaskId = instance.entryTemplateTaskId;
+    await enqueueStep({
+      taskId: nextTaskId,
+      subflowInstanceId: instance.id,
+      state: row.state,
+      toolState: row.toolState,
+      depth: row.depth + 1,
+      parentQueuedTaskId: row.id,
+      runId: row.runId,
+      queued_by: row.queued_by,
+      model: row.model,
+      decisionModel: row.decisionModel,
+    });
+    await finishStep(
+      row.id,
+      "completed",
+      {
+        branch: "result",
+        nextTaskId,
+        summary: `Entered subflow "${instance.name}"`,
+      },
+      `entered ${instance.name}`,
+    );
+    return;
+  }
+
+  if (task.subflowBoundaryRole === "exit") {
+    const nextTaskId = task.fallbackTaskId;
+    if (nextTaskId != null) {
+      await enqueueStep({
+        taskId: nextTaskId,
+        subflowInstanceId: null,
+        state: row.state,
+        toolState: row.toolState,
+        depth: row.depth + 1,
+        parentQueuedTaskId: row.id,
+        runId: row.runId,
+        queued_by: row.queued_by,
+        model: row.model,
+        decisionModel: row.decisionModel,
+      });
+    }
+    await finishStep(
+      row.id,
+      "completed",
+      {
+        branch: nextTaskId != null ? "result" : "none",
+        nextTaskId,
+        summary:
+          nextTaskId != null
+            ? "Left the subflow"
+            : "Subflow exit has no next task — run finished",
+      },
+      "left subflow",
+    );
+    return;
+  }
 
   // Assisted runs execute one step at a time and stop for review instead of
   // enqueueing their successor immediately.

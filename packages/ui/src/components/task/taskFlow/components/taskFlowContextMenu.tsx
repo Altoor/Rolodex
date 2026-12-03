@@ -21,6 +21,9 @@ interface TaskFlowContextMenuProps {
   allowTaskCreation?: boolean;
   /** Pasting imports non-members, so it is hidden inside a subflow. */
   allowPaste?: boolean;
+  /** Templates that can be placed on the current canvas. */
+  subflowChoices?: Array<{ id: number; name: string }>;
+  onAddSubflow?: (subflowId: number, position: XYPosition) => void;
 }
 
 interface MenuItemProps {
@@ -67,6 +70,8 @@ const TaskFlowContextMenu = ({
   onAddExit,
   allowTaskCreation = true,
   allowPaste = true,
+  subflowChoices,
+  onAddSubflow,
 }: TaskFlowContextMenuProps) => {
   const taskCount = menu.kind === "nodes" ? menu.taskIds.length : 0;
   const taskLabel = taskCount === 1 ? "task" : `${taskCount} tasks`;
@@ -131,6 +136,25 @@ const TaskFlowContextMenu = ({
               >
                 {menu.kind === "edge" ? "Add task between" : "Add task here"}
               </MenuItem>
+            ) : null}
+            {onAddSubflow &&
+            subflowChoices &&
+            subflowChoices.length > 0 &&
+            menu.kind === "pane" ? (
+              <div className="my-1 border-t pt-1">
+                <p className="px-1.5 pb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Add subflow
+                </p>
+                {subflowChoices.map((choice) => (
+                  <MenuItem
+                    key={choice.id}
+                    icon={<FolderPlus className="size-4" />}
+                    onSelect={() => onAddSubflow(choice.id, menu.position)}
+                  >
+                    {choice.name}
+                  </MenuItem>
+                ))}
+              </div>
             ) : null}
             {onAddExit && menu.kind === "pane" ? (
               <MenuItem

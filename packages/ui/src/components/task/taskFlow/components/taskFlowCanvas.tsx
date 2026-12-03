@@ -22,6 +22,7 @@ interface TaskFlowCanvasProps {
   edges: Edge[];
   nodeTypes: NodeTypes;
   onNodesChange: OnNodesChange<CanvasNode>;
+  onNodeDragStop?: (event: MouseEvent | TouchEvent, node: CanvasNode) => void;
   onConnect: (connection: Connection) => void;
   onReconnect: (oldEdge: Edge, connection: Connection) => void;
   onEdgesDelete: (edges: Edge[]) => void;
@@ -47,6 +48,9 @@ interface TaskFlowCanvasProps {
   onAddExit?: () => void;
   allowTaskCreation?: boolean;
   allowPaste?: boolean;
+  /** Subflows that can be placed from the pane context menu. */
+  subflowChoices?: Array<{ id: number; name: string }>;
+  onAddSubflow?: (subflowId: number, position: XYPosition) => void;
 }
 
 const TaskFlowCanvas = ({
@@ -54,6 +58,7 @@ const TaskFlowCanvas = ({
   edges,
   nodeTypes,
   onNodesChange,
+  onNodeDragStop,
   onConnect,
   onReconnect,
   onEdgesDelete,
@@ -79,6 +84,8 @@ const TaskFlowCanvas = ({
   onAddExit,
   allowTaskCreation,
   allowPaste,
+  subflowChoices,
+  onAddSubflow,
 }: TaskFlowCanvasProps) => (
   <div
     ref={containerRef}
@@ -89,6 +96,7 @@ const TaskFlowCanvas = ({
       edges={edges}
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
+      onNodeDragStop={onNodeDragStop}
       onConnect={onConnect}
       onReconnect={onReconnect}
       onEdgesDelete={onEdgesDelete}
@@ -131,6 +139,8 @@ const TaskFlowCanvas = ({
         onAddExit={onAddExit}
         allowTaskCreation={allowTaskCreation}
         allowPaste={allowPaste}
+        subflowChoices={subflowChoices}
+        onAddSubflow={onAddSubflow}
       />
     ) : null}
   </div>

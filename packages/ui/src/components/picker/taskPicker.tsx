@@ -51,7 +51,12 @@ export function TaskPicker({
   const groups = useMemo(
     () =>
       buildTaskPickerGroups(
-        tasks,
+        // Boundary rows route a placed subflow and are not real choices.
+        tasks.filter(
+          (task) =>
+            (task as { subflowInstanceId?: number | null })
+              .subflowInstanceId == null,
+        ),
         (subflowsData?.subflows ?? []).flatMap((subflow) =>
           subflow != null && subflow.id != null
             ? [

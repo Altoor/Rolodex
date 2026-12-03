@@ -94,3 +94,67 @@ export const IMPORT_SUBFLOW = gql(/* GraphQL */ `
     }
   }
 `);
+
+export const CREATE_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
+  mutation CreateSubflowInstance(
+    $subflowId: Int!
+    $name: String
+    $positionX: Float
+    $positionY: Float
+  ) {
+    createSubflowInstance(
+      subflowId: $subflowId
+      name: $name
+      positionX: $positionX
+      positionY: $positionY
+    ) {
+      id
+      subflowId
+      name
+      positionX
+      positionY
+      entryTaskId
+      entryTemplateTaskId
+      exits
+    }
+  }
+`);
+
+export const DELETE_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
+  mutation DeleteSubflowInstance($id: Int!) {
+    deleteSubflowInstance(id: $id)
+  }
+`);
+
+export const UPDATE_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
+  mutation UpdateSubflowInstance(
+    $id: Int!
+    $name: String
+    $positionX: Float
+    $positionY: Float
+  ) {
+    updateSubflowInstance(
+      id: $id
+      name: $name
+      positionX: $positionX
+      positionY: $positionY
+    ) {
+      id
+      name
+      positionX
+      positionY
+    }
+  }
+`);
+
+export const FORK_SUBFLOW = gql(/* GraphQL */ `
+  mutation ForkSubflow($id: Int!, $name: String) {
+    forkSubflow(id: $id, name: $name) {
+      id
+      name
+      key
+      version
+      definition
+    }
+  }
+`);

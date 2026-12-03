@@ -11,6 +11,8 @@ export const SUBFLOWS = gql(/* GraphQL */ `
       inputMappings
       outputMappings
       maxDepth
+      sourceKey
+      customized
       createdAt
       updatedAt
     }
@@ -37,5 +39,22 @@ export const SUBFLOW = gql(/* GraphQL */ `
 export const SUBFLOW_DEFINITION = gql(/* GraphQL */ `
   query SubflowDefinition($id: Int!) {
     subflowDefinition(id: $id)
+  }
+`);
+
+export const SUBFLOW_INSTANCES = gql(/* GraphQL */ `
+  query GetSubflowInstances {
+    subflowInstances {
+      id
+      subflowId
+      name
+      positionX
+      positionY
+      entryTaskId
+      entryTemplateTaskId
+      exits
+      createdAt
+      updatedAt
+    }
   }
 `);

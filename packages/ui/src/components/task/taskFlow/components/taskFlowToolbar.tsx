@@ -1,4 +1,4 @@
-import { Pencil, Plus, Ungroup } from "lucide-react";
+import { GitFork, Pencil, Plus, Ungroup } from "lucide-react";
 import { Button } from "#components/ui/button";
 import {
   Select,
@@ -32,6 +32,8 @@ interface TaskFlowToolbarProps {
   onSubflowChange: (subflowId: number | null) => void;
   onRenameSubflow?: () => void;
   onDissolveSubflow?: () => void;
+  /** Present only while editing a standard template. */
+  onForkSubflow?: () => void;
   onSubflowImported?: (subflowId: number) => void;
 }
 
@@ -46,6 +48,7 @@ const TaskFlowToolbar = ({
   onSubflowChange,
   onRenameSubflow,
   onDissolveSubflow,
+  onForkSubflow,
   onSubflowImported,
 }: TaskFlowToolbarProps) => (
   <div className="flex flex-wrap items-center gap-2">
@@ -100,6 +103,16 @@ const TaskFlowToolbar = ({
         }
       >
         Rename <Pencil />
+      </Button>
+    ) : null}
+
+    {activeSubflowId != null && onForkSubflow ? (
+      <Button
+        variant="outline"
+        onClick={onForkSubflow}
+        title="Create an independent copy of this standard that no longer updates with it"
+      >
+        Create new subflow <GitFork />
       </Button>
     ) : null}
 

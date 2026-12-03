@@ -220,6 +220,31 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5a. Reusable subflow instances
+
+**Status:** `🟢 Done` — branch: `feature/subflow-instances` — merge into `feature/standard-flow-files` first
+**Depends on:** `feature/standard-flow-files` (stacked)
+
+- [x] Materialize each seeded standard's definition into real `tasks` rows using
+      its deterministic negative id block, so tasks can run and render.
+- [x] Add `subflowInstances`, per-instance boundary task rows, and
+      `queuedTasks.subflowInstanceId`; entry/exit boundary rows carry the run
+      into and out of the shared template.
+- [x] Allow multiple placements of the same template anywhere on the main flow.
+      All placements share the template's task rows, so editing the template
+      updates every instance immediately.
+- [x] Add "Add subflow" to the task-queue canvas right-click menu, listing the
+      shared subflow library.
+- [x] Fork a standard from its editor with "Create new subflow", producing an
+      independent copy with its own negative task id block that never
+      propagates to existing instances.
+- [x] Hide template and boundary rows from task pickers, and keep customized
+      copies untouched when the standard sync runs.
+- [x] Add tests for instance placement, shared editing, forking, and the
+      parent/instance edge mapping.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
