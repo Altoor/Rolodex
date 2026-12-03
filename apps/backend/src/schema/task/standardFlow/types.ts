@@ -137,6 +137,8 @@ export const StandardFlowPublishResultRef = builder
         resolve: (result) => result.version,
       }),
       created: t.exposeBoolean("created"),
+      filePath: t.exposeString("filePath", { nullable: true }),
+      fileWarning: t.exposeString("fileWarning", { nullable: true }),
       applied: t.field({
         type: "JSON",
         nullable: true,

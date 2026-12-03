@@ -862,6 +862,7 @@ const TaskFlow = ({
             ? () => handleDissolveSubflow(currentSubflowId)
             : undefined
         }
+        onSubflowImported={setActiveSubflowId}
       />
       <TaskFlowCanvas
         nodes={allNodes}

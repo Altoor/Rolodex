@@ -76,6 +76,8 @@ export const PUBLISH_STANDARD_FLOW_FROM_SUBFLOW = gql(/* GraphQL */ `
       applyToUsers: $applyToUsers
     ) {
       created
+      filePath
+      fileWarning
       flow {
         key
         name

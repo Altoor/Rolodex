@@ -10,10 +10,23 @@ import {
   type AppDatabase,
 } from "@repo/db";
 import {
-  BUILT_IN_STANDARD_FLOWS,
   orderCatalogByReferences,
+  standardFileToCatalogEntry,
   type StandardCatalogEntry,
 } from "./catalog";
+import {
+  configuredStandardFlowsDir,
+  readStandardFlowFiles,
+  standardFileToContent,
+  writeStandardFlowFile,
+} from "../subflow/subflow-transfer/standard-file";
+import {
+  subflowRefsFromDefinition,
+  type SubflowDefinitionFile,
+} from "../subflow/subflow-transfer/types";
+import {
+  exportSubflowFile,
+} from "../subflow/subflow-transfer/export-import";
 import {
   contentFromSubflow,
   flowContentHash,
@@ -81,12 +94,30 @@ function newestVersion(
 }
 
 /**
- * Inserts any built-in catalog entries and versions that are missing. Existing
- * rows and versions are never changed, so an administrator's published version
- * and every copy's provenance stay valid across deploys.
+ * Reads `standard-flows/*.json` and inserts any missing catalog entries and
+ * versions. Existing rows and versions are never edited, so an administrator's
+ * published version and every copy's provenance stay valid across deploys.
+ *
+ * File-managed entries that disappeared from the repository are retired: their
+ * seeded copies become ordinary subflows (no data loss) and their tombstones
+ * are cleared, so re-adding the file seeds them again.
+ *
+ * Returns conflicts for files whose `definitionVersion` already exists with
+ * different content (the author forgot to bump the version).
  */
-export async function ensureStandardCatalog(): Promise<void> {
-  const entries = orderCatalogByReferences(BUILT_IN_STANDARD_FLOWS);
+export async function ensureStandardCatalog(): Promise<string[]> {
+  const files = await readStandardFlowFiles();
+  if (files == null) {
+    console.warn(
+      `Standard flows: no standards directory found at ${configuredStandardFlowsDir()}; leaving the catalog untouched.`,
+    );
+    return [];
+  }
+
+  const entries = orderCatalogByReferences(
+    files.map(standardFileToCatalogEntry),
+  );
+  const conflicts: string[] = [];
 
   for (const entry of entries) {
     const [flow] = await db
@@ -96,24 +127,34 @@ export async function ensureStandardCatalog(): Promise<void> {
         name: entry.name,
         description: entry.description,
         kind: entry.kind,
+        managedBy: "file",
       })
       .onConflictDoUpdate({
         target: standardFlows.key,
-        set: { updatedAt: new Date() },
+        set: {
+          name: entry.name,
+          description: entry.description,
+          kind: entry.kind,
+          managedBy: "file",
+          updatedAt: new Date(),
+        },
       })
       .returning();
 
     if (!flow) continue;
 
     const existing = await db
-      .select({ version: standardFlowVersions.version })
+      .select({
+        version: standardFlowVersions.version,
+        contentHash: standardFlowVersions.contentHash,
+      })
       .from(standardFlowVersions)
       .where(eq(standardFlowVersions.standardFlowId, flow.id));
-    const existingVersions = new Set(existing.map((row) => row.version));
+    const existingVersions = new Map(
+      existing.map((row) => [row.version, row.contentHash]),
+    );
 
     for (const version of entry.versions) {
-      if (existingVersions.has(version.version)) continue;
-
       const content: FlowContent = {
         key: entry.key,
         name: version.name,
@@ -122,6 +163,18 @@ export async function ensureStandardCatalog(): Promise<void> {
         outputMappings: version.outputMappings ?? [],
         maxDepth: version.maxDepth ?? 5,
       };
+      const hash = flowContentHash(content);
+      const knownHash = existingVersions.get(version.version);
+
+      if (knownHash != null) {
+        if (knownHash !== hash) {
+          conflicts.push(
+            `Standard flow "${entry.key}" v${version.version} already exists with different content. ` +
+              `Bump definitionVersion to publish the change.`,
+          );
+        }
+        continue;
+      }
 
       await db
         .insert(standardFlowVersions)
@@ -133,7 +186,7 @@ export async function ensureStandardCatalog(): Promise<void> {
           inputMappings: content.inputMappings,
           outputMappings: content.outputMappings,
           maxDepth: content.maxDepth,
-          contentHash: flowContentHash(content),
+          contentHash: hash,
           notes: version.notes ?? "",
         })
         .onConflictDoNothing({
@@ -144,6 +197,43 @@ export async function ensureStandardCatalog(): Promise<void> {
         });
     }
   }
+
+  // Retire file-managed standards that were removed from the repository.
+  const fileKeys = new Set(entries.map((entry) => entry.key));
+  const managed = await db
+    .select({ id: standardFlows.id, key: standardFlows.key })
+    .from(standardFlows)
+    .where(eq(standardFlows.managedBy, "file"));
+
+  for (const flow of managed) {
+    if (fileKeys.has(flow.key)) continue;
+
+    await db.transaction(async (tx) => {
+      // Keep the seeded copy as a normal subflow so user work is never lost.
+      await tx
+        .update(subflows)
+        .set({
+          sourceKey: null,
+          sourceVersion: null,
+          sourceContentHash: null,
+          customized: false,
+          dismissedVersion: null,
+        })
+        .where(eq(subflows.sourceKey, flow.key));
+
+      await tx
+        .delete(standardFlowSuppressions)
+        .where(eq(standardFlowSuppressions.sourceKey, flow.key));
+
+      await tx.delete(standardFlows).where(eq(standardFlows.id, flow.id));
+    });
+
+    console.info(
+      `Standard flows: retired "${flow.key}" (file removed); seeded copies kept as normal subflows.`,
+    );
+  }
+
+  return conflicts;
 }
 
 async function loadCatalog(
@@ -302,9 +392,8 @@ async function resolveSeedOwner(executor: Executor): Promise<number | null> {
 export async function syncStandardFlows(
   options: { ensureCatalog?: boolean } = {},
 ): Promise<StandardFlowSyncResult> {
-  if (options.ensureCatalog !== false) {
-    await ensureStandardCatalog();
-  }
+  const catalogConflicts =
+    options.ensureCatalog !== false ? await ensureStandardCatalog() : [];
 
   return db.transaction(async (tx) => {
     await tx.execute(
@@ -337,7 +426,7 @@ export async function syncStandardFlows(
       updated: 0,
       skippedCustomized: 0,
       upToDate: 0,
-      conflicts: [],
+      conflicts: [...catalogConflicts],
     };
 
     // Nothing to seed until the first account exists. The catalog itself is
@@ -742,6 +831,8 @@ export interface PublishStandardFlowInput {
   notes?: string | null;
   publishedBy: number;
   applyToUsers?: boolean;
+  /** "file" when the publish also wrote `standard-flows/<key>.json`. */
+  managedBy?: "file" | "admin";
 }
 
 export interface PublishStandardFlowResult {
@@ -749,6 +840,10 @@ export interface PublishStandardFlowResult {
   version: StandardVersionRow;
   created: boolean;
   sync?: StandardFlowSyncResult;
+  /** Repository file written by a subflow publish, when available. */
+  filePath?: string;
+  /** Set when the file could not be written (for example a read-only image). */
+  fileWarning?: string;
 }
 
 /** Admin-only publish path. Creates a new immutable version for a catalog key. */
@@ -785,6 +880,7 @@ export async function publishStandardFlowVersion(
           name: input.name?.trim() || key,
           description: input.description ?? "",
           kind: kind ?? "subflow",
+          managedBy: input.managedBy ?? "admin",
         })
         .returning();
       if (!created) {
@@ -800,6 +896,7 @@ export async function publishStandardFlowVersion(
           name: input.name?.trim() || flow.name,
           description: input.description ?? flow.description,
           kind: kind ?? flow.kind,
+          managedBy: input.managedBy ?? flow.managedBy,
           updatedAt: new Date(),
         })
         .where(eq(standardFlows.id, flow.id))
@@ -877,19 +974,94 @@ export async function publishStandardFlowFromSubflow(
     });
   }
 
-  return publishStandardFlowVersion({
-    key: options.key?.trim() || subflow.sourceKey || subflow.key,
-    name: options.name?.trim() || subflow.name,
+  const key = normaliseKey(
+    options.key?.trim() || subflow.sourceKey || subflow.key,
+  );
+  if (!key) {
+    throw new GraphQLError("A standard flow key is required.", {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+
+  const latest = await latestCatalogVersion(key);
+  const name = options.name?.trim() || subflow.name;
+
+  // Reuse the user-facing export format so the committed file is exactly what
+  // a user downloads from "Export subflow". The file is the source of truth:
+  // the catalog version is derived from it, so manual edits and publishes hash
+  // the same content.
+  const exported = (await exportSubflowFile(
+    subflowId,
+  )) as unknown as SubflowDefinitionFile;
+  const { exportedAt: _exportedAt, ...exportedBody } = exported;
+
+  const baseFile: SubflowDefinitionFile = {
+    ...exportedBody,
+    key,
+    name,
+    definitionVersion: latest?.version ?? 1,
     description: options.description ?? "",
     kind: "subflow",
-    definition: subflow.definition,
-    inputMappings: subflow.inputMappings,
-    outputMappings: subflow.outputMappings,
+    notes: options.notes ?? `Published from subflow ${subflow.id}.`,
     maxDepth: subflow.maxDepth,
+    subflowRefs: subflowRefsFromDefinition(subflow.definition),
+  };
+  const content = standardFileToContent(baseFile, key);
+  const unchanged =
+    latest != null && latest.contentHash === flowContentHash(content);
+  const version = latest ? (unchanged ? latest.version : latest.version + 1) : 1;
+
+  let filePath: string | undefined;
+  let fileWarning: string | undefined;
+  let managedBy: "file" | "admin" = "admin";
+
+  // Publishing unchanged content is a no-op; never rewrite the repository file
+  // in that case (it would churn notes/metadata for no reason).
+  if (!unchanged) {
+    try {
+      filePath = await writeStandardFlowFile({ ...baseFile, definitionVersion: version });
+      managedBy = "file";
+    } catch (err) {
+      fileWarning = `Published to the database, but could not write ${key}.json: ${
+        err instanceof Error ? err.message : String(err)
+      }`;
+      console.warn(`Standard flows: ${fileWarning}`);
+    }
+  }
+
+  const result = await publishStandardFlowVersion({
+    key,
+    name: content.name,
+    description: options.description ?? "",
+    kind: "subflow",
+    definition: content.definition,
+    inputMappings: content.inputMappings,
+    outputMappings: content.outputMappings,
+    maxDepth: content.maxDepth,
     notes: options.notes ?? `Published from subflow ${subflow.id}.`,
     publishedBy: adminUserId,
     applyToUsers: options.applyToUsers,
+    managedBy,
   });
+
+  return { ...result, filePath, fileWarning };
+}
+
+async function latestCatalogVersion(
+  key: string,
+): Promise<StandardVersionRow | null> {
+  const [flow] = await db
+    .select({ id: standardFlows.id })
+    .from(standardFlows)
+    .where(eq(standardFlows.key, key))
+    .limit(1);
+  if (!flow) return null;
+
+  const versions = await db
+    .select()
+    .from(standardFlowVersions)
+    .where(eq(standardFlowVersions.standardFlowId, flow.id));
+  return newestVersion(versions);
 }
 
 export async function getCatalogFlows(): Promise<CatalogFlowWithLatest[]> {
@@ -914,7 +1086,8 @@ export async function getCatalogVersions(
     .orderBy(standardFlowVersions.version);
 }
 
-/** Used by tests and docs to assert stable seed references. */
-export function builtInCatalogKeys(): string[] {
-  return BUILT_IN_STANDARD_FLOWS.map((entry) => entry.key);
+/** Catalog keys currently provided by the repository files. */
+export async function standardCatalogFileKeys(): Promise<string[]> {
+  const files = await readStandardFlowFiles();
+  return (files ?? []).map((entry) => entry.key);
 }

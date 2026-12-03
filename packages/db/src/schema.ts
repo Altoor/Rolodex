@@ -604,6 +604,16 @@ export const appSettings = pgTable("appSettings", {
  */
 export const standardFlowKind = pgEnum("standardFlowKind", ["subflow", "flow"]);
 
+/**
+ * Where a catalog entry comes from. File-managed entries are reconciled
+ * against `standard-flows/*.json` on every startup; admin-published entries
+ * live only in the database and are never removed by the file sync.
+ */
+export const standardFlowManagedBy = pgEnum("standardFlowManagedBy", [
+  "file",
+  "admin",
+]);
+
 export const standardFlows = pgTable("standardFlows", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   /** Stable, slug-like catalog key. Never change it after publishing. */
@@ -611,6 +621,8 @@ export const standardFlows = pgTable("standardFlows", {
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   kind: standardFlowKind("kind").default("subflow").notNull(),
+  /** File-managed entries are seeded from the repository and reconciled. */
+  managedBy: standardFlowManagedBy("managedBy").default("admin").notNull(),
   createdAt: timestamp("createdAt", { withTimezone: true })
     .defaultNow()
     .notNull(),

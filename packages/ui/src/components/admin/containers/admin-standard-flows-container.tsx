@@ -62,11 +62,14 @@ export function AdminStandardFlowsContainer() {
         },
       });
       const published = result.data?.publishStandardFlowFromSubflow;
+      const file =
+        published?.filePath != null ? ` Wrote ${published.filePath}.` : "";
       setMessage(
         published?.created
-          ? `Published ${published.flow?.key ?? "standard flow"} v${published.version?.version ?? "?"}.`
-          : "That content is already the current standard version.",
+          ? `Published ${published.flow?.key ?? "standard flow"} v${published.version?.version ?? "?"}.${file}`
+          : `That content is already the current standard version.${file}`,
       );
+      if (published?.fileWarning) setError(published.fileWarning);
       setNotes("");
     } catch (err) {
       setError(err);

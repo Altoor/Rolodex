@@ -11,6 +11,7 @@ import {
 import { TaskPicker } from "#components/picker/taskPicker";
 import type { FlowTask } from "../taskFlowTypes";
 import TaskTransfer from "./taskTransfer";
+import { SubflowTransfer } from "./subflowTransfer";
 
 const MAIN_FLOW_VALUE = "__main__";
 
@@ -31,6 +32,7 @@ interface TaskFlowToolbarProps {
   onSubflowChange: (subflowId: number | null) => void;
   onRenameSubflow?: () => void;
   onDissolveSubflow?: () => void;
+  onSubflowImported?: (subflowId: number) => void;
 }
 
 const TaskFlowToolbar = ({
@@ -44,6 +46,7 @@ const TaskFlowToolbar = ({
   onSubflowChange,
   onRenameSubflow,
   onDissolveSubflow,
+  onSubflowImported,
 }: TaskFlowToolbarProps) => (
   <div className="flex flex-wrap items-center gap-2">
     <span className="text-sm text-muted-foreground">First task</span>
@@ -106,7 +109,11 @@ const TaskFlowToolbar = ({
       </Button>
     ) : null}
 
-    <div className="ml-auto">
+    <div className="ml-auto flex flex-wrap items-center gap-2">
+      <SubflowTransfer
+        activeSubflowId={activeSubflowId}
+        onImported={onSubflowImported}
+      />
       <TaskTransfer />
     </div>
   </div>
