@@ -338,6 +338,20 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5g. Task-flow actions hook split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 414-line `taskFlow/hooks/useTaskFlowActions.ts` into a 60-line
+      composition hook plus shared mutations, the relationship writer, task CRUD
+      actions, edge actions, and the insert-on-edge action.
+- [x] Move the created-task → subflow-member snapshot mapping into
+      `services/taskSnapshot` and cover it with unit tests.
+- [x] Keep every callback name, confirmation prompt, mutation variable, and
+      cache update unchanged.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
