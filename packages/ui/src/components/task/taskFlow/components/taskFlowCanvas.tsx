@@ -30,6 +30,10 @@ interface TaskFlowCanvasProps {
   onNodeClick: (event: React.MouseEvent, node: CanvasNode) => void;
   onNodeDoubleClick: (event: React.MouseEvent, node: CanvasNode) => void;
   onNodeContextMenu: (event: React.MouseEvent, node: CanvasNode) => void;
+  onSelectionContextMenu?: (
+    event: React.MouseEvent,
+    nodes: CanvasNode[],
+  ) => void;
   onEdgeContextMenu: (event: React.MouseEvent, edge: Edge) => void;
   onPaneContextMenu: (event: MouseEvent | React.MouseEvent) => void;
   onInit: (instance: ReactFlowInstance<CanvasNode, Edge>) => void;
@@ -66,6 +70,7 @@ const TaskFlowCanvas = ({
   onNodeClick,
   onNodeDoubleClick,
   onNodeContextMenu,
+  onSelectionContextMenu,
   onEdgeContextMenu,
   onPaneContextMenu,
   onInit,
@@ -104,6 +109,7 @@ const TaskFlowCanvas = ({
       onNodeClick={onNodeClick}
       onNodeDoubleClick={onNodeDoubleClick}
       onNodeContextMenu={onNodeContextMenu}
+      onSelectionContextMenu={onSelectionContextMenu}
       onEdgeContextMenu={onEdgeContextMenu}
       onPaneContextMenu={onPaneContextMenu}
       onPaneClick={onCloseContextMenu}

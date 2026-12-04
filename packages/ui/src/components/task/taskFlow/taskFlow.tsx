@@ -912,6 +912,21 @@ const TaskFlow = ({
     [allNodes, onNodeContextMenu, onSelectTaskId, setNodes],
   );
 
+  // React Flow draws a selection overlay over lasso-selected nodes, so node
+  // right-clicks are swallowed. The overlay reports its selected nodes here;
+  // treat them exactly like a shift-click multi-selection.
+  const handleSelectionContextMenu = useCallback(
+    (event: React.MouseEvent, nodes: CanvasNode[]) => {
+      const taskIds = nodes
+        .filter((node) => !isSubflowNode(node) && !isBoundaryNode(node))
+        .map((node) => Number(node.id))
+        .filter((id) => Number.isFinite(id));
+      if (taskIds.length === 0) return;
+      onNodeContextMenu(event, taskIds);
+    },
+    [onNodeContextMenu],
+  );
+
   // Canvas deletion is scoped to what was selected: deleting an instance only
   // removes that placement, while a legacy collapsed subflow node is removed
   // for real. The subflow view keeps its separate Dissolve action.
@@ -1073,6 +1088,7 @@ const TaskFlow = ({
         onNodeClick={onNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
         onNodeContextMenu={handleNodeContextMenu}
+        onSelectionContextMenu={handleSelectionContextMenu}
         onEdgeContextMenu={onEdgeContextMenu}
         onPaneContextMenu={onPaneContextMenu}
         onInit={(instance) => {
