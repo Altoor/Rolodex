@@ -310,6 +310,20 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5e. Standard-flow updates split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 333-line `standard-flow-updates.tsx` into a 66-line container,
+      `useStandardFlowUpdates` (query/mutations/actions), the updates card and
+      row, and the review dialog plus its content view.
+- [x] Move update filtering into a pure `pendingStandardFlowUpdates` helper and
+      cover its review/version filtering with unit tests.
+- [x] Keep `StandardFlowUpdates` as the stable export consumed by the task
+      queue page; behavior and UI are unchanged.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
