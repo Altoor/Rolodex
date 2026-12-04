@@ -274,7 +274,7 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
-### 5c. Standard-flow service split
+### 5c. Backend service splits
 
 **Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
 
@@ -282,8 +282,12 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
       `catalog-store`, `materialize`, `sync`, `review`, and `publish`.
 - [x] Keep `service.ts` as a stable public barrel so GraphQL resolvers and other
       backend imports do not change.
+- [x] Split the 701-line `subflow/template-tasks.ts` into a `template-tasks/`
+      module: `definitions`, `materialize`, `delete`, and `task-sync`.
+- [x] Keep a `template-tasks/index.ts` barrel so existing `./template-tasks`
+      imports continue to resolve unchanged.
 - [x] Preserve existing behavior; type checks, lint, and the full test suite
-      pass after the move.
+      pass after both moves.
 
 ---
 
