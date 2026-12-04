@@ -366,6 +366,25 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5i. Task-flow container split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Reduce the 1152-line `taskFlow/taskFlow.tsx` to a 427-line container
+      that composes hooks and the existing canvas/toolbar organisms.
+- [x] Extract the derived graph model into `services/taskFlowModel` plus
+      `useTaskFlowModel` (visible tasks, layout, choices, subflow resolvers),
+      with unit tests for filtering, root selection, and subflow targets.
+- [x] Extract canvas node stores and edge flattening into
+      `useTaskFlowNodeSets`, definition editing into
+      `useSubflowDefinitionActions`, context-menu actions into
+      `useTaskFlowContextActions`, and canvas interactions plus clipboard
+      shortcuts into `useTaskFlowCanvasEvents`.
+- [x] Add the presentational `TaskFlowTransferStatus` molecule for
+      export/paste/error notices.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
