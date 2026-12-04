@@ -1,6 +1,6 @@
 import { GraphQLError } from "graphql";
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
-import { db, fileEntries, getAppSettings, queuedTasks } from "@repo/db";
+import { db, fileEntries, getAppSettings, queuedTasks, tasks } from "@repo/db";
 import { accessibleFileEntryCondition } from "@repo/tools/tools/file/services/access";
 import { toFileEntryRef } from "@repo/tools/tools/file/services/dto";
 import { getUserRootFolderId } from "@repo/tools/tools/file/services/user-roots";
@@ -23,6 +23,38 @@ export interface CreateQueuedTaskInput {
    * original run's attachments instead of uploading new files.
    */
   toolState?: Record<string, unknown>[] | null;
+}
+
+/**
+ * Input nodes are entry-only markers, so a run started from one begins at the
+ * task it links to. Follows chained inputs and rejects empty or cyclic links.
+ */
+async function resolveInputEntryTask(taskId: number): Promise<number> {
+  let current = taskId;
+  const seen = new Set<number>();
+
+  while (!seen.has(current)) {
+    seen.add(current);
+    const [row] = await db
+      .select({ type: tasks.type, fallbackTaskId: tasks.fallbackTaskId })
+      .from(tasks)
+      .where(eq(tasks.id, current))
+      .limit(1);
+    if (!row || row.type !== "input") return current;
+
+    if (row.fallbackTaskId == null) {
+      throw new GraphQLError(
+        "This input node has no linked next task, so the run cannot start.",
+        { extensions: { code: "BAD_USER_INPUT" } },
+      );
+    }
+    current = row.fallbackTaskId;
+  }
+
+  throw new GraphQLError(
+    "Input nodes link in a loop without reaching a runnable task.",
+    { extensions: { code: "BAD_USER_INPUT" } },
+  );
 }
 
 async function loadContextEntries(
@@ -106,6 +138,10 @@ export async function createQueuedTask(
 
   // Drafts are private to their owner; never execute another user's draft.
   await assertTaskVisible(userId, resolvedTaskId);
+  const startTaskId = await resolveInputEntryTask(resolvedTaskId);
+  if (startTaskId !== resolvedTaskId) {
+    await assertTaskVisible(userId, startTaskId);
+  }
 
   let files: Awaited<ReturnType<typeof loadContextEntries>> = [];
   let folders: Awaited<ReturnType<typeof loadContextEntries>> = [];
@@ -133,11 +169,11 @@ export async function createQueuedTask(
     userId,
     mode: "standard",
     state: input.state,
-    startTaskId: resolvedTaskId,
+    startTaskId,
   });
 
   const queuedTask = {
-    taskId: resolvedTaskId,
+    taskId: startTaskId,
     state: input.state,
     toolState,
     depth: 0,

@@ -43,6 +43,7 @@ interface TaskFlowCanvasProps {
   onInsertOnEdge: (edge: Edge) => void;
   onDeleteEdge: (edge: Edge) => void;
   onAddAtPosition: (position: XYPosition) => void;
+  onAddInput?: (position: XYPosition) => void;
   onCopyTasks: (taskIds: number[]) => void;
   onExportTasks: (taskIds: number[]) => void;
   onDeleteTasks: (taskIds: number[]) => void;
@@ -80,6 +81,7 @@ const TaskFlowCanvas = ({
   onInsertOnEdge,
   onDeleteEdge,
   onAddAtPosition,
+  onAddInput,
   onCopyTasks,
   onExportTasks,
   onDeleteTasks,
@@ -136,6 +138,7 @@ const TaskFlowCanvas = ({
         onInsertOnEdge={onInsertOnEdge}
         onDeleteEdge={onDeleteEdge}
         onAddAtPosition={onAddAtPosition}
+        onAddInput={onAddInput}
         onCopyTasks={onCopyTasks}
         onExportTasks={onExportTasks}
         onDeleteTasks={onDeleteTasks}

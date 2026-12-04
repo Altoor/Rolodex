@@ -86,6 +86,7 @@ export interface QueuedTaskRow {
 export interface LandingTask {
   id: number | null;
   name: string | null;
+  type?: string | null;
 }
 
 export interface LandingRun {

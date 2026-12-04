@@ -309,6 +309,7 @@ const TaskFlow = ({
   const {
     handleDeleteTask,
     handleDeleteTasks,
+    handleRenameTask,
     handleCreateTask,
     insertTaskOnEdge,
     addTaskAtPosition,
@@ -344,6 +345,7 @@ const TaskFlow = ({
     selectedTaskId,
     pendingPositions,
     onTaskDelete: handleDeleteTask,
+    onTaskRename: handleRenameTask,
     positions: layoutPositions,
   });
 
@@ -792,6 +794,23 @@ const TaskFlow = ({
     [addCreatedTaskToSubflow, addTaskAtPosition, closeContextMenu],
   );
 
+  const handleAddInputAtPosition = useCallback(
+    async (position: XYPosition) => {
+      closeContextMenu();
+      const created = await addTaskAtPosition(position, {
+        type: "input",
+        name: `Input ${tasks.length + 1}`,
+      });
+      addCreatedTaskToSubflow(created);
+    },
+    [
+      addCreatedTaskToSubflow,
+      addTaskAtPosition,
+      closeContextMenu,
+      tasks.length,
+    ],
+  );
+
   const handleCreateTaskInContext = useCallback(async () => {
     const created = await handleCreateTask();
     addCreatedTaskToSubflow(created);
@@ -1100,6 +1119,7 @@ const TaskFlow = ({
         onInsertOnEdge={handleInsertOnEdge}
         onDeleteEdge={handleDeleteEdge}
         onAddAtPosition={handleAddAtPosition}
+        onAddInput={handleAddInputAtPosition}
         onCopyTasks={handleCopyTasks}
         onExportTasks={handleExportTasks}
         onDeleteTasks={handleDeleteTasksFromMenu}

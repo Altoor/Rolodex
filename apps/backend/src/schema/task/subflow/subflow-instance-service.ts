@@ -110,33 +110,37 @@ export function templateEntryTaskId(
   const list = definitionTasks(definition);
   if (list.length === 0) return null;
 
+  // Input markers are entry-only and must never become the subflow's
+  // canonical entry task themselves.
+  const candidates = list.filter(
+    (task) => task.type !== "input" && typeof task.id === "number",
+  );
+  if (candidates.length === 0) return null;
+
   const explicit =
     definition != null && typeof definition === "object"
       ? (definition as Record<string, unknown>).entryTaskId
       : null;
   if (
     typeof explicit === "number" &&
-    list.some((task) => task.id === explicit)
+    candidates.some((task) => task.id === explicit)
   ) {
     return explicit;
   }
 
-  const ids = new Set(
-    list
-      .map((task) => task.id)
-      .filter((id): id is number => typeof id === "number"),
-  );
+  const ids = new Set(candidates.map((task) => task.id as number));
   const hasIncoming = new Set<number>();
   for (const task of list) {
+    // An input marker feeding a task does not make that task an internal
+    // successor; the marker is a separate start point.
+    if (task.type === "input") continue;
     for (const target of outgoingIds(task)) {
       if (target !== task.id && ids.has(target)) hasIncoming.add(target);
     }
   }
 
-  const candidate = list.find(
-    (task) => typeof task.id === "number" && !hasIncoming.has(task.id),
-  );
-  return typeof candidate?.id === "number" ? candidate.id : (typeof list[0]?.id === "number" ? list[0].id : null);
+  const candidate = candidates.find((task) => !hasIncoming.has(task.id as number)) ?? candidates[0];
+  return typeof candidate?.id === "number" ? candidate.id : null;
 }
 
 /** Named exits for an instance, including the legacy single-output case. */
@@ -182,10 +186,18 @@ export function templateExits(
     }
   }
   const exitTasks = list.filter(
-    (task) => typeof task.id === "number" && !hasOutgoing.has(task.id),
+    (task) =>
+      task.type !== "input" &&
+      typeof task.id === "number" &&
+      !hasOutgoing.has(task.id),
   );
+  const lastNonInput = [...list]
+    .reverse()
+    .find(
+      (task) => task.type !== "input" && typeof task.id === "number",
+    );
   const preferred =
-    exitTasks.find(canUseFallback) ?? exitTasks[0] ?? list[list.length - 1];
+    exitTasks.find(canUseFallback) ?? exitTasks[0] ?? lastNonInput;
   if (typeof preferred?.id !== "number") return [];
   return [
     {

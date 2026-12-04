@@ -3,7 +3,7 @@ import { Tool } from "../../tool";
 import { getToolDefinition } from "@repo/tools";
 
 export const TaskType = builder.enumType("TaskType", {
-  values: ["decision", "textPrompt", "tool", "userDecision"],
+  values: ["decision", "textPrompt", "tool", "userDecision", "input"],
 });
 
 export const UserDecisionType = builder.enumType("UserDecisionType", {

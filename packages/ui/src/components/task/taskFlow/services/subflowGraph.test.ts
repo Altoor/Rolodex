@@ -162,6 +162,29 @@ describe("getSubflowEntryTaskId", () => {
 
     expect(getSubflowEntryTaskId(definition)).toBe(12);
   });
+
+  it("ignores input markers as the entry task", () => {
+    const definition = subflow(1, [
+      nestedTask(9, { type: "input", fallbackTaskId: 11 }),
+      nestedTask(11, { fallbackTaskId: 12 }),
+      nestedTask(12),
+    ]).definition;
+
+    expect(getSubflowEntryTaskId(definition)).toBe(11);
+  });
+
+  it("ignores an explicit entry that points at an input marker", () => {
+    const definition: SubflowDefinition = {
+      ...subflow(1, [
+        nestedTask(9, { type: "input", fallbackTaskId: 11 }),
+        nestedTask(11, { fallbackTaskId: 12 }),
+        nestedTask(12),
+      ]).definition,
+      entryTaskId: 9,
+    };
+
+    expect(getSubflowEntryTaskId(definition)).toBe(11);
+  });
 });
 
 describe("getSubflowExitTaskId", () => {
@@ -180,6 +203,16 @@ describe("getSubflowExitTaskId", () => {
       nestedTask(11, { toolKey: "if", onTrueTaskId: 12, onFalseTaskId: 12 }),
       nestedTask(12),
       nestedTask(13),
+    ]).definition;
+
+    expect(getSubflowExitTaskId(definition)).toBe(12);
+  });
+
+  it("ignores input markers when choosing an exit", () => {
+    const definition = subflow(1, [
+      nestedTask(9, { type: "input" }),
+      nestedTask(11, { fallbackTaskId: 12 }),
+      nestedTask(12),
     ]).definition;
 
     expect(getSubflowExitTaskId(definition)).toBe(12);

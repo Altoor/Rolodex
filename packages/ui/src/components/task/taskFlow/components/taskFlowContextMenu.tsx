@@ -1,4 +1,4 @@
-import { ClipboardPaste, Copy, Download, FolderPlus, LogOut, Plus, Trash2 } from "lucide-react";
+import { ClipboardPaste, Copy, Download, FolderPlus, LogIn, LogOut, Plus, Trash2 } from "lucide-react";
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { ReactNode } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
@@ -10,6 +10,8 @@ interface TaskFlowContextMenuProps {
   onInsertOnEdge: (edge: Edge) => void;
   onDeleteEdge: (edge: Edge) => void;
   onAddAtPosition: (position: XYPosition) => void;
+  /** Adds an entry-only input marker at the pane position. */
+  onAddInput?: (position: XYPosition) => void;
   onCopyTasks: (taskIds: number[]) => void;
   onExportTasks: (taskIds: number[]) => void;
   onDeleteTasks: (taskIds: number[]) => void;
@@ -62,6 +64,7 @@ const TaskFlowContextMenu = ({
   onInsertOnEdge,
   onDeleteEdge,
   onAddAtPosition,
+  onAddInput,
   onCopyTasks,
   onExportTasks,
   onDeleteTasks,
@@ -136,6 +139,14 @@ const TaskFlowContextMenu = ({
                 }}
               >
                 {menu.kind === "edge" ? "Add task between" : "Add task here"}
+              </MenuItem>
+            ) : null}
+            {allowTaskCreation && onAddInput && menu.kind === "pane" ? (
+              <MenuItem
+                icon={<LogIn className="size-4 text-emerald-600" />}
+                onSelect={() => onAddInput(menu.position)}
+              >
+                Add input
               </MenuItem>
             ) : null}
             {onAddSubflow &&

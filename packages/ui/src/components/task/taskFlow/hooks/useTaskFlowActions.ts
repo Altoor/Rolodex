@@ -189,6 +189,15 @@ export function useTaskFlowActions({
     [handleDeleteTasks],
   );
 
+  const handleRenameTask = useCallback(
+    (taskId: number, name: string) => {
+      const next = name.trim();
+      if (next.length === 0) return;
+      void updateTask({ variables: { id: taskId, name: next } });
+    },
+    [updateTask],
+  );
+
   // Connecting an output to another task's input updates the relationship.
   // Edges to/from a collapsed subflow are translated to the subflow's entry or
   // exit task so the relationship is real and survives collapse/expand.
@@ -370,11 +379,14 @@ export function useTaskFlowActions({
 
   // Create a task at a specific canvas position (right-click empty space).
   const addTaskAtPosition = useCallback(
-    async (position: XYPosition) => {
+    async (
+      position: XYPosition,
+      options: { type?: TaskType; name?: string } = {},
+    ) => {
       const { data } = await createTask({
         variables: {
-          name: `New Task ${tasks.length + 1}`,
-          type: "decision" as TaskType,
+          name: options.name ?? `New Task ${tasks.length + 1}`,
+          type: (options.type ?? "decision") as TaskType,
         },
       });
       const createdTask = data?.createTask ?? null;
@@ -390,6 +402,7 @@ export function useTaskFlowActions({
   return {
     handleDeleteTask,
     handleDeleteTasks,
+    handleRenameTask,
     handleCreateTask,
     insertTaskOnEdge,
     addTaskAtPosition,

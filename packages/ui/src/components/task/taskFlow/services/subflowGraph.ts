@@ -108,20 +108,31 @@ export function getSubflowEntryTaskId(
   const tasks = definition?.tasks ?? [];
   if (tasks.length === 0) return null;
 
+  // Input markers are entry-only start points, not the subflow's canonical
+  // entry task.
+  const candidates = tasks.filter((task) => task.type !== "input");
+  if (candidates.length === 0) return null;
+
   const explicit = definition?.entryTaskId;
-  if (explicit != null && tasks.some((task) => task.id === explicit)) {
+  if (explicit != null && candidates.some((task) => task.id === explicit)) {
     return explicit;
   }
 
-  const ids = new Set(tasks.map((task) => task.id));
+  const ids = new Set(candidates.map((task) => task.id));
   const hasIncoming = new Set<number>();
   for (const task of tasks) {
+    // A marker feeding a task does not make that task an internal successor.
+    if (task.type === "input") continue;
     for (const target of nestedOutgoingIds(task)) {
       if (target !== task.id && ids.has(target)) hasIncoming.add(target);
     }
   }
 
-  return (tasks.find((task) => !hasIncoming.has(task.id)) ?? tasks[0]!).id;
+  return (
+    candidates.find((task) => !hasIncoming.has(task.id))?.id ??
+    candidates[0]?.id ??
+    null
+  );
 }
 
 /**
@@ -147,9 +158,14 @@ export function getSubflowExitTaskId(
     }
   }
 
-  const exits = tasks.filter((task) => !hasOutgoing.has(task.id));
-  const preferred = exits.find(canUseFallback) ?? exits[0] ?? tasks[tasks.length - 1]!;
-  return preferred.id;
+  const exits = tasks.filter(
+    (task) => task.type !== "input" && !hasOutgoing.has(task.id),
+  );
+  const lastNonInput = [...tasks]
+    .reverse()
+    .find((task) => task.type !== "input");
+  const preferred = exits.find(canUseFallback) ?? exits[0] ?? lastNonInput;
+  return preferred?.id ?? null;
 }
 
 /**

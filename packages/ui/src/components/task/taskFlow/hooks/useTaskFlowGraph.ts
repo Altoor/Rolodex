@@ -13,6 +13,7 @@ interface UseTaskFlowGraphArgs {
   selectedTaskId?: number;
   pendingPositions: { current: Map<number, XYPosition> };
   onTaskDelete: (taskId: number) => void;
+  onTaskRename?: (taskId: number, name: string) => void;
   /** Pre-computed layout. Lets the canvas lay out hidden subflow members too. */
   positions?: Map<number, XYPosition>;
 }
@@ -25,6 +26,7 @@ export function useTaskFlowGraph({
   selectedTaskId,
   pendingPositions,
   onTaskDelete,
+  onTaskRename,
   positions: providedPositions,
 }: UseTaskFlowGraphArgs) {
   const [nodes, setNodes, onNodesChange] = useNodesState<TaskFlowNode>([]);
@@ -78,6 +80,7 @@ export function useTaskFlowGraph({
         fannedOutTaskIds,
         keepPreviousPositions,
         onTaskDelete,
+        onTaskRename,
       });
     });
   }, [
@@ -86,6 +89,7 @@ export function useTaskFlowGraph({
     effectiveRootId,
     selectedTaskId,
     onTaskDelete,
+    onTaskRename,
     pendingPositions,
     providedPositions,
     setNodes,

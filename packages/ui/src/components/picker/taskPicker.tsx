@@ -21,13 +21,19 @@ interface TaskPickerProps {
   triggerClassName?: string;
   disabled?: boolean;
   loading?: boolean;
+  /**
+   * Hide input markers. Target pickers use this because an input is an
+   * entry-only start point and cannot receive a branch edge.
+   */
+  excludeInputs?: boolean;
   createNewLabel?: string;
   onCreateNew?: () => void;
 }
 
 /**
- * Task picker with subflows grouped first and their tasks underneath. Tasks
- * that are not encapsulated stay in a trailing "Tasks" group.
+ * Task picker with input markers pinned first, subflows and their tasks next,
+ * and tasks that are not encapsulated in a trailing "Tasks" group. All
+ * non-input groups are collapsible.
  */
 export function TaskPicker({
   label,
@@ -43,6 +49,7 @@ export function TaskPicker({
   triggerClassName,
   disabled,
   loading,
+  excludeInputs = false,
   createNewLabel = "Create new task",
   onCreateNew,
 }: TaskPickerProps) {
@@ -55,7 +62,8 @@ export function TaskPicker({
         tasks.filter(
           (task) =>
             (task as { subflowInstanceId?: number | null })
-              .subflowInstanceId == null,
+              .subflowInstanceId == null &&
+            (!excludeInputs || task.type !== "input"),
         ),
         (subflowsData?.subflows ?? []).flatMap((subflow) =>
           subflow != null && subflow.id != null
@@ -71,7 +79,7 @@ export function TaskPicker({
             : [],
         ),
       ),
-    [tasks, subflowsData],
+    [tasks, subflowsData, excludeInputs],
   );
 
   return (
@@ -84,7 +92,9 @@ export function TaskPicker({
       title={title ?? "Choose a task"}
       description={
         description ??
-        "Search tasks and subflows. Recently used and favorite tasks stay at the top."
+        (excludeInputs
+          ? "Expand a subflow or the task list to see more choices."
+          : "Inputs stay at the top. Expand a subflow or the task list to see more choices.")
       }
       placeholder={placeholder}
       noneOption={noneOption}

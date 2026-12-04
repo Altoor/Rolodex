@@ -249,6 +249,31 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5b. Entry input markers
+
+**Status:** `🟢 Done` — branch: `feature/subflow-instances` — stacked on 5a
+
+- [x] Add an `input` task type (database enum + GraphQL enum) that acts as an
+      entry-only start marker: one outgoing link, no incoming handle.
+- [x] Add "Add input" to the pane context menu on the main flow and inside the
+      subflow editor. Input nodes use the emerald Enter-node styling and are
+      renamable inline.
+- [x] Keep the virtual subflow Enter boundary as the canonical entry; input
+      markers are additional named start points and never become the computed
+      entry or exit task.
+- [x] Resolve a run started from an input to the linked task before queueing, so
+      the marker itself is never executed. Chain inputs safely and reject empty
+      or cyclic links.
+- [x] Pin every main-flow and subflow input at the top of the shared task
+      picker, emphasize its name/type, and collapse all other subflow/task
+      groups into accordions. Search and type filters expand matching groups.
+- [x] Exclude input markers from branch, switch, user-decision, and assisted
+      target pickers because they cannot receive an edge.
+- [x] Add tests for picker grouping and for entry/exit detection with input
+      markers present.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first

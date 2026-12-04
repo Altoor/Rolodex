@@ -191,6 +191,7 @@ export const TaskType = pgEnum("TaskType", [
   "textPrompt",
   "tool",
   "userDecision",
+  "input",
 ]);
 
 export const toolOutputTypeEnum = pgEnum("ToolOutputType", [

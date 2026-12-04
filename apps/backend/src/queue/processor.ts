@@ -13,7 +13,7 @@ import {
   hasPrioritizedExclusiveStep,
   resetRunningSteps,
 } from "./step-store";
-import { loadSubflowInstance } from "./subflow-boundary";
+import { loadSubflowInstance, resolveNextTarget } from "./subflow-boundary";
 import type { QueuedRow, TaskRow } from "./types";
 
 // A single in-process guard: only one queue loop runs at a time. A wake-up
@@ -267,6 +267,40 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
             : "Subflow exit has no next task — run finished",
       },
       "left subflow",
+    );
+    return;
+  }
+
+  // Input nodes are entry-only markers. When a run is started from one, it
+  // continues from the linked task instead of treating the marker as work.
+  if (task.type === "input") {
+    const target = await resolveNextTarget(row, task.id, task.fallbackTaskId);
+    if (target != null) {
+      await enqueueStep({
+        taskId: target.taskId,
+        subflowInstanceId: target.subflowInstanceId,
+        state: row.state,
+        toolState: row.toolState,
+        depth: row.depth + 1,
+        parentQueuedTaskId: row.id,
+        runId: row.runId,
+        queued_by: row.queued_by,
+        model: row.model,
+        decisionModel: row.decisionModel,
+      });
+    }
+    await finishStep(
+      row.id,
+      "completed",
+      {
+        branch: target != null ? "result" : "none",
+        nextTaskId: target?.taskId ?? null,
+        summary:
+          target != null
+            ? "Passed through input"
+            : "Input has no next task — run finished",
+      },
+      target != null ? "passed through input" : "input has no next task",
     );
     return;
   }

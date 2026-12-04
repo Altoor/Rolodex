@@ -46,7 +46,8 @@ export type TaskType =
   | 'decision'
   | 'textPrompt'
   | 'tool'
-  | 'userDecision';
+  | 'userDecision'
+  | 'input';
 
 export type ToolOutputType =
   | 'foreach'
