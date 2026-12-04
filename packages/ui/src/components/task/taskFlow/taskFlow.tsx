@@ -1041,8 +1041,9 @@ const TaskFlow = ({
         onDeleteSubflow={
           currentSubflowId != null
             ? () => {
-                handleDeleteSubflow(currentSubflowId);
-                setActiveSubflowId(null);
+                if (handleDeleteSubflow(currentSubflowId)) {
+                  setActiveSubflowId(null);
+                }
               }
             : undefined
         }

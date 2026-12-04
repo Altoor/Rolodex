@@ -276,16 +276,17 @@ export function useSubflowState({
    * are removed. Member tasks are never dissolved back onto the parent flow.
    */
   const handleDeleteSubflow = useCallback(
-    (id: number, options: { confirm?: boolean } = {}) => {
+    (id: number, options: { confirm?: boolean } = {}): boolean => {
       if (options.confirm !== false && typeof window !== "undefined") {
         const confirmed = window.confirm(
           "Delete this subflow and its tasks? This cannot be undone.",
         );
-        if (!confirmed) return;
+        if (!confirmed) return false;
       }
       void deleteSubflowMutation({
         variables: { id },
       });
+      return true;
     },
     [deleteSubflowMutation],
   );
