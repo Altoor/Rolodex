@@ -21,6 +21,9 @@ export const TASKS = gql(/* GraphQL */ `
       userDecisionConfig
       canRunInParallel
       prioritize
+      subflowInstanceId
+      subflowBoundaryRole
+      subflowBoundaryExitId
       tool {
         key
         name
@@ -85,6 +88,9 @@ export const GET_TASK = gql(/* GraphQL */ `
       userDecisionConfig
       canRunInParallel
       prioritize
+      subflowInstanceId
+      subflowBoundaryRole
+      subflowBoundaryExitId
       tool {
         key
         name

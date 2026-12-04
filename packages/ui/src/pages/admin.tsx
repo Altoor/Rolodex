@@ -3,6 +3,7 @@
 import { AuthGate } from "../components/auth/auth-gate";
 import { useAuth } from "../components/auth/auth-provider";
 import { AdminUsersContainer } from "#components/admin/containers/admin-users-container";
+import { AdminStandardFlowsContainer } from "#components/admin/containers/admin-standard-flows-container";
 import { EmptyState } from "#components/feedback/empty-state";
 import { PageContainer } from "#components/layout/page-container";
 import { PageHeader } from "#components/layout/page-header";
@@ -26,7 +27,10 @@ function AdminPageContent() {
       />
 
       {user?.isAdmin ? (
-        <AdminUsersContainer />
+        <div className="flex flex-col gap-6">
+          <AdminUsersContainer />
+          <AdminStandardFlowsContainer />
+        </div>
       ) : (
         <EmptyState
           title="Administrator access required"

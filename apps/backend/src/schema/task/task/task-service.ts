@@ -14,6 +14,7 @@ import {
   loadVisibleTask,
   taskNotFound,
 } from "./task-visibility";
+import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
 
 /** Returns the provided value when defined, otherwise the stored fallback. */
 function keepOrSet<T>(provided: T | undefined, fallback: T): T {
@@ -97,6 +98,11 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     input.joinTaskId,
   ]);
 
+  // Boundary rows are internal routing placeholders (type "tool" without a
+  // real tool key). Their only editable field is the link to the next task, so
+  // they must not be validated as executable tools.
+  const isBoundaryRow = task.subflowBoundaryRole != null;
+
   const nextType = (input.type ?? task.type) as TaskType;
   const nextToolKey = keepOrSet(input.toolKey, task.toolKey);
   const nextToolConfig = keepOrSet(input.toolConfig, task.toolConfig);
@@ -126,21 +132,23 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
   const nextCanRunInParallel = input.canRunInParallel ?? task.canRunInParallel;
   const nextPrioritize = input.prioritize ?? task.prioritize;
 
-  await assertValidTaskConfig({
-    type: nextType,
-    toolKey: nextToolKey,
-    toolConfig: nextToolConfig,
-    toolOutputType: nextToolOutputType,
-    onTrueTaskId: nextOnTrueTaskId,
-    onFalseTaskId: nextOnFalseTaskId,
-    joinTaskId: nextJoinTaskId,
-    model: nextModel,
-    decisionModel: nextDecisionModel,
-    decisionStateConfig: nextDecisionStateConfig,
-    forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
-    userDecisionType: nextUserDecisionType,
-    userDecisionConfig: nextUserDecisionConfig,
-  }, userId);
+  if (!isBoundaryRow) {
+    await assertValidTaskConfig({
+      type: nextType,
+      toolKey: nextToolKey,
+      toolConfig: nextToolConfig,
+      toolOutputType: nextToolOutputType,
+      onTrueTaskId: nextOnTrueTaskId,
+      onFalseTaskId: nextOnFalseTaskId,
+      joinTaskId: nextJoinTaskId,
+      model: nextModel,
+      decisionModel: nextDecisionModel,
+      decisionStateConfig: nextDecisionStateConfig,
+      forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
+      userDecisionType: nextUserDecisionType,
+      userDecisionConfig: nextUserDecisionConfig,
+    }, userId);
+  }
 
   const taskDto = {
     name: input.name ?? task.name,
@@ -170,6 +178,12 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     .set(taskDto)
     .where(eq(tasks.id, input.id))
     .returning();
+
+  // A task inside a reusable template is shared by every instance. Keep the
+  // template snapshot in sync and mark a standard copy customized so the
+  // standard sync never overwrites the edit.
+  await refreshTemplateDefinitionForTask(input.id);
+
   return updated;
 }
 
@@ -257,6 +271,9 @@ export async function deleteTask(
   }
 
   await db.delete(tasks).where(eq(tasks.id, id));
+
+  // Remove the task from any template that embedded it.
+  await refreshTemplateDefinitionForTask(id);
 
   return "successfully deleted task";
 }

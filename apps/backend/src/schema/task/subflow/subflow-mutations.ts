@@ -8,6 +8,7 @@ import {
   cloneSubflow,
   createSubflow,
   deleteSubflow,
+  dissolveSubflow,
   updateSubflow,
   validateSubflowDefinition,
 } from "./subflow-service";
@@ -84,8 +85,20 @@ builder.mutationType({
         id: t.arg.int({ required: true }),
       },
       resolve: async (_root, { id }, ctx) => {
-        requireUserId(ctx);
-        return deleteSubflow(id);
+        const userId = requireUserId(ctx);
+        return deleteSubflow(id, userId);
+      },
+    }),
+
+    /** Removes the container but leaves its member tasks on the parent flow. */
+    dissolveSubflow: t.field({
+      type: "String",
+      args: {
+        id: t.arg.int({ required: true }),
+      },
+      resolve: async (_root, { id }, ctx) => {
+        const userId = requireUserId(ctx);
+        return dissolveSubflow(id, userId);
       },
     }),
 

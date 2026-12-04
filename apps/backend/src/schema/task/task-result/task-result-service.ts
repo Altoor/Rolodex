@@ -2,6 +2,7 @@ import { GraphQLError } from "graphql";
 import { eq } from "drizzle-orm";
 import { db, taskResults } from "@repo/db";
 import { assertTaskVisible } from "../task/task-visibility";
+import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
 
 export type TaskResultType = "choice" | "noul" | "score";
 
@@ -50,6 +51,7 @@ export async function createTaskResult(
   };
 
   const [created] = await db.insert(taskResults).values(taskResult).returning();
+  await refreshTemplateDefinitionForTask(input.taskId);
   return created;
 }
 
@@ -98,6 +100,7 @@ export async function updateTaskResult(
     .set(taskResultDto)
     .where(eq(taskResults.id, input.id))
     .returning();
+  await refreshTemplateDefinitionForTask(taskResultDto.taskId);
   return updated;
 }
 
@@ -118,6 +121,7 @@ export async function deleteTaskResult(
   await assertTaskVisible(userId, taskResult.taskId);
 
   await db.delete(taskResults).where(eq(taskResults.id, id));
+  await refreshTemplateDefinitionForTask(taskResult.taskId);
 
   return "successfully deleted task";
 }

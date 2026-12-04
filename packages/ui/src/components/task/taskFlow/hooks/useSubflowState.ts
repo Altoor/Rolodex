@@ -2,17 +2,28 @@ import { useCallback, useMemo } from "react";
 import type { XYPosition } from "@xyflow/react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { TASKS } from "@repo/queries/tasks/task-queries";
-import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
+import {
+  SUBFLOWS,
+  SUBFLOW_INSTANCES,
+} from "@repo/queries/tasks/subflow-queries";
+import { STANDARD_FLOWS } from "@repo/queries/tasks/standard-flow-queries";
 import {
   CREATE_SUBFLOW,
+  CREATE_SUBFLOW_INSTANCE,
+  CREATE_STANDARD_SUBFLOW_INSTANCE,
   DELETE_SUBFLOW,
+  DELETE_SUBFLOW_INSTANCE,
+  DISSOLVE_SUBFLOW,
+  UPDATE_SUBFLOW_INSTANCE,
   CLONE_SUBFLOW,
+  FORK_SUBFLOW,
   UPDATE_SUBFLOW,
 } from "@repo/queries/tasks/subflow-mutations";
 import type { FlowTask } from "../taskFlowTypes";
 import type {
   SubflowDefinition,
   SubflowExit,
+  SubflowInstanceRow,
   SubflowNestedTask,
   SubflowNode,
   SubflowRow,
@@ -38,12 +49,44 @@ export function useSubflowState({
   selectedTaskIds,
 }: UseSubflowStateArgs) {
   const { data, loading } = useQuery(SUBFLOWS);
+  const { data: instanceData, loading: instancesLoading } =
+    useQuery(SUBFLOW_INSTANCES);
+  const { data: catalogData } = useQuery(STANDARD_FLOWS);
 
   const subflows = useMemo<SubflowRow[]>(
     () =>
       ((data as { subflows?: (SubflowRow | null)[] | null })?.subflows ?? [])
         .filter((sf): sf is SubflowRow => sf != null),
     [data],
+  );
+
+  /** Published standards, including keys whose library copy was deleted. */
+  const standards = useMemo<Array<{ key: string; name: string }>>(
+    () =>
+      (
+        (catalogData as
+          | {
+              standardFlows?:
+                | Array<{ key?: string | null; name?: string | null } | null>
+                | null;
+            }
+          | undefined)?.standardFlows ?? []
+      ).flatMap((flow) =>
+        flow?.key != null
+          ? [{ key: flow.key, name: flow.name ?? flow.key }]
+          : [],
+      ),
+    [catalogData],
+  );
+
+  const instances = useMemo<SubflowInstanceRow[]>(
+    () =>
+      (
+        (instanceData as
+          | { subflowInstances?: (SubflowInstanceRow | null)[] | null }
+          | undefined)?.subflowInstances ?? []
+      ).filter((instance): instance is SubflowInstanceRow => instance != null),
+    [instanceData],
   );
 
   // Encapsulation hides the member tasks, so both the subflow list and the
@@ -57,11 +100,36 @@ export function useSubflowState({
   });
 
   const [deleteSubflowMutation] = useMutation(DELETE_SUBFLOW, {
-    refetchQueries: [SUBFLOWS, TASKS],
+    refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [dissolveSubflowMutation] = useMutation(DISSOLVE_SUBFLOW, {
+    refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS],
   });
 
   const [cloneSubflowMutation] = useMutation(CLONE_SUBFLOW, {
     refetchQueries: [SUBFLOWS],
+  });
+
+  const [forkSubflowMutation] = useMutation(FORK_SUBFLOW, {
+    refetchQueries: [SUBFLOWS, TASKS],
+  });
+
+  const [createInstanceMutation] = useMutation(CREATE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [createStandardInstanceMutation] = useMutation(
+    CREATE_STANDARD_SUBFLOW_INSTANCE,
+    { refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS] },
+  );
+
+  const [deleteInstanceMutation] = useMutation(DELETE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [updateInstanceMutation] = useMutation(UPDATE_SUBFLOW_INSTANCE, {
+    refetchQueries: [SUBFLOW_INSTANCES],
   });
 
   /**
@@ -209,22 +277,43 @@ export function useSubflowState({
   );
 
   /**
-   * Dissolving removes the container only: the member tasks are real tasks and
-   * return to the parent flow, so no task data is lost.
+   * Deletes a subflow for real: its instances, member tasks, and definition
+   * are removed. Member tasks are never dissolved back onto the parent flow.
    */
-  const handleDissolveSubflow = useCallback(
-    (id: number) => {
-      if (typeof window !== "undefined") {
+  const handleDeleteSubflow = useCallback(
+    (id: number, options: { confirm?: boolean } = {}): boolean => {
+      if (options.confirm !== false && typeof window !== "undefined") {
         const confirmed = window.confirm(
-          "Dissolve this subflow? Its tasks will return to the parent flow.",
+          "Delete this subflow and its tasks? This cannot be undone.",
         );
-        if (!confirmed) return;
+        if (!confirmed) return false;
       }
       void deleteSubflowMutation({
         variables: { id },
       });
+      return true;
     },
     [deleteSubflowMutation],
+  );
+
+  /**
+   * Dissolves a subflow: the container and its placements disappear, while the
+   * member tasks stay on the parent flow.
+   */
+  const handleDissolveSubflow = useCallback(
+    (id: number, options: { confirm?: boolean } = {}): boolean => {
+      if (options.confirm !== false && typeof window !== "undefined") {
+        const confirmed = window.confirm(
+          "Dissolve this subflow? Its tasks will return to the parent flow.",
+        );
+        if (!confirmed) return false;
+      }
+      void dissolveSubflowMutation({
+        variables: { id },
+      });
+      return true;
+    },
+    [dissolveSubflowMutation],
   );
 
   const handleCloneSubflow = useCallback(
@@ -236,17 +325,80 @@ export function useSubflowState({
     [cloneSubflowMutation],
   );
 
+  /** Adds one placement of a template at the given canvas position. */
+  const handleAddSubflowInstance = useCallback(
+    async (subflowId: number, position: { x: number; y: number }) => {
+      const { data } = await createInstanceMutation({
+        variables: {
+          subflowId,
+          positionX: position.x,
+          positionY: position.y,
+        },
+      });
+      return data?.createSubflowInstance ?? null;
+    },
+    [createInstanceMutation],
+  );
+
+  const handleRemoveSubflowInstance = useCallback(
+    (id: number) => {
+      void deleteInstanceMutation({ variables: { id } });
+    },
+    [deleteInstanceMutation],
+  );
+
+  /** Places a catalog standard, restoring its library row if needed. */
+  const handleAddStandardSubflow = useCallback(
+    async (sourceKey: string, position: { x: number; y: number }) => {
+      const { data } = await createStandardInstanceMutation({
+        variables: {
+          sourceKey,
+          positionX: position.x,
+          positionY: position.y,
+        },
+      });
+      return data?.createStandardSubflowInstance ?? null;
+    },
+    [createStandardInstanceMutation],
+  );
+
+  const handleUpdateSubflowInstance = useCallback(
+    (id: number, input: { name?: string; positionX?: number; positionY?: number }) => {
+      void updateInstanceMutation({ variables: { id, ...input } });
+    },
+    [updateInstanceMutation],
+  );
+
+  /** Forks a template into an independent copy owned by the user. */
+  const handleForkSubflow = useCallback(
+    async (id: number, name?: string) => {
+      const { data } = await forkSubflowMutation({
+        variables: { id, ...(name != null ? { name } : {}) },
+      });
+      return data?.forkSubflow ?? null;
+    },
+    [forkSubflowMutation],
+  );
+
   return {
     subflows,
-    loading: loading,
+    standards,
+    instances,
+    loading: loading || instancesLoading,
     topLevelTasks,
     getTaskSubflowId,
     selectedTasksInSubflows,
     handleCreateSubflow,
     handleUpdateSubflow,
     handleRenameSubflow,
+    handleDeleteSubflow,
     handleDissolveSubflow,
     handleCloneSubflow,
+    handleAddSubflowInstance,
+    handleAddStandardSubflow,
+    handleRemoveSubflowInstance,
+    handleUpdateSubflowInstance,
+    handleForkSubflow,
   };
 }
 
@@ -261,6 +413,7 @@ export function buildSubflowNodes(
   onOpenSubflow: (id: number) => void,
   onRenameSubflow: (id: number, name: string) => void,
   onDissolveSubflow: (id: number) => void,
+  placedSubflowIds?: Set<number>,
 ): SubflowNode[] {
   const taskIds = new Set(allTasks.map((t) => t.id));
   const nodes: SubflowNode[] = [];
@@ -269,6 +422,8 @@ export function buildSubflowNodes(
 
   for (const sf of subflows) {
     if (!sf) continue;
+    // Subflows with placements are rendered per instance instead.
+    if (placedSubflowIds?.has(sf.id)) continue;
     const definition = sf.definition as SubflowDefinition | null;
     if (!definition?.tasks) continue;
 

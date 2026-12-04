@@ -5,7 +5,12 @@ import { parseDecisionStateConfig } from "./decision-state-config";
 import { assertTasksVisible } from "./task-visibility";
 
 export type TaskOutputType = "normal" | "foreach";
-export type TaskType = "decision" | "textPrompt" | "tool" | "userDecision";
+export type TaskType =
+  | "decision"
+  | "textPrompt"
+  | "tool"
+  | "userDecision"
+  | "input";
 export type DecisionType = "choice" | "noul" | "score";
 export type UserDecisionType = "yesNo" | "list" | "dropdown";
 export type UserDecisionOptionKind = "static" | "dynamic";
@@ -37,6 +42,8 @@ export function defaultCanRunInParallel(
   type: string,
   toolKey: string | null | undefined,
 ): boolean {
+  if (type === "input") return true;
+
   if (type === "tool") {
     return !(toolKey ? getToolDefinition(toolKey)?.usesModel : false);
   }
@@ -91,6 +98,9 @@ export async function assertValidTaskConfig(
   input: TaskConfigInput,
   userId: number,
 ): Promise<void> {
+  // Input markers are entry-only anchors; they carry no tool/model config.
+  if (input.type === "input") return;
+
   if (input.type === "tool") {
     await assertTasksVisible(userId, [
       input.onTrueTaskId,

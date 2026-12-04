@@ -11,6 +11,7 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   userDecision: "User decision",
   textPrompt: "Text prompt",
   tool: "Tool",
+  input: "Input",
 };
 
 export const DECISION_TYPE_LABELS: Record<string, string> = {
@@ -68,11 +69,14 @@ const toTaskItem = (
   name: taskName(task),
   groupId,
   groupLabel,
+  emphasized: task.type === "input",
 });
 
 /**
- * Builds picker groups with subflows first and their tasks underneath, followed
- * by tasks that are not part of any subflow.
+ * Builds picker groups with input markers pinned first, subflows and their
+ * tasks next, then tasks that are not part of any subflow. Input markers are
+ * the only non-collapsible task group so they stay visible while the rest of
+ * the picker is tucked away.
  */
 export function buildTaskPickerGroups(
   tasks: PickerTaskLike[],
@@ -81,6 +85,36 @@ export function buildTaskPickerGroups(
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const used = new Set<number>();
   const groups: PickerGroup[] = [];
+  const subflowNameByTask = new Map<number, string>();
+
+  for (const subflow of subflows) {
+    const name = subflow.name?.trim() || "Untitled subflow";
+    for (const id of subflowTaskIds(subflow.definition)) {
+      if (!subflowNameByTask.has(id)) subflowNameByTask.set(id, name);
+    }
+  }
+
+  const inputTasks = tasks.filter(
+    (task) => task.type === "input" && !used.has(task.id),
+  );
+  if (inputTasks.length > 0) {
+    const items = inputTasks.map((task) => {
+      used.add(task.id);
+      const item = toTaskItem(task, "inputs", "Inputs");
+      const subflowName = subflowNameByTask.get(task.id);
+      return subflowName == null
+        ? item
+        : { ...item, description: `Start point in ${subflowName}` };
+    });
+
+    groups.push({
+      id: "inputs",
+      label: "Inputs",
+      description: "Start points for a run",
+      items,
+      pinned: true,
+    });
+  }
 
   for (const subflow of subflows) {
     const groupLabel = `Subflow: ${subflow.name?.trim() || "Untitled subflow"}`;
@@ -107,6 +141,7 @@ export function buildTaskPickerGroups(
       label: groupLabel,
       description: details.join(" · "),
       items,
+      collapsible: true,
     });
   }
 
@@ -116,6 +151,7 @@ export function buildTaskPickerGroups(
       id: "tasks",
       label: "Tasks",
       items: topLevelTasks.map((task) => toTaskItem(task, "tasks", "Tasks")),
+      collapsible: true,
     });
   }
 

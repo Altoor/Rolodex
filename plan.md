@@ -187,18 +187,90 @@ hardcoded list of additive DDL.
 
 ### 5. Standard flow seeding and auto-update
 
-**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — merge into `feature/picker-modal` first
-**Depends on:** `feature/flow-encapsulation` + `feature/picker-modal`
+**Status:** `🟢 Done` — branch: `feature/standard-flow-seeding` — synced with main's shared subflow library
+**Depends on:** `feature/flow-encapsulation` + `feature/picker-modal` + main's shared subflow library
 
-- [ ] Seed a catalog of standard flows/subflows with stable keys and versions.
-- [ ] On update, add new standard flows and new versions without touching
-      user-created flows.
-- [ ] Track provenance and customization per flow (`sourceKey`,
-      `sourceVersion`, and a customized flag or content hash).
-- [ ] Never overwrite a customized flow; offer "review changes", "reset to
-      standard", or "keep mine".
-- [ ] Provide an admin/publish path for creating new standard versions.
-- [ ] Define how seeded flows reference encapsulated subflow versions.
+**Merge note:** main made subflows a shared library (globally unique keys,
+anyone can edit). Seeding now creates exactly one shared copy per standard
+flow, suppressions are global, and review/reset/keep act on the library copy.
+`ownerId` records the seeding account for attribution only.
+
+- [x] Seed a catalog of standard flows/subflows with stable keys and versions.
+      Built-in entries live in `standardFlow/catalog.ts`; publishing writes
+      immutable rows to `standardFlows` / `standardFlowVersions`.
+- [x] On update, add new standard flows and new versions without touching
+      manually created flows. Startup, sign-up, and the `syncStandardFlows`
+      mutation run the same idempotent, add-only sync.
+- [x] Track provenance and customization per library copy (`sourceKey`,
+      `sourceVersion`, `sourceContentHash`, `customized`, `dismissedVersion`).
+      Content hashes use canonical JSON and ignore the local key.
+- [x] Never overwrite a customized library copy; offer "review changes",
+      "reset to standard", or "keep mine". Customized copies are skipped by
+      auto-sync and surfaced in the task queue banner.
+- [x] Provide an admin/publish path for creating new standard versions.
+      Admins can publish raw definitions or publish one of their subflows and
+      optionally apply safe updates to the shared library copy.
+- [x] Define how seeded flows reference encapsulated subflow versions. Standard
+      definitions use `subflowRefs: [{ key, version }]` and task-level
+      `subflowKey` / `subflowVersion`; materialization resolves those to the
+      shared library copy and records the resolved id/version. Task ids in a
+      seeded definition are remapped to a negative, copy-scoped range so they
+      never collide with real tasks. Deleted seeded flows leave a suppression
+      tombstone and can be restored explicitly.
+
+---
+
+### 5a. Reusable subflow instances
+
+**Status:** `🟢 Done` — branch: `feature/subflow-instances` — merge into `feature/standard-flow-files` first
+**Depends on:** `feature/standard-flow-files` (stacked)
+
+- [x] Materialize each seeded standard's definition into real `tasks` rows using
+      its deterministic negative id block, so tasks can run and render.
+- [x] Add `subflowInstances`, per-instance boundary task rows, and
+      `queuedTasks.subflowInstanceId`; entry/exit boundary rows carry the run
+      into and out of the shared template.
+- [x] Allow multiple placements of the same template anywhere on the main flow.
+      All placements share the template's task rows, so editing the template
+      updates every instance immediately.
+- [x] Add "Add subflow" to the task-queue canvas right-click menu, listing the
+      shared subflow library and every published standard (restoring a deleted
+      library copy when it is placed again).
+- [x] Deleting a placement removes only that instance; the shared template and
+      its other placements are untouched. The subflow editor keeps a separate
+      Dissolve action that returns member tasks to the parent flow.
+- [x] Fork a standard from its editor with "Create new subflow", producing an
+      independent copy with its own negative task id block that never
+      propagates to existing instances.
+- [x] Hide template and boundary rows from task pickers, and keep customized
+      copies untouched when the standard sync runs.
+- [x] Add tests for instance placement, shared editing, forking, and the
+      parent/instance edge mapping.
+
+---
+
+### 5b. Entry input markers
+
+**Status:** `🟢 Done` — branch: `feature/subflow-instances` — stacked on 5a
+
+- [x] Add an `input` task type (database enum + GraphQL enum) that acts as an
+      entry-only start marker: one outgoing link, no incoming handle.
+- [x] Add "Add input" to the pane context menu on the main flow and inside the
+      subflow editor. Input nodes use the emerald Enter-node styling and are
+      renamable inline.
+- [x] Keep the virtual subflow Enter boundary as the canonical entry; input
+      markers are additional named start points and never become the computed
+      entry or exit task.
+- [x] Resolve a run started from an input to the linked task before queueing, so
+      the marker itself is never executed. Chain inputs safely and reject empty
+      or cyclic links.
+- [x] Pin every main-flow and subflow input at the top of the shared task
+      picker, emphasize its name/type, and collapse all other subflow/task
+      groups into accordions. Search and type filters expand matching groups.
+- [x] Exclude input markers from branch, switch, user-decision, and assisted
+      target pickers because they cannot receive an edge.
+- [x] Add tests for picker grouping and for entry/exit detection with input
+      markers present.
 
 ---
 

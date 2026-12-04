@@ -1,0 +1,48 @@
+{
+  "format": "rolodex-subflow",
+  "version": 1,
+  "name": "Reviewed summary",
+  "key": "standard-reviewed-summary",
+  "definitionVersion": 1,
+  "description": "A standard flow that composes the Quick summary subflow and adds a review step. It references the subflow by stable key, not by database id.",
+  "kind": "flow",
+  "notes": "Compose the quick summary building block.",
+  "tasks": [
+    {
+      "decisionId": null,
+      "fallbackTaskId": null,
+      "toolKey": "prompt",
+      "toolConfig": {
+        "prompt": "Review this summary and call out anything that sounds inaccurate:\n\n{{state}}",
+        "useToolState": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": false,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "id": 1,
+      "name": "Review the summary",
+      "type": "tool"
+    }
+  ],
+  "decisions": [],
+  "inputMappings": [],
+  "outputMappings": [],
+  "maxDepth": 5,
+  "subflowRefs": [
+    {
+      "key": "standard-quick-summary",
+      "version": 1
+    }
+  ]
+}

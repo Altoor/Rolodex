@@ -17,6 +17,8 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
     onOpen,
     onRename,
     onDissolve,
+    onRemoveInstance,
+    instanceId,
     subflowId,
   } = data;
 
@@ -108,14 +110,24 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onDissolve?.(subflowId);
+            if (instanceId != null && onRemoveInstance) {
+              onRemoveInstance(instanceId);
+            } else {
+              onDissolve?.(subflowId);
+            }
           }}
           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          title="Dissolve subflow and return its tasks to this flow"
-          aria-label="Dissolve subflow"
+          title={
+            instanceId != null
+              ? "Remove this instance (the shared subflow is kept)"
+              : "Dissolve subflow and return its tasks to this flow"
+          }
+          aria-label={
+            instanceId != null ? "Remove subflow instance" : "Dissolve subflow"
+          }
         >
           <Ungroup className="size-3.5" />
-          Dissolve
+          {instanceId != null ? "Remove" : "Dissolve"}
         </button>
       </div>
     </div>

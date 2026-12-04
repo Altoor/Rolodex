@@ -3,19 +3,24 @@ import type { FlowTask } from "../taskFlowTypes";
 import type {
   SubflowDefinition,
   SubflowExit,
+  SubflowInstanceRow,
   SubflowNestedTask,
   SubflowRow,
 } from "../subflowTypes";
 import {
   buildBoundaryEdges,
   buildCollapsedEdges,
+  buildInstanceEdges,
   buildSubflowBoundaryNodes,
+  buildSubflowInstanceNodes,
   buildTaskToSubflowMap,
   getSubflowEntryTaskId,
   getSubflowExitTaskId,
   getSubflowExits,
+  parseSubflowInstanceNodeId,
   parseSubflowNodeId,
   resolveSubflowExit,
+  subflowInstanceNodeId,
   subflowNodeId,
 } from "./subflowGraph";
 
@@ -157,6 +162,29 @@ describe("getSubflowEntryTaskId", () => {
 
     expect(getSubflowEntryTaskId(definition)).toBe(12);
   });
+
+  it("ignores input markers as the entry task", () => {
+    const definition = subflow(1, [
+      nestedTask(9, { type: "input", fallbackTaskId: 11 }),
+      nestedTask(11, { fallbackTaskId: 12 }),
+      nestedTask(12),
+    ]).definition;
+
+    expect(getSubflowEntryTaskId(definition)).toBe(11);
+  });
+
+  it("ignores an explicit entry that points at an input marker", () => {
+    const definition: SubflowDefinition = {
+      ...subflow(1, [
+        nestedTask(9, { type: "input", fallbackTaskId: 11 }),
+        nestedTask(11, { fallbackTaskId: 12 }),
+        nestedTask(12),
+      ]).definition,
+      entryTaskId: 9,
+    };
+
+    expect(getSubflowEntryTaskId(definition)).toBe(11);
+  });
 });
 
 describe("getSubflowExitTaskId", () => {
@@ -175,6 +203,16 @@ describe("getSubflowExitTaskId", () => {
       nestedTask(11, { toolKey: "if", onTrueTaskId: 12, onFalseTaskId: 12 }),
       nestedTask(12),
       nestedTask(13),
+    ]).definition;
+
+    expect(getSubflowExitTaskId(definition)).toBe(12);
+  });
+
+  it("ignores input markers when choosing an exit", () => {
+    const definition = subflow(1, [
+      nestedTask(9, { type: "input" }),
+      nestedTask(11, { fallbackTaskId: 12 }),
+      nestedTask(12),
     ]).definition;
 
     expect(getSubflowExitTaskId(definition)).toBe(12);
@@ -397,5 +435,146 @@ describe("subflow boundary", () => {
 
   it("omits the enter edge when there is no entry task", () => {
     expect(buildBoundaryEdges(7, definition, null, [])).toEqual([]);
+  });
+});
+
+describe("subflow instances", () => {
+  const template = subflow(100, [nestedTask(10, { fallbackTaskId: 11 }), nestedTask(11)], {
+    definition: {
+      format: "rolodex-tasks",
+      version: 1,
+      tasks: [nestedTask(10, { fallbackTaskId: 11 }), nestedTask(11)],
+      decisions: [],
+      entryTaskId: 10,
+      exits: [
+        { id: "out", name: "Out", sourceTaskId: 11, sourceHandle: null },
+      ],
+    },
+  });
+
+  function instance(
+    id: number,
+    entryTaskId: number,
+    exitTaskId: number,
+  ): SubflowInstanceRow {
+    return {
+      id,
+      subflowId: 100,
+      name: `Placement ${id}`,
+      positionX: id * 100,
+      positionY: id * 50,
+      entryTaskId,
+      entryTemplateTaskId: 10,
+      exits: [
+        {
+          id: "out",
+          name: "Out",
+          sourceTaskId: 11,
+          sourceHandle: null,
+          exitTaskId,
+        },
+      ],
+    };
+  }
+
+  it("round-trips an instance node id", () => {
+    expect(subflowInstanceNodeId(5)).toBe("subflow-instance:5");
+    expect(parseSubflowInstanceNodeId("subflow-instance:5")).toBe(5);
+    expect(parseSubflowInstanceNodeId("subflow:5")).toBeNull();
+  });
+
+  it("renders one node per placement of the same template", () => {
+    const nodes = buildSubflowInstanceNodes(
+      [template],
+      [instance(1, 50, 60), instance(2, 51, 61)],
+      { onOpen: () => {} },
+    );
+
+    expect(nodes.map((node) => node.id)).toEqual([
+      "subflow-instance:1",
+      "subflow-instance:2",
+    ]);
+    expect(nodes[0]).toMatchObject({
+      position: { x: 100, y: 50 },
+      data: {
+        subflowId: 100,
+        instanceId: 1,
+        name: "Placement 1",
+        exits: [{ id: "out", name: "Out", sourceTaskId: 11 }],
+      },
+    });
+  });
+
+  it("re-points parent edges at each instance's boundary rows", () => {
+    const tasks = [
+      task(1, { fallbackTaskId: 50 }),
+      task(50),
+      task(10, { fallbackTaskId: 11 }),
+      task(11),
+      task(60, { fallbackTaskId: 2 }),
+      task(2),
+      task(3, { fallbackTaskId: 51 }),
+      task(51),
+      task(61, { fallbackTaskId: 4 }),
+      task(4),
+    ];
+    const map = new Map([
+      [10, 100],
+      [11, 100],
+    ]);
+
+    const edges = buildInstanceEdges(tasks, map, new Map(), [
+      instance(1, 50, 60),
+      instance(2, 51, 61),
+    ]);
+
+    expect(edges).toEqual([
+      expect.objectContaining({
+        source: "1",
+        target: "subflow-instance:1",
+        targetHandle: "input",
+      }),
+      expect.objectContaining({
+        source: "subflow-instance:1",
+        sourceHandle: "exit:out",
+        target: "2",
+      }),
+      expect.objectContaining({
+        source: "3",
+        target: "subflow-instance:2",
+        targetHandle: "input",
+      }),
+      expect.objectContaining({
+        source: "subflow-instance:2",
+        sourceHandle: "exit:out",
+        target: "4",
+      }),
+    ]);
+    expect(edges.some((edge) => edge.source === "subflow:100")).toBe(false);
+  });
+
+  it("keeps legacy collapsed nodes for templates without placements", () => {
+    const tasks = [
+      task(10, { fallbackTaskId: 2 }),
+      task(11),
+      task(2),
+    ];
+    const map = new Map([
+      [10, 100],
+      [11, 100],
+    ]);
+    const exits = new Map<number, SubflowExit[]>([
+      [100, [{ id: "out", name: "Out", sourceTaskId: 10, sourceHandle: null }]],
+    ]);
+
+    const edges = buildInstanceEdges(tasks, map, exits, []);
+
+    expect(edges).toEqual([
+      expect.objectContaining({
+        source: "subflow:100",
+        sourceHandle: "exit:out",
+        target: "2",
+      }),
+    ]);
   });
 });

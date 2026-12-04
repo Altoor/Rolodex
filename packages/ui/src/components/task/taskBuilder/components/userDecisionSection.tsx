@@ -50,6 +50,7 @@ import { buildUserDecisionOptionVariables } from "../task-builder-service";
 interface TaskOption {
   id: number;
   name: string;
+  type?: string | null;
 }
 
 interface UserDecisionSectionProps {
@@ -225,6 +226,7 @@ const UserDecisionOptionEditor = ({
                     field.value != null ? String(field.value) : NO_BRANCH_TASK
                   }
                   tasks={tasks}
+                  excludeInputs
                   noneOption={{
                     value: NO_BRANCH_TASK,
                     label: "Stop run",

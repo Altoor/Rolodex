@@ -181,6 +181,21 @@ Administrators can promote or demote other accounts from the `/admin` page.
 The last administrator cannot be demoted, so installation access is never
 locked out. The Admin nav item and the `/settings` form are admin-only.
 
+## Standard flows
+
+Standard flows are versioned, installation-wide building blocks. They live as
+JSON files in `standard-flows/`, one file per flow, using the same format as a
+subflow export. On startup the backend seeds new files and safely updates copies
+that have not been customized; a customized copy is offered in **Task queue →
+Standard flow updates** for review instead of being overwritten.
+
+To publish a change, edit or build the flow in a checkout, use **Admin →
+Standard flows → Publish version**, then commit the generated
+`standard-flows/<key>.json` and ship the image. Users can also export any
+subflow to a file and import it on another installation from the task queue
+toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
+format, versioning rules, and how to remove a standard.
+
 ## Service settings
 
 The `/settings` page stores installation-wide endpoints in the singleton

@@ -11,6 +11,10 @@ import type { DecisionType, UserDecisionOptionKind } from "../../task/task-confi
 import { assertKeyUnique, normaliseKey } from "../subflow-service";
 import {
   FORMAT,
+  definitionFromFile,
+  subflowRefsFromDefinition,
+  type SubflowDefinitionFile,
+  type SubflowTask,
   VERSION,
 } from "./types";
 
@@ -95,6 +99,12 @@ export async function exportSubflowFile(
       prioritize: task.prioritize as boolean,
       userDecisionType: task.userDecisionType as string,
       userDecisionConfig: task.userDecisionConfig,
+      ...(typeof task.subflowKey === "string" && task.subflowKey
+        ? { subflowKey: task.subflowKey }
+        : {}),
+      ...(typeof task.subflowVersion === "number"
+        ? { subflowVersion: task.subflowVersion }
+        : {}),
       taskResults: ((task.taskResults as Array<Record<string, unknown>>) ?? []).map((r) => ({
         type: r.type as string,
         option: r.option as string | null,
@@ -133,6 +143,8 @@ export async function exportSubflowFile(
     outputMappings: subflow.outputMappings
       ? (subflow.outputMappings as Array<Record<string, unknown>>)
       : [],
+    maxDepth: subflow.maxDepth,
+    subflowRefs: subflowRefsFromDefinition(def),
   };
 }
 
@@ -268,17 +280,16 @@ export async function importSubflowFile(
       id: taskIdMap.get(task.id as number) ?? task.id,
     }));
 
-    const definition = {
-      format: "rolodex-tasks",
-      version: 1,
-      tasks: reimportedTasks,
+    const definition = definitionFromFile({
+      ...(file as unknown as SubflowDefinitionFile),
+      tasks: reimportedTasks as unknown as SubflowTask[],
       decisions: ((file.decisions as Array<Record<string, unknown>>) ?? []).map(
         (d) => ({
           ...d,
           id: taskIdMap.get(d.id as number) ?? (d.id as number),
         }),
-      ),
-    };
+      ) as SubflowDefinitionFile["decisions"],
+    });
 
     const [subflow] = await tx
       .insert(subflows)
@@ -289,7 +300,10 @@ export async function importSubflowFile(
         definition,
         inputMappings: (file.inputMappings as unknown[]) ?? [],
         outputMappings: (file.outputMappings as unknown[]) ?? [],
-        maxDepth: 5,
+        maxDepth:
+          typeof file.maxDepth === "number" && file.maxDepth > 0
+            ? file.maxDepth
+            : 5,
       })
       .returning({ id: subflows.id });
 
