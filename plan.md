@@ -274,6 +274,19 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5c. Standard-flow service split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 1,165-line `standardFlow/service.ts` into focused modules:
+      `catalog-store`, `materialize`, `sync`, `review`, and `publish`.
+- [x] Keep `service.ts` as a stable public barrel so GraphQL resolvers and other
+      backend imports do not change.
+- [x] Preserve existing behavior; type checks, lint, and the full test suite
+      pass after the move.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
