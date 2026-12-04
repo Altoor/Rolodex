@@ -166,10 +166,11 @@ export async function deleteSubflow(
       });
   }
 
-  // Remove placements and their boundary rows first; the template's shared
-  // tasks are only removed when they live in the template's negative id block.
+  // Remove placements and their boundary rows first, then the template's
+  // member tasks. Deleting a subflow is a real delete: no member task is left
+  // behind on the parent flow.
   await deleteInstancesForTemplate(id);
-  await deleteTemplateTasks(db, id);
+  await deleteTemplateTasks(db, id, existing.definition);
   await db.delete(subflows).where(eq(subflows.id, id));
   return "successfully deleted subflow";
 }

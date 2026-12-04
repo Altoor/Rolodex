@@ -15,7 +15,7 @@ import type { RefObject } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
 import { isValidConnection } from "../services/connection";
 import TaskFlowContextMenu from "./taskFlowContextMenu";
-import type { CanvasNode } from "../subflowTypes";
+import type { CanvasNode, SubflowChoice } from "../subflowTypes";
 
 interface TaskFlowCanvasProps {
   nodes: CanvasNode[];
@@ -49,8 +49,8 @@ interface TaskFlowCanvasProps {
   allowTaskCreation?: boolean;
   allowPaste?: boolean;
   /** Subflows that can be placed from the pane context menu. */
-  subflowChoices?: Array<{ id: number; name: string }>;
-  onAddSubflow?: (subflowId: number, position: XYPosition) => void;
+  subflowChoices?: SubflowChoice[];
+  onAddSubflow?: (choice: SubflowChoice, position: XYPosition) => void;
 }
 
 const TaskFlowCanvas = ({

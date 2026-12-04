@@ -8,6 +8,7 @@ import {
   getSubflowInstances,
   updateSubflowInstance,
 } from "./subflow-instance-service";
+import { createStandardSubflowInstance } from "../standardFlow/service";
 
 export const SubflowInstance = builder.drizzleObject("subflowInstances", {
   name: "SubflowInstance",
@@ -53,6 +54,25 @@ builder.mutationType({
       resolve: async (_query, _root, args, ctx) => {
         requireUserId(ctx);
         return createSubflowInstance(args.subflowId, {
+          name: args.name ?? null,
+          positionX: args.positionX ?? undefined,
+          positionY: args.positionY ?? undefined,
+        });
+      },
+    }),
+
+    /** Places a catalog standard, restoring it first if it was deleted. */
+    createStandardSubflowInstance: t.drizzleField({
+      type: SubflowInstance,
+      args: {
+        sourceKey: t.arg.string({ required: true }),
+        name: t.arg.string(),
+        positionX: t.arg.float(),
+        positionY: t.arg.float(),
+      },
+      resolve: async (_query, _root, args, ctx) => {
+        requireUserId(ctx);
+        return createStandardSubflowInstance(args.sourceKey, {
           name: args.name ?? null,
           positionX: args.positionX ?? undefined,
           positionY: args.positionY ?? undefined,

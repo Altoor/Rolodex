@@ -54,6 +54,7 @@ import {
   parseSubflowExitHandle,
   type CanvasNode,
   type SubflowBoundaryNode,
+  type SubflowChoice,
   type SubflowDefinition,
   type SubflowExit,
   type SubflowNestedTask,
@@ -107,12 +108,14 @@ const TaskFlow = ({
   });
   const {
     subflows,
+    standards,
     instances,
     handleCreateSubflow,
     handleUpdateSubflow,
     handleRenameSubflow,
-    handleDissolveSubflow,
+    handleDeleteSubflow,
     handleAddSubflowInstance,
+    handleAddStandardSubflow,
     handleRemoveSubflowInstance,
     handleUpdateSubflowInstance,
     handleForkSubflow,
@@ -137,7 +140,34 @@ const TaskFlow = ({
     [subflows],
   );
 
-  // A subflow can disappear (dissolved elsewhere); treat a stale id as the
+  /**
+   * Options for "Add subflow": every library row plus catalog standards whose
+   * library copy was deleted, so a standard can always be placed again.
+   */
+  const subflowChoices = useMemo<SubflowChoice[]>(() => {
+    const byKey = new Map<string, SubflowChoice>();
+    for (const subflow of subflows) {
+      const sourceKey = subflow.sourceKey ?? undefined;
+      const key = sourceKey ?? subflow.key;
+      byKey.set(key, {
+        key,
+        name: subflow.name,
+        subflowId: subflow.id,
+        ...(sourceKey != null ? { sourceKey } : {}),
+      });
+    }
+    for (const standard of standards) {
+      if (byKey.has(standard.key)) continue;
+      byKey.set(standard.key, {
+        key: standard.key,
+        name: standard.name,
+        sourceKey: standard.key,
+      });
+    }
+    return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [standards, subflows]);
+
+  // A subflow can disappear (deleted elsewhere); treat a stale id as the
   // main flow instead of resetting state from an effect.
   const currentSubflowId = activeSubflow?.id ?? null;
 
@@ -328,7 +358,7 @@ const TaskFlow = ({
         subflowPositionBySubflow,
         handleOpenSubflow,
         handleRenameSubflow,
-        handleDissolveSubflow,
+        handleDeleteSubflow,
         placedSubflowIds,
       ),
       ...buildSubflowInstanceNodes(subflows, instances, {
@@ -344,7 +374,7 @@ const TaskFlow = ({
       subflowPositionBySubflow,
       handleOpenSubflow,
       handleRenameSubflow,
-      handleDissolveSubflow,
+      handleDeleteSubflow,
       placedSubflowIds,
       instances,
       handleUpdateSubflowInstance,
@@ -462,12 +492,23 @@ const TaskFlow = ({
   }, [closeContextMenu, updateActiveDefinition]);
 
   /** Places one instance of a template at the right-clicked canvas point. */
+  /** Places a selected library/catalog entry at the right-clicked point. */
   const handleAddSubflowAtPosition = useCallback(
-    (subflowId: number, position: XYPosition) => {
+    (choice: SubflowChoice, position: XYPosition) => {
       closeContextMenu();
-      void handleAddSubflowInstance(subflowId, position);
+      if (choice.subflowId != null) {
+        void handleAddSubflowInstance(choice.subflowId, position);
+        return;
+      }
+      if (choice.sourceKey != null) {
+        void handleAddStandardSubflow(choice.sourceKey, position);
+      }
     },
-    [closeContextMenu, handleAddSubflowInstance],
+    [
+      closeContextMenu,
+      handleAddStandardSubflow,
+      handleAddSubflowInstance,
+    ],
   );
 
   /** Forks the active standard into an independent, editable copy. */
@@ -605,7 +646,11 @@ const TaskFlow = ({
         const nodeId = "id" in change ? change.id : null;
         if (nodeId != null && parseSubflowBoundaryNodeId(nodeId) != null) {
           boundaryChanges.push(change as NodeChange<SubflowBoundaryNode>);
-        } else if (nodeId != null && parseSubflowNodeId(nodeId) != null) {
+        } else if (
+          nodeId != null &&
+          (parseSubflowNodeId(nodeId) != null ||
+            parseSubflowInstanceNodeId(nodeId) != null)
+        ) {
           subflowChanges.push(change as NodeChange<SubflowNode>);
         } else {
           taskChanges.push(change as NodeChange<TaskFlowNode>);
@@ -866,25 +911,38 @@ const TaskFlow = ({
     [allNodes, onNodeContextMenu, onSelectTaskId, setNodes],
   );
 
-  // Keyboard/multi-delete can include subflow nodes; dissolving them keeps
-  // their member tasks instead of deleting them.
+  // Deleting a subflow node removes the subflow itself (all placements and
+  // member tasks). Nothing is dissolved back onto the parent flow.
   const handleDeleteCanvasNodes = useCallback(
     ({ nodes, edges }: { nodes: CanvasNode[]; edges: Edge[] }) => {
-      const instanceIds = nodes
-        .map((node) => parseSubflowInstanceNodeId(node.id))
-        .filter((id): id is number => id != null);
-      for (const instanceId of instanceIds) {
-        handleRemoveSubflowInstance(instanceId);
+      const subflowIds = new Set<number>();
+      for (const node of nodes) {
+        const instanceId = parseSubflowInstanceNodeId(node.id);
+        if (instanceId != null) {
+          const instance = instances.find(
+            (candidate) => candidate.id === instanceId,
+          );
+          if (instance) subflowIds.add(instance.subflowId);
+          continue;
+        }
+        const subflowId = parseSubflowNodeId(node.id);
+        if (subflowId != null) subflowIds.add(subflowId);
       }
 
-      const subflowIds = nodes
-        .filter(isSubflowNode)
-        .map((node) => parseSubflowNodeId(node.id))
-        .filter((id): id is number => id != null);
-
-      for (const subflowId of subflowIds) {
-        if (currentSubflowId === subflowId) setActiveSubflowId(null);
-        handleDissolveSubflow(subflowId);
+      if (subflowIds.size > 0) {
+        const label =
+          subflowIds.size === 1
+            ? "this subflow and its tasks"
+            : `${subflowIds.size} subflows and their tasks`;
+        if (
+          typeof window === "undefined" ||
+          window.confirm(`Delete ${label}? This cannot be undone.`)
+        ) {
+          for (const subflowId of subflowIds) {
+            if (currentSubflowId === subflowId) setActiveSubflowId(null);
+            handleDeleteSubflow(subflowId, { confirm: false });
+          }
+        }
       }
 
       const deletableTasks = nodes.filter(
@@ -900,8 +958,8 @@ const TaskFlow = ({
     },
     [
       currentSubflowId,
-      handleDissolveSubflow,
-      handleRemoveSubflowInstance,
+      handleDeleteSubflow,
+      instances,
       onDelete,
     ],
   );
@@ -980,9 +1038,12 @@ const TaskFlow = ({
         onRenameSubflow={
           currentSubflowId != null ? handleRenameActiveSubflow : undefined
         }
-        onDissolveSubflow={
+        onDeleteSubflow={
           currentSubflowId != null
-            ? () => handleDissolveSubflow(currentSubflowId)
+            ? () => {
+                handleDeleteSubflow(currentSubflowId);
+                setActiveSubflowId(null);
+              }
             : undefined
         }
         onForkSubflow={
@@ -1026,7 +1087,7 @@ const TaskFlow = ({
         canEncapsulate={canEncapsulate}
         allowPaste={currentSubflowId == null}
         onAddExit={currentSubflowId != null ? handleAddExit : undefined}
-        subflowChoices={currentSubflowId == null ? subflowOptions : undefined}
+        subflowChoices={currentSubflowId == null ? subflowChoices : undefined}
         onAddSubflow={
           currentSubflowId == null ? handleAddSubflowAtPosition : undefined
         }

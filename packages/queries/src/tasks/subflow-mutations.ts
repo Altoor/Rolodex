@@ -120,6 +120,31 @@ export const CREATE_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
   }
 `);
 
+export const CREATE_STANDARD_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
+  mutation CreateStandardSubflowInstance(
+    $sourceKey: String!
+    $name: String
+    $positionX: Float
+    $positionY: Float
+  ) {
+    createStandardSubflowInstance(
+      sourceKey: $sourceKey
+      name: $name
+      positionX: $positionX
+      positionY: $positionY
+    ) {
+      id
+      subflowId
+      name
+      positionX
+      positionY
+      entryTaskId
+      entryTemplateTaskId
+      exits
+    }
+  }
+`);
+
 export const DELETE_SUBFLOW_INSTANCE = gql(/* GraphQL */ `
   mutation DeleteSubflowInstance($id: Int!) {
     deleteSubflowInstance(id: $id)

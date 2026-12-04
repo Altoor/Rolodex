@@ -2,6 +2,7 @@ import { ClipboardPaste, Copy, Download, FolderPlus, LogOut, Plus, Trash2 } from
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { ReactNode } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
+import type { SubflowChoice } from "../subflowTypes";
 
 interface TaskFlowContextMenuProps {
   menu: FlowContextMenu;
@@ -22,8 +23,8 @@ interface TaskFlowContextMenuProps {
   /** Pasting imports non-members, so it is hidden inside a subflow. */
   allowPaste?: boolean;
   /** Templates that can be placed on the current canvas. */
-  subflowChoices?: Array<{ id: number; name: string }>;
-  onAddSubflow?: (subflowId: number, position: XYPosition) => void;
+  subflowChoices?: SubflowChoice[];
+  onAddSubflow?: (choice: SubflowChoice, position: XYPosition) => void;
 }
 
 interface MenuItemProps {
@@ -147,9 +148,9 @@ const TaskFlowContextMenu = ({
                 </p>
                 {subflowChoices.map((choice) => (
                   <MenuItem
-                    key={choice.id}
+                    key={choice.key}
                     icon={<FolderPlus className="size-4" />}
-                    onSelect={() => onAddSubflow(choice.id, menu.position)}
+                    onSelect={() => onAddSubflow(choice, menu.position)}
                   >
                     {choice.name}
                   </MenuItem>

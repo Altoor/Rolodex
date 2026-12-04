@@ -114,6 +114,17 @@ export interface SubflowInstanceRow {
   updatedAt?: string;
 }
 
+/** One entry in the "Add subflow" menu. */
+export interface SubflowChoice {
+  /** Catalog key for standards, or the library key for a custom subflow. */
+  key: string;
+  name: string;
+  /** Existing library row, when one is already available. */
+  subflowId?: number;
+  /** Set when the choice can be restored from the standard catalog. */
+  sourceKey?: string;
+}
+
 export type SubflowNodeData = {
   subflowId: number;
   /** Set when this node represents one placement of the template. */
@@ -127,8 +138,8 @@ export type SubflowNodeData = {
   onRename?: (name: string) => void;
   /** Enter the subflow view (also triggered by double-click). */
   onOpen?: () => void;
-  /** Dissolve the subflow, returning its tasks to the parent flow. */
-  onDissolve?: (subflowId: number) => void;
+  /** Delete the subflow and its tasks from the flow. */
+  onDelete?: (subflowId: number) => void;
   /** Remove one placement without touching the shared template. */
   onRemoveInstance?: (instanceId: number) => void;
 } & Record<string, unknown>;

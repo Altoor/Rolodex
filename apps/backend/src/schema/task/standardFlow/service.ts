@@ -37,6 +37,7 @@ import {
   type ResolvedSubflowRef,
 } from "./content";
 import { loadSubflow, normaliseKey } from "../subflow/subflow-service";
+import { createSubflowInstance } from "../subflow/subflow-instance-service";
 import {
   materializeTemplateTasks,
   templateTasksExist,
@@ -852,6 +853,42 @@ export async function restoreStandardFlow(
     .where(eq(standardFlowSuppressions.sourceKey, sourceKey));
 
   return syncStandardFlows();
+}
+
+/**
+ * Places a standard on the flow even when its library row was deleted before.
+ * The suppression is cleared and the catalog re-synced first, then a normal
+ * instance is created from the restored template.
+ */
+export async function createStandardSubflowInstance(
+  sourceKey: string,
+  input: { name?: string | null; positionX?: number; positionY?: number } = {},
+) {
+  const key = normaliseKey(sourceKey);
+  if (!key) {
+    throw new GraphQLError("A standard flow key is required.", {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+
+  await db
+    .delete(standardFlowSuppressions)
+    .where(eq(standardFlowSuppressions.sourceKey, key));
+  await ensureStandardCatalog();
+  await syncStandardFlows();
+
+  const [row] = await db
+    .select()
+    .from(subflows)
+    .where(eq(subflows.sourceKey, key))
+    .limit(1);
+  if (!row) {
+    throw new GraphQLError(`Standard flow "${key}" was not found.`, {
+      extensions: { code: "NOT_FOUND" },
+    });
+  }
+
+  return createSubflowInstance(row.id, input);
 }
 
 export interface PublishStandardFlowInput {

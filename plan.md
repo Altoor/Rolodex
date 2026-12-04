@@ -234,7 +234,10 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
       All placements share the template's task rows, so editing the template
       updates every instance immediately.
 - [x] Add "Add subflow" to the task-queue canvas right-click menu, listing the
-      shared subflow library.
+      shared subflow library and every published standard (restoring a deleted
+      library copy when it is placed again).
+- [x] Deleting a subflow node removes the subflow and its tasks; member tasks
+      are never dissolved back onto the parent flow.
 - [x] Fork a standard from its editor with "Create new subflow", producing an
       independent copy with its own negative task id block that never
       propagates to existing instances.
