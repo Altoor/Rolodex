@@ -31,7 +31,7 @@ interface TaskFlowToolbarProps {
   activeSubflowName?: string;
   onSubflowChange: (subflowId: number | null) => void;
   onRenameSubflow?: () => void;
-  onDeleteSubflow?: () => void;
+  onDissolveSubflow?: () => void;
   /** Present only while editing a standard template. */
   onForkSubflow?: () => void;
   onSubflowImported?: (subflowId: number) => void;
@@ -47,7 +47,7 @@ const TaskFlowToolbar = ({
   activeSubflowName,
   onSubflowChange,
   onRenameSubflow,
-  onDeleteSubflow,
+  onDissolveSubflow,
   onForkSubflow,
   onSubflowImported,
 }: TaskFlowToolbarProps) => (
@@ -116,9 +116,9 @@ const TaskFlowToolbar = ({
       </Button>
     ) : null}
 
-    {activeSubflowId != null && onDeleteSubflow ? (
-      <Button variant="outline" onClick={onDeleteSubflow}>
-        Delete <Ungroup />
+    {activeSubflowId != null && onDissolveSubflow ? (
+      <Button variant="outline" onClick={onDissolveSubflow}>
+        Dissolve <Ungroup />
       </Button>
     ) : null}
 

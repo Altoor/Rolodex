@@ -114,6 +114,7 @@ const TaskFlow = ({
     handleUpdateSubflow,
     handleRenameSubflow,
     handleDeleteSubflow,
+    handleDissolveSubflow,
     handleAddSubflowInstance,
     handleAddStandardSubflow,
     handleRemoveSubflowInstance,
@@ -358,7 +359,7 @@ const TaskFlow = ({
         subflowPositionBySubflow,
         handleOpenSubflow,
         handleRenameSubflow,
-        handleDeleteSubflow,
+        handleDissolveSubflow,
         placedSubflowIds,
       ),
       ...buildSubflowInstanceNodes(subflows, instances, {
@@ -374,7 +375,7 @@ const TaskFlow = ({
       subflowPositionBySubflow,
       handleOpenSubflow,
       handleRenameSubflow,
-      handleDeleteSubflow,
+      handleDissolveSubflow,
       placedSubflowIds,
       instances,
       handleUpdateSubflowInstance,
@@ -911,22 +912,27 @@ const TaskFlow = ({
     [allNodes, onNodeContextMenu, onSelectTaskId, setNodes],
   );
 
-  // Deleting a subflow node removes the subflow itself (all placements and
-  // member tasks). Nothing is dissolved back onto the parent flow.
+  // Canvas deletion is scoped to what was selected: deleting an instance only
+  // removes that placement, while a legacy collapsed subflow node is removed
+  // for real. The subflow view keeps its separate Dissolve action.
   const handleDeleteCanvasNodes = useCallback(
     ({ nodes, edges }: { nodes: CanvasNode[]; edges: Edge[] }) => {
+      const instanceIds = new Set<number>();
       const subflowIds = new Set<number>();
       for (const node of nodes) {
         const instanceId = parseSubflowInstanceNodeId(node.id);
         if (instanceId != null) {
-          const instance = instances.find(
-            (candidate) => candidate.id === instanceId,
-          );
-          if (instance) subflowIds.add(instance.subflowId);
+          instanceIds.add(instanceId);
           continue;
         }
         const subflowId = parseSubflowNodeId(node.id);
         if (subflowId != null) subflowIds.add(subflowId);
+      }
+
+      // A placement is a single node: removing it must never touch the shared
+      // template or the other placements of the same subflow.
+      for (const instanceId of instanceIds) {
+        handleRemoveSubflowInstance(instanceId);
       }
 
       if (subflowIds.size > 0) {
@@ -959,7 +965,7 @@ const TaskFlow = ({
     [
       currentSubflowId,
       handleDeleteSubflow,
-      instances,
+      handleRemoveSubflowInstance,
       onDelete,
     ],
   );
@@ -1038,10 +1044,10 @@ const TaskFlow = ({
         onRenameSubflow={
           currentSubflowId != null ? handleRenameActiveSubflow : undefined
         }
-        onDeleteSubflow={
+        onDissolveSubflow={
           currentSubflowId != null
             ? () => {
-                if (handleDeleteSubflow(currentSubflowId)) {
+                if (handleDissolveSubflow(currentSubflowId)) {
                   setActiveSubflowId(null);
                 }
               }

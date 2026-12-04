@@ -143,6 +143,40 @@ export async function updateSubflow(input: UpdateSubflowInput) {
   return updated;
 }
 
+/**
+ * Deletes the subflow container while leaving user-owned member tasks on the
+ * parent flow. Seeded standards only use negative template ids, so those rows
+ * are removed; manually encapsulated positive tasks are kept.
+ */
+export async function dissolveSubflow(
+  id: number,
+  actorUserId: number,
+): Promise<string> {
+  const existing = await loadSubflow(id);
+
+  if (!existing) {
+    throw new GraphQLError("Subflow not found.", {
+      extensions: { code: "NOT_FOUND" },
+    });
+  }
+
+  if (existing.sourceKey) {
+    await db
+      .insert(standardFlowSuppressions)
+      .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
+      .onConflictDoNothing({
+        target: [standardFlowSuppressions.sourceKey],
+      });
+  }
+
+  await deleteInstancesForTemplate(id);
+  // No definition: remove only the template's reserved negative rows, which
+  // leaves manually captured positive tasks in the parent flow.
+  await deleteTemplateTasks(db, id);
+  await db.delete(subflows).where(eq(subflows.id, id));
+  return "successfully dissolved subflow";
+}
+
 export async function deleteSubflow(
   id: number,
   actorUserId: number,

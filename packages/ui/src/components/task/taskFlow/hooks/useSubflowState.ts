@@ -13,6 +13,7 @@ import {
   CREATE_STANDARD_SUBFLOW_INSTANCE,
   DELETE_SUBFLOW,
   DELETE_SUBFLOW_INSTANCE,
+  DISSOLVE_SUBFLOW,
   UPDATE_SUBFLOW_INSTANCE,
   CLONE_SUBFLOW,
   FORK_SUBFLOW,
@@ -99,6 +100,10 @@ export function useSubflowState({
   });
 
   const [deleteSubflowMutation] = useMutation(DELETE_SUBFLOW, {
+    refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS],
+  });
+
+  const [dissolveSubflowMutation] = useMutation(DISSOLVE_SUBFLOW, {
     refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS],
   });
 
@@ -291,6 +296,26 @@ export function useSubflowState({
     [deleteSubflowMutation],
   );
 
+  /**
+   * Dissolves a subflow: the container and its placements disappear, while the
+   * member tasks stay on the parent flow.
+   */
+  const handleDissolveSubflow = useCallback(
+    (id: number, options: { confirm?: boolean } = {}): boolean => {
+      if (options.confirm !== false && typeof window !== "undefined") {
+        const confirmed = window.confirm(
+          "Dissolve this subflow? Its tasks will return to the parent flow.",
+        );
+        if (!confirmed) return false;
+      }
+      void dissolveSubflowMutation({
+        variables: { id },
+      });
+      return true;
+    },
+    [dissolveSubflowMutation],
+  );
+
   const handleCloneSubflow = useCallback(
     (id: number) => {
       void cloneSubflowMutation({
@@ -367,6 +392,7 @@ export function useSubflowState({
     handleUpdateSubflow,
     handleRenameSubflow,
     handleDeleteSubflow,
+    handleDissolveSubflow,
     handleCloneSubflow,
     handleAddSubflowInstance,
     handleAddStandardSubflow,
@@ -386,7 +412,7 @@ export function buildSubflowNodes(
   positions: Map<number, XYPosition>,
   onOpenSubflow: (id: number) => void,
   onRenameSubflow: (id: number, name: string) => void,
-  onDeleteSubflow: (id: number) => void,
+  onDissolveSubflow: (id: number) => void,
   placedSubflowIds?: Set<number>,
 ): SubflowNode[] {
   const taskIds = new Set(allTasks.map((t) => t.id));
@@ -418,7 +444,7 @@ export function buildSubflowNodes(
         exits,
         onRename: (name: string) => onRenameSubflow(sf.id, name),
         onOpen: () => onOpenSubflow(sf.id),
-        onDelete: onDeleteSubflow,
+        onDissolve: onDissolveSubflow,
       },
     });
   }

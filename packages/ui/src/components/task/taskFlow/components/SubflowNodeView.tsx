@@ -16,7 +16,7 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
     exits = [],
     onOpen,
     onRename,
-    onDelete,
+    onDissolve,
     onRemoveInstance,
     instanceId,
     subflowId,
@@ -113,21 +113,21 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
             if (instanceId != null && onRemoveInstance) {
               onRemoveInstance(instanceId);
             } else {
-              onDelete?.(subflowId);
+              onDissolve?.(subflowId);
             }
           }}
           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           title={
             instanceId != null
               ? "Remove this instance (the shared subflow is kept)"
-              : "Delete subflow and its tasks"
+              : "Dissolve subflow and return its tasks to this flow"
           }
           aria-label={
-            instanceId != null ? "Remove subflow instance" : "Delete subflow"
+            instanceId != null ? "Remove subflow instance" : "Dissolve subflow"
           }
         >
           <Ungroup className="size-3.5" />
-          {instanceId != null ? "Remove" : "Delete"}
+          {instanceId != null ? "Remove" : "Dissolve"}
         </button>
       </div>
     </div>

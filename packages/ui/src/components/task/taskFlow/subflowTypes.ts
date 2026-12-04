@@ -138,8 +138,8 @@ export type SubflowNodeData = {
   onRename?: (name: string) => void;
   /** Enter the subflow view (also triggered by double-click). */
   onOpen?: () => void;
-  /** Delete the subflow and its tasks from the flow. */
-  onDelete?: (subflowId: number) => void;
+  /** Dissolve the subflow, returning its tasks to the parent flow. */
+  onDissolve?: (subflowId: number) => void;
   /** Remove one placement without touching the shared template. */
   onRemoveInstance?: (instanceId: number) => void;
 } & Record<string, unknown>;

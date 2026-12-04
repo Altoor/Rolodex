@@ -66,6 +66,12 @@ export const DELETE_SUBFLOW = gql(/* GraphQL */ `
   }
 `);
 
+export const DISSOLVE_SUBFLOW = gql(/* GraphQL */ `
+  mutation DissolveSubflow($id: Int!) {
+    dissolveSubflow(id: $id)
+  }
+`);
+
 export const CLONE_SUBFLOW = gql(/* GraphQL */ `
   mutation CloneSubflow($id: Int!) {
     cloneSubflow(id: $id) {

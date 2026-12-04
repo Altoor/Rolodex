@@ -98,6 +98,11 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     input.joinTaskId,
   ]);
 
+  // Boundary rows are internal routing placeholders (type "tool" without a
+  // real tool key). Their only editable field is the link to the next task, so
+  // they must not be validated as executable tools.
+  const isBoundaryRow = task.subflowBoundaryRole != null;
+
   const nextType = (input.type ?? task.type) as TaskType;
   const nextToolKey = keepOrSet(input.toolKey, task.toolKey);
   const nextToolConfig = keepOrSet(input.toolConfig, task.toolConfig);
@@ -127,21 +132,23 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
   const nextCanRunInParallel = input.canRunInParallel ?? task.canRunInParallel;
   const nextPrioritize = input.prioritize ?? task.prioritize;
 
-  await assertValidTaskConfig({
-    type: nextType,
-    toolKey: nextToolKey,
-    toolConfig: nextToolConfig,
-    toolOutputType: nextToolOutputType,
-    onTrueTaskId: nextOnTrueTaskId,
-    onFalseTaskId: nextOnFalseTaskId,
-    joinTaskId: nextJoinTaskId,
-    model: nextModel,
-    decisionModel: nextDecisionModel,
-    decisionStateConfig: nextDecisionStateConfig,
-    forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
-    userDecisionType: nextUserDecisionType,
-    userDecisionConfig: nextUserDecisionConfig,
-  }, userId);
+  if (!isBoundaryRow) {
+    await assertValidTaskConfig({
+      type: nextType,
+      toolKey: nextToolKey,
+      toolConfig: nextToolConfig,
+      toolOutputType: nextToolOutputType,
+      onTrueTaskId: nextOnTrueTaskId,
+      onFalseTaskId: nextOnFalseTaskId,
+      joinTaskId: nextJoinTaskId,
+      model: nextModel,
+      decisionModel: nextDecisionModel,
+      decisionStateConfig: nextDecisionStateConfig,
+      forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
+      userDecisionType: nextUserDecisionType,
+      userDecisionConfig: nextUserDecisionConfig,
+    }, userId);
+  }
 
   const taskDto = {
     name: input.name ?? task.name,

@@ -60,6 +60,7 @@ type Documents = {
     "\n  mutation CreateSubflow(\n    $key: String!\n    $name: String!\n    $definition: JSON!\n    $inputMappings: JSON\n    $outputMappings: JSON\n    $maxDepth: Int\n  ) {\n    createSubflow(\n      key: $key\n      name: $name\n      definition: $definition\n      inputMappings: $inputMappings\n      outputMappings: $outputMappings\n      maxDepth: $maxDepth\n    ) {\n      id\n      name\n      key\n      version\n      definition\n      inputMappings\n      outputMappings\n      maxDepth\n    }\n  }\n": typeof types.CreateSubflowDocument,
     "\n  mutation UpdateSubflow(\n    $id: Int!\n    $name: String\n    $definition: JSON\n    $inputMappings: JSON\n    $outputMappings: JSON\n    $maxDepth: Int\n    $key: String\n  ) {\n    updateSubflow(\n      id: $id\n      name: $name\n      definition: $definition\n      inputMappings: $inputMappings\n      outputMappings: $outputMappings\n      maxDepth: $maxDepth\n      key: $key\n    ) {\n      id\n      name\n      key\n      version\n      definition\n      inputMappings\n      outputMappings\n      maxDepth\n    }\n  }\n": typeof types.UpdateSubflowDocument,
     "\n  mutation DeleteSubflow($id: Int!) {\n    deleteSubflow(id: $id)\n  }\n": typeof types.DeleteSubflowDocument,
+    "\n  mutation DissolveSubflow($id: Int!) {\n    dissolveSubflow(id: $id)\n  }\n": typeof types.DissolveSubflowDocument,
     "\n  mutation CloneSubflow($id: Int!) {\n    cloneSubflow(id: $id) {\n      id\n      name\n      key\n      version\n    }\n  }\n": typeof types.CloneSubflowDocument,
     "\n  mutation ExportSubflow($id: Int!) {\n    exportSubflow(id: $id)\n  }\n": typeof types.ExportSubflowDocument,
     "\n  mutation ImportSubflow($file: JSON!) {\n    importSubflow(file: $file) {\n      id\n      name\n      key\n      version\n      definition\n    }\n  }\n": typeof types.ImportSubflowDocument,
@@ -157,6 +158,7 @@ const documents: Documents = {
     "\n  mutation CreateSubflow(\n    $key: String!\n    $name: String!\n    $definition: JSON!\n    $inputMappings: JSON\n    $outputMappings: JSON\n    $maxDepth: Int\n  ) {\n    createSubflow(\n      key: $key\n      name: $name\n      definition: $definition\n      inputMappings: $inputMappings\n      outputMappings: $outputMappings\n      maxDepth: $maxDepth\n    ) {\n      id\n      name\n      key\n      version\n      definition\n      inputMappings\n      outputMappings\n      maxDepth\n    }\n  }\n": types.CreateSubflowDocument,
     "\n  mutation UpdateSubflow(\n    $id: Int!\n    $name: String\n    $definition: JSON\n    $inputMappings: JSON\n    $outputMappings: JSON\n    $maxDepth: Int\n    $key: String\n  ) {\n    updateSubflow(\n      id: $id\n      name: $name\n      definition: $definition\n      inputMappings: $inputMappings\n      outputMappings: $outputMappings\n      maxDepth: $maxDepth\n      key: $key\n    ) {\n      id\n      name\n      key\n      version\n      definition\n      inputMappings\n      outputMappings\n      maxDepth\n    }\n  }\n": types.UpdateSubflowDocument,
     "\n  mutation DeleteSubflow($id: Int!) {\n    deleteSubflow(id: $id)\n  }\n": types.DeleteSubflowDocument,
+    "\n  mutation DissolveSubflow($id: Int!) {\n    dissolveSubflow(id: $id)\n  }\n": types.DissolveSubflowDocument,
     "\n  mutation CloneSubflow($id: Int!) {\n    cloneSubflow(id: $id) {\n      id\n      name\n      key\n      version\n    }\n  }\n": types.CloneSubflowDocument,
     "\n  mutation ExportSubflow($id: Int!) {\n    exportSubflow(id: $id)\n  }\n": types.ExportSubflowDocument,
     "\n  mutation ImportSubflow($file: JSON!) {\n    importSubflow(file: $file) {\n      id\n      name\n      key\n      version\n      definition\n    }\n  }\n": types.ImportSubflowDocument,
@@ -406,6 +408,10 @@ export function gql(source: "\n  mutation UpdateSubflow(\n    $id: Int!\n    $na
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function gql(source: "\n  mutation DeleteSubflow($id: Int!) {\n    deleteSubflow(id: $id)\n  }\n"): (typeof documents)["\n  mutation DeleteSubflow($id: Int!) {\n    deleteSubflow(id: $id)\n  }\n"];
+/**
+ * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function gql(source: "\n  mutation DissolveSubflow($id: Int!) {\n    dissolveSubflow(id: $id)\n  }\n"): (typeof documents)["\n  mutation DissolveSubflow($id: Int!) {\n    dissolveSubflow(id: $id)\n  }\n"];
 /**
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
