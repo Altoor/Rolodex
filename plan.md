@@ -295,6 +295,21 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5d. Shared picker atomic split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 769-line `picker/entityPicker.tsx` into atomic levels:
+      `picker-sections` (pure model), `useEntityPicker` (interaction state),
+      `atoms/picker-option-icon`, molecules for trigger/search/filters/headers/
+      rows, and `organisms/picker-results` plus `organisms/picker-dialog`.
+- [x] Keep `entityPicker.tsx` as the container and stable entry point; the
+      trigger and dialog are presentational and receive data/events only.
+- [x] Cover section ordering (none/pinned/favorites/recent/groups) with unit
+      tests; all existing picker behavior is preserved.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
