@@ -286,8 +286,12 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
       module: `definitions`, `materialize`, `delete`, and `task-sync`.
 - [x] Keep a `template-tasks/index.ts` barrel so existing `./template-tasks`
       imports continue to resolve unchanged.
+- [x] Split the 899-line `packages/db/src/schema.ts` into a `schema/` folder
+      grouped by domain (`users`, `todos`, `files`, `tasks`, `runs`, `api`,
+      `standard-flows`, `models`, `settings`, `user-settings`), with an
+      `index.ts` barrel that preserves the full export surface.
 - [x] Preserve existing behavior; type checks, lint, and the full test suite
-      pass after both moves.
+      pass after all moves.
 
 ---
 
