@@ -352,6 +352,20 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5h. Subflow graph split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 555-line `taskFlow/services/subflowGraph.ts` into focused
+      modules for node ids, definition boundaries, collapsed edges, template
+      placements, and the editing boundary nodes/edges.
+- [x] Keep `subflowGraph.ts` as a stable barrel so every existing import path
+      and export stays valid.
+- [x] Move `buildTaskToSubflowMap` next to the other task↔subflow membership
+      helpers; all existing graph tests continue to pass unchanged.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first

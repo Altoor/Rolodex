@@ -1,6 +1,20 @@
 import type { FlowTask } from "../taskFlowTypes";
 import type { SubflowDefinition, SubflowRow } from "../subflowTypes";
 
+/** Maps every task that belongs to a subflow to that subflow's id. */
+export function buildTaskToSubflowMap(
+  subflows: (SubflowRow | null)[] | null,
+): Map<number, number> {
+  const map = new Map<number, number>();
+  for (const subflow of subflows ?? []) {
+    if (!subflow) continue;
+    for (const task of subflow.definition?.tasks ?? []) {
+      map.set(task.id, subflow.id);
+    }
+  }
+  return map;
+}
+
 /** The subflow (if any) that owns a task. */
 export function getTaskSubflowId(
   subflows: readonly (SubflowRow | null)[],
