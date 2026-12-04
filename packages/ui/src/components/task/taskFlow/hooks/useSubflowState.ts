@@ -99,7 +99,7 @@ export function useSubflowState({
   });
 
   const [deleteSubflowMutation] = useMutation(DELETE_SUBFLOW, {
-    refetchQueries: [SUBFLOWS, TASKS],
+    refetchQueries: [SUBFLOWS, SUBFLOW_INSTANCES, TASKS],
   });
 
   const [cloneSubflowMutation] = useMutation(CLONE_SUBFLOW, {
