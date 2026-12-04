@@ -31,7 +31,7 @@ import { useTaskFlowContextMenu } from "./hooks/useTaskFlowContextMenu";
 import { useTaskFlowGraph } from "./hooks/useTaskFlowGraph";
 import { useTaskTransfer } from "./hooks/useTaskTransfer";
 import { useSubflowState } from "./hooks/useSubflowState";
-import { buildSubflowNodes } from "./hooks/useSubflowState";
+import { buildSubflowNodes } from "./services/subflowNodes";
 import { buildEdges } from "./services/edges";
 import { computePositions } from "./services/layout";
 import {

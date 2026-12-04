@@ -324,6 +324,20 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5f. Subflow state hook split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 453-line `taskFlow/hooks/useSubflowState.ts` into a 55-line
+      composition hook plus `useSubflowData`, `useSubflowTemplateActions`, and
+      `useSubflowInstanceActions`.
+- [x] Move pure membership logic to `services/subflowMembership` and the
+      new-subflow draft builder to `services/subflowDraft`, with unit tests.
+- [x] Move `buildSubflowNodes` to `services/subflowNodes`; the canvas now
+      imports it directly. Behavior is unchanged.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
