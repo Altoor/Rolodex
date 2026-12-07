@@ -14,6 +14,7 @@ import { Field, FieldLabel } from "#components/ui/field";
 import { Input } from "#components/ui/input";
 import { Spinner } from "#components/ui/spinner";
 import { useApiOrigin } from "#lib/apiOriginContext";
+import { TaskPicker } from "#components/picker/taskPicker";
 import { invokeUrl, type TaskOption } from "../lib/api-utils";
 
 export interface ApiCreateValues {
@@ -105,20 +106,19 @@ export function ApiCreateForm({
 
           <Field>
             <FieldLabel htmlFor="api-task">Task</FieldLabel>
-            <select
-              id="api-task"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            <TaskPicker
+              label="Task"
+              triggerId="api-task"
               value={taskId}
-              onChange={(event) => setTaskId(event.target.value)}
-              required
-            >
-              <option value="">Choose a task</option>
-              {tasks.map((task) => (
-                <option key={task.id} value={String(task.id)}>
-                  {task.name}
-                </option>
-              ))}
-            </select>
+              tasks={tasks.flatMap((task) =>
+                task.id == null
+                  ? []
+                  : [{ id: task.id, name: task.name, type: task.type }],
+              )}
+              onChange={setTaskId}
+              placeholder="Choose a task"
+              excludeInputs
+            />
           </Field>
 
           <Field>

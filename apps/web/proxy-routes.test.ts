@@ -24,11 +24,14 @@ describe("shouldProxyPath", () => {
     expect(shouldProxyPath("/files/abc/content")).toBe(false);
   });
 
-  it("proxies the outward REST API without shadowing the /api page", () => {
-    expect(shouldProxyPath("/api")).toBe(false);
+  it("proxies the whole outward REST API namespace", () => {
+    expect(shouldProxyPath("/api")).toBe(true);
     expect(shouldProxyPath("/api/")).toBe(true);
     expect(shouldProxyPath("/api/health")).toBe(true);
     expect(shouldProxyPath("/api/hooks/example")).toBe(true);
+    // The management UI is a separate slug and stays with Next.js.
+    expect(shouldProxyPath("/api-console")).toBe(false);
+    expect(shouldProxyPath("/api-console/")).toBe(false);
   });
 
   it("leaves application pages to Next.js", () => {

@@ -30,7 +30,7 @@ const ADVANCED_ITEMS: NavItem[] = [
   { href: "/task-queue", label: "Task queue", requiresAuth: true },
   { href: "/tools", label: "Tools", requiresAuth: true },
   { href: "/models", label: "Models", requiresAuth: true },
-  { href: "/api", label: "API", requiresAuth: true },
+  { href: "/api-console", label: "API", requiresAuth: true },
   { href: "/admin", label: "Admin", requiresAuth: true, adminOnly: true },
 ];
 
