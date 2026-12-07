@@ -11,7 +11,7 @@
  */
 export type { TemplateTaskDefinition } from "./definitions";
 export { materializeTemplateTasks, templateTasksExist } from "./materialize";
-export { deleteTemplateTasks } from "./delete";
+export { deleteOrphanedPositiveTasks, deleteTemplateTasks } from "./delete";
 export { nestedTaskFromRows } from "./definitions";
 export {
   markTemplateCustomizedForTask,

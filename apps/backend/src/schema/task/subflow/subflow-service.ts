@@ -5,6 +5,7 @@ import { contentFromSubflow, flowContentHash } from "../standardFlow/content";
 import {
   deleteInstancesForTemplate,
   forkSubflow,
+  reconcileSubflowInstances,
 } from "./subflow-instance-service";
 import { deleteTemplateTasks } from "./template-tasks";
 
@@ -125,22 +126,34 @@ export async function updateSubflow(input: UpdateSubflowInput) {
       nextHash !== existing.sourceContentHash;
   }
 
-  const [updated] = await db
-    .update(subflows)
-    .set({
-      key: next.key,
-      name: next.name,
-      definition: next.definition,
-      inputMappings: next.inputMappings,
-      outputMappings: next.outputMappings,
-      maxDepth: next.maxDepth,
-      version: contentChanged ? existing.version + 1 : existing.version,
-      customized,
-      updatedAt: new Date(),
-    })
-    .where(eq(subflows.id, input.id))
-    .returning();
-  return updated;
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(subflows)
+      .set({
+        key: next.key,
+        name: next.name,
+        definition: next.definition,
+        inputMappings: next.inputMappings,
+        outputMappings: next.outputMappings,
+        maxDepth: next.maxDepth,
+        version: contentChanged ? existing.version + 1 : existing.version,
+        customized,
+        updatedAt: new Date(),
+      })
+      .where(eq(subflows.id, input.id))
+      .returning();
+
+    if (updated && input.definition != null) {
+      await reconcileSubflowInstances(
+        tx,
+        input.id,
+        next.definition,
+        existing.definition,
+      );
+    }
+
+    return updated;
+  });
 }
 
 /**
@@ -160,20 +173,22 @@ export async function dissolveSubflow(
     });
   }
 
-  if (existing.sourceKey) {
-    await db
-      .insert(standardFlowSuppressions)
-      .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
-      .onConflictDoNothing({
-        target: [standardFlowSuppressions.sourceKey],
-      });
-  }
+  await db.transaction(async (tx) => {
+    if (existing.sourceKey) {
+      await tx
+        .insert(standardFlowSuppressions)
+        .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
+        .onConflictDoNothing({
+          target: [standardFlowSuppressions.sourceKey],
+        });
+    }
 
-  await deleteInstancesForTemplate(id);
-  // No definition: remove only the template's reserved negative rows, which
-  // leaves manually captured positive tasks in the parent flow.
-  await deleteTemplateTasks(db, id);
-  await db.delete(subflows).where(eq(subflows.id, id));
+    await deleteInstancesForTemplate(id, tx);
+    // No definition: remove only the template's reserved negative rows, which
+    // leaves manually captured positive tasks in the parent flow.
+    await deleteTemplateTasks(tx, id);
+    await tx.delete(subflows).where(eq(subflows.id, id));
+  });
   return "successfully dissolved subflow";
 }
 
@@ -189,23 +204,25 @@ export async function deleteSubflow(
     });
   }
 
-  if (existing.sourceKey) {
-    // Remember that the library removed this standard flow so the next catalog
-    // sync does not recreate it behind everyone's back.
-    await db
-      .insert(standardFlowSuppressions)
-      .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
-      .onConflictDoNothing({
-        target: [standardFlowSuppressions.sourceKey],
-      });
-  }
+  await db.transaction(async (tx) => {
+    if (existing.sourceKey) {
+      // Remember that the library removed this standard flow so the next
+      // catalog sync does not recreate it behind everyone's back.
+      await tx
+        .insert(standardFlowSuppressions)
+        .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
+        .onConflictDoNothing({
+          target: [standardFlowSuppressions.sourceKey],
+        });
+    }
 
-  // Remove placements and their boundary rows first, then the template's
-  // member tasks. Deleting a subflow is a real delete: no member task is left
-  // behind on the parent flow.
-  await deleteInstancesForTemplate(id);
-  await deleteTemplateTasks(db, id, existing.definition);
-  await db.delete(subflows).where(eq(subflows.id, id));
+    // Remove placements and their boundary rows first, then the template's
+    // member tasks. Deleting a subflow is a real delete: no member task is
+    // left behind on the parent flow.
+    await deleteInstancesForTemplate(id, tx);
+    await deleteTemplateTasks(tx, id, existing.definition);
+    await tx.delete(subflows).where(eq(subflows.id, id));
+  });
   return "successfully deleted subflow";
 }
 

@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import { STANDARD_FLOW_UPDATES } from "@repo/queries/tasks/standard-flow-queries";
 import {
   KEEP_MY_STANDARD_FLOW,
   RESET_SUBFLOW_TO_STANDARD,
-  SYNC_STANDARD_FLOWS,
 } from "@repo/queries/tasks/standard-flow-mutations";
 import type { StandardFlowReviewTarget } from "../standard-flow-types";
 import { pendingStandardFlowUpdates } from "../standard-flow-updates-model";
@@ -20,9 +19,6 @@ export function useStandardFlowUpdates() {
   const { data, loading, error, refetch } = useQuery(STANDARD_FLOW_UPDATES, {
     fetchPolicy: "cache-and-network",
   });
-  const [syncStandardFlows] = useMutation(SYNC_STANDARD_FLOWS, {
-    refetchQueries: [STANDARD_FLOW_UPDATES, SUBFLOWS],
-  });
   const [resetToStandard] = useMutation(RESET_SUBFLOW_TO_STANDARD, {
     refetchQueries: [STANDARD_FLOW_UPDATES, SUBFLOWS],
   });
@@ -30,21 +26,13 @@ export function useStandardFlowUpdates() {
     refetchQueries: [STANDARD_FLOW_UPDATES, SUBFLOWS],
   });
 
-  const synced = useRef(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [review, setReview] = useState<StandardFlowReviewTarget | null>(null);
 
-  // Existing installations pick up newly published catalog entries on the
-  // next visit; the mutation is idempotent and only touches safe copies.
-  useEffect(() => {
-    if (synced.current) return;
-    synced.current = true;
-    void syncStandardFlows()
-      .then(() => refetch())
-      .catch((err: unknown) => setActionError(err));
-  }, [refetch, syncStandardFlows]);
-
+  // Catalog seeding is an admin/startup concern. Every user opening the queue
+  // used to run an installation-wide sync, which is both wasteful and raced
+  // with the backend's own startup sync.
   const updates = pendingStandardFlowUpdates(data?.standardFlowUpdates);
 
   const runAction = async (
@@ -70,9 +58,7 @@ export function useStandardFlowUpdates() {
     );
 
   const keep = (subflowId: number, version: number) =>
-    runAction(subflowId, () =>
-      keepMine({ variables: { subflowId, version } }),
-    );
+    runAction(subflowId, () => keepMine({ variables: { subflowId, version } }));
 
   return {
     loading,

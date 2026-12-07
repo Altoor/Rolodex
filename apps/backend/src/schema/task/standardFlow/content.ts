@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { remapSwitchConfig } from "../task/task-transfer/remap";
 
 /** The content that makes up a flow, independent of its database identity. */
 export interface FlowContent {
@@ -318,6 +319,30 @@ export function seededTaskId(subflowId: number, index: number): number {
   return -(subflowId * 100_000 + index + 1);
 }
 
+/**
+ * Catalog tasks already carry stable source ids. Deriving the seeded id from
+ * that source id (instead of the array position) keeps a task's id stable when
+ * a new standard version reorders or inserts tasks. Without this, an update
+ * silently re-points existing instances and queued steps at different tasks.
+ */
+export function seededTaskIdForSource(
+  subflowId: number,
+  sourceId: number,
+): number {
+  return -(subflowId * 100_000 + sourceId);
+}
+
+export interface MaterializeOptions {
+  /**
+   * Use each task's source id as its seeded id. Only valid for catalog
+   * definitions (positive source ids); local definitions use positional ids.
+   */
+  stableSourceIds?: boolean;
+}
+
+/** Task slots below this stay clear of the decision id block. */
+const MAX_STABLE_TASK_SLOT = 50_000;
+
 /** Embedded decision ids use a separate negative range from task ids. */
 export function seededDecisionId(subflowId: number, index: number): number {
   return -(subflowId * 100_000 + 50_000 + index + 1);
@@ -336,6 +361,7 @@ export function materializeStandardDefinition(
   definition: unknown,
   subflowId: number,
   resolve: SubflowRefResolver,
+  options: MaterializeOptions = {},
 ): { definition: unknown; refs: ResolvedSubflowRef[] } {
   const { definition: withRefs } = resolveSubflowRefs(definition, resolve);
   if (withRefs == null || typeof withRefs !== "object") {
@@ -348,10 +374,33 @@ export function materializeStandardDefinition(
     : [];
 
   const idMap = new Map<number, number>();
+  const usedIds = new Set<number>();
+  let collisionSlot = 0;
   tasks.forEach((task, index) => {
-    if (typeof task.id === "number") {
-      idMap.set(task.id, seededTaskId(subflowId, index));
+    if (typeof task.id !== "number") return;
+
+    const sourceId = task.id;
+    const stable =
+      options.stableSourceIds === true &&
+      Number.isInteger(sourceId) &&
+      sourceId > 0 &&
+      sourceId < MAX_STABLE_TASK_SLOT;
+    let nextId = stable
+      ? seededTaskIdForSource(subflowId, sourceId)
+      : seededTaskId(subflowId, index);
+
+    // Duplicate or unusable source ids fall back to the next free slot so two
+    // tasks can never share one seeded id.
+    while (usedIds.has(nextId)) {
+      collisionSlot += 1;
+      nextId =
+        collisionSlot < MAX_STABLE_TASK_SLOT
+          ? seededTaskIdForSource(subflowId, collisionSlot)
+          : seededTaskId(subflowId, tasks.length + collisionSlot);
     }
+
+    usedIds.add(nextId);
+    idMap.set(sourceId, nextId);
   });
 
   // Embedded decisions are local to the catalog entry. Remap them too so a
@@ -438,6 +487,16 @@ export function materializeStandardDefinition(
           }
         }
       }
+    }
+
+    // Switch targets live in JSON, so they need the same remap as the
+    // relational fields. A target outside the definition becomes null rather
+    // than leaking a source-file id into the shared task table.
+    if (task.toolKey === "switch" && task.toolConfig != null) {
+      task.toolConfig = remapSwitchConfig(
+        task.toolConfig,
+        (oldId) => idMap.get(oldId) ?? null,
+      );
     }
   }
 

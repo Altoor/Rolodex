@@ -13,6 +13,7 @@ import {
   hasPrioritizedExclusiveStep,
   resetRunningSteps,
 } from "./step-store";
+import { inheritedForkFields } from "./joins";
 import { loadSubflowInstance, resolveNextTarget } from "./subflow-boundary";
 import type { QueuedRow, TaskRow } from "./types";
 
@@ -225,6 +226,7 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
       queued_by: row.queued_by,
       model: row.model,
       decisionModel: row.decisionModel,
+      ...inheritedForkFields(row),
     });
     await finishStep(
       row.id,
@@ -253,6 +255,7 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
         queued_by: row.queued_by,
         model: row.model,
         decisionModel: row.decisionModel,
+        ...inheritedForkFields(row),
       });
     }
     await finishStep(
@@ -274,7 +277,12 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
   // Input nodes are entry-only markers. When a run is started from one, it
   // continues from the linked task instead of treating the marker as work.
   if (task.type === "input") {
-    const target = await resolveNextTarget(row, task.id, task.fallbackTaskId);
+    const target = await resolveNextTarget(
+      row,
+      task.id,
+      task.fallbackTaskId,
+      "fallback",
+    );
     if (target != null) {
       await enqueueStep({
         taskId: target.taskId,
@@ -287,6 +295,7 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
         queued_by: row.queued_by,
         model: row.model,
         decisionModel: row.decisionModel,
+        ...inheritedForkFields(row),
       });
     }
     await finishStep(

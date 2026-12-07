@@ -103,6 +103,7 @@ function buildStaticOptions(
       resultTaskId: option.resultTaskId,
       appendState: option.appendState,
       source: "static" as const,
+      sourceHandle: `udo:${option.id}`,
     }));
 }
 
@@ -132,6 +133,7 @@ function buildYesNoOptions(
       resultTaskId: yes?.resultTaskId ?? null,
       appendState: yes?.appendState ?? false,
       source: "static",
+      sourceHandle: yes != null ? `udo:${yes.id}` : null,
     },
     {
       id: "no",
@@ -141,6 +143,7 @@ function buildYesNoOptions(
       resultTaskId: no?.resultTaskId ?? null,
       appendState: no?.appendState ?? false,
       source: "static",
+      sourceHandle: no != null ? `udo:${no.id}` : null,
     },
   ];
 }
@@ -191,6 +194,7 @@ function buildDynamicOptions(
         resultTaskId: option.resultTaskId,
         appendState,
         source: "dynamic",
+        sourceHandle: `udo:${option.id}`,
       });
     });
   }

@@ -10,10 +10,7 @@ import {
   type SubflowRow,
 } from "../subflowTypes";
 import { buildEdges } from "./edges";
-import {
-  subflowInstanceNodeId,
-  subflowNodeId,
-} from "./subflowNodeIds";
+import { subflowInstanceNodeId, subflowNodeId } from "./subflowNodeIds";
 
 type BoundaryRef =
   | { instance: SubflowInstanceRow; kind: "entry" }
@@ -122,9 +119,12 @@ export function buildInstanceEdges(
   instances: (SubflowInstanceRow | null)[] | null = [],
 ): Edge[] {
   const boundaryMap = buildBoundaryTaskMap(instances);
-  const placedSubflows = new Set<number>();
+  const instancesBySubflow = new Map<number, SubflowInstanceRow[]>();
   for (const instance of instances ?? []) {
-    if (instance) placedSubflows.add(instance.subflowId);
+    if (!instance) continue;
+    const list = instancesBySubflow.get(instance.subflowId) ?? [];
+    list.push(instance);
+    instancesBySubflow.set(instance.subflowId, list);
   }
 
   const result: Edge[] = [];
@@ -138,41 +138,79 @@ export function buildInstanceEdges(
     let sourceHandle = edge.sourceHandle;
     let target = edge.target;
     let targetHandle = edge.targetHandle;
+    let rewired = false;
 
     if (sourceBoundary?.kind === "exit") {
       source = subflowInstanceNodeId(sourceBoundary.instance.id);
       sourceHandle = subflowExitHandleId(sourceBoundary.exit.id);
+      rewired = true;
     } else if (sourceSubflow != null) {
-      const placed = placedSubflows.has(sourceSubflow);
-      if (placed) continue;
-      // Legacy subflow without a placement: use its collapsed node.
-      const exits = exitsBySubflow.get(sourceSubflow);
-      const exit =
-        exits?.find(
-          (candidate) => candidate.sourceTaskId === Number(edge.source),
-        ) ?? exits?.[0];
-      if (!exit) continue;
-      source = subflowNodeId(sourceSubflow);
-      sourceHandle = subflowExitHandleId(exit.id);
+      // Internal member-to-member edges stay hidden behind one collapsed node.
+      // Re-pointing both ends would create a self-loop.
+      if (targetSubflow === sourceSubflow) continue;
+      const placements = instancesBySubflow.get(sourceSubflow) ?? [];
+      if (placements.length > 1) continue;
+
+      if (placements.length === 1) {
+        // The task graph still holds legacy parent links that point straight
+        // at a template member. Re-attach them to the placement instead of
+        // dropping the edge the moment the subflow is placed.
+        const instance = placements[0]!;
+        const exit =
+          instance.exits?.find(
+            (candidate) => candidate.sourceTaskId === Number(edge.source),
+          ) ?? instance.exits?.[0];
+        if (!exit) continue;
+        source = subflowInstanceNodeId(instance.id);
+        sourceHandle = subflowExitHandleId(exit.id);
+        rewired = true;
+      } else {
+        // Legacy subflow without a placement: use its collapsed node.
+        const exits = exitsBySubflow.get(sourceSubflow);
+        const exit =
+          exits?.find(
+            (candidate) => candidate.sourceTaskId === Number(edge.source),
+          ) ?? exits?.[0];
+        if (!exit) continue;
+        source = subflowNodeId(sourceSubflow);
+        sourceHandle = subflowExitHandleId(exit.id);
+        rewired = true;
+      }
     }
 
     if (targetBoundary?.kind === "entry") {
       target = subflowInstanceNodeId(targetBoundary.instance.id);
       targetHandle = SUBFLOW_INPUT_HANDLE_ID;
+      rewired = true;
     } else if (targetSubflow != null) {
-      if (placedSubflows.has(targetSubflow)) continue;
-      target = subflowNodeId(targetSubflow);
-      targetHandle = SUBFLOW_INPUT_HANDLE_ID;
+      const placements = instancesBySubflow.get(targetSubflow) ?? [];
+      if (placements.length > 1) continue;
+      if (placements.length === 1) {
+        const instance = placements[0]!;
+        target = subflowInstanceNodeId(instance.id);
+        targetHandle = SUBFLOW_INPUT_HANDLE_ID;
+        rewired = true;
+      } else {
+        target = subflowNodeId(targetSubflow);
+        targetHandle = SUBFLOW_INPUT_HANDLE_ID;
+        rewired = true;
+      }
     }
 
-    result.push({
-      ...edge,
-      source,
-      sourceHandle,
-      target,
-      targetHandle,
-      reconnectable: false,
-    });
+    // Only synthesized/re-pointed boundary edges lose reconnection. Ordinary
+    // task-to-task edges must stay editable.
+    result.push(
+      rewired
+        ? {
+            ...edge,
+            source,
+            sourceHandle,
+            target,
+            targetHandle,
+            reconnectable: false,
+          }
+        : edge,
+    );
   }
 
   return result;

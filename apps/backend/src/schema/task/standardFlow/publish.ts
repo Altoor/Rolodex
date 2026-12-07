@@ -4,6 +4,7 @@ import { db, standardFlowVersions, standardFlows } from "@repo/db";
 import { exportSubflowFile } from "../subflow/subflow-transfer/export-import";
 import {
   standardFileToContent,
+  standardFlowsWritable,
   writeStandardFlowFile,
 } from "../subflow/subflow-transfer/standard-file";
 import {
@@ -45,6 +46,8 @@ export interface PublishStandardFlowResult {
   filePath?: string;
   /** Set when the file could not be written (for example a read-only image). */
   fileWarning?: string;
+  /** Set when applying the new version failed after it was committed. */
+  syncError?: string;
 }
 
 /** Admin-only publish path. Creates a new immutable version for a catalog key. */
@@ -151,7 +154,16 @@ export async function publishStandardFlowVersion(
   });
 
   if (input.applyToUsers) {
-    return { ...result, sync: await syncStandardFlows() };
+    try {
+      return { ...result, sync: await syncStandardFlows() };
+    } catch (err) {
+      // The version is already committed. Report the failed apply instead of
+      // throwing and making the caller believe nothing was published.
+      return {
+        ...result,
+        syncError: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   return result;
@@ -210,20 +222,31 @@ export async function publishStandardFlowFromSubflow(
   const content = standardFileToContent(baseFile, key);
   const unchanged =
     latest != null && latest.contentHash === flowContentHash(content);
-  const version = latest ? (unchanged ? latest.version : latest.version + 1) : 1;
+  const version = latest
+    ? unchanged
+      ? latest.version
+      : latest.version + 1
+    : 1;
 
   let filePath: string | undefined;
   let fileWarning: string | undefined;
   let managedBy: "file" | "admin" = "admin";
 
   // Publishing unchanged content is a no-op; never rewrite the repository file
-  // in that case (it would churn notes/metadata for no reason).
-  if (!unchanged) {
+  // in that case (it would churn notes/metadata for no reason). A publish that
+  // is explicitly not applied to users must not touch the checkout either.
+  const shouldWriteFile =
+    !unchanged && options.applyToUsers !== false && standardFlowsWritable();
+
+  if (shouldWriteFile) {
     try {
       filePath = await writeStandardFlowFile({
         ...baseFile,
         definitionVersion: version,
       });
+      // Only a file-backed entry may be retired when its file disappears.
+      // Writing to a deployed image's ephemeral layer would otherwise make the
+      // next startup believe the standard was deleted.
       managedBy = "file";
     } catch (err) {
       fileWarning = `Published to the database, but could not write ${key}.json: ${
@@ -231,6 +254,11 @@ export async function publishStandardFlowFromSubflow(
       }`;
       console.warn(`Standard flows: ${fileWarning}`);
     }
+  } else if (!unchanged && options.applyToUsers !== false) {
+    fileWarning =
+      `Published version ${version} to the database only. ` +
+      `This runtime is read-only; set STANDARD_FLOWS_WRITABLE=1 in a writable ` +
+      `checkout to update standard-flows/${key}.json.`;
   }
 
   const result = await publishStandardFlowVersion({

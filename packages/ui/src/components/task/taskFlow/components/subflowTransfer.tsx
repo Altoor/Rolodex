@@ -108,7 +108,7 @@ export function SubflowTransfer({
         disabled={exporting || activeSubflowId == null}
         onClick={() => void download()}
       >
-        {exporting ? <Spinner /> : <Upload />}
+        {exporting ? <Spinner /> : <Download />}
         Export subflow
       </Button>
       <Button
@@ -118,7 +118,7 @@ export function SubflowTransfer({
         disabled={importing}
         onClick={() => fileInput.current?.click()}
       >
-        {importing ? <Spinner /> : <Download />}
+        {importing ? <Spinner /> : <Upload />}
         Import subflow
       </Button>
       <input

@@ -1,13 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Handle, Position } from "@xyflow/react";
 import { LogIn, X } from "lucide-react";
 import { cn } from "#lib/utils";
-import {
-  FALLBACK_HANDLE_ID,
-  type TaskFlowNodeData,
-} from "../taskFlowTypes";
+import { FALLBACK_HANDLE_ID, type TaskFlowNodeData } from "../taskFlowTypes";
 
 interface InputNodeViewProps {
   data: TaskFlowNodeData;
@@ -22,14 +19,20 @@ const InputNodeView = ({ data, selected }: InputNodeViewProps) => {
   const { name, taskId, onTaskRename, onTaskDelete } = data;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
+  const cancelled = useRef(false);
 
   const startEditing = () => {
+    cancelled.current = false;
     setDraft(name);
     setEditing(true);
   };
 
   const commit = () => {
     setEditing(false);
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
     const next = draft.trim();
     if (next.length > 0 && next !== name) onTaskRename?.(taskId, next);
   };
@@ -41,11 +44,7 @@ const InputNodeView = ({ data, selected }: InputNodeViewProps) => {
         selected && "ring-2 ring-emerald-500/40",
       )}
     >
-      <Handle
-        type="source"
-        position={Position.Right}
-        id={FALLBACK_HANDLE_ID}
-      />
+      <Handle type="source" position={Position.Right} id={FALLBACK_HANDLE_ID} />
 
       <button
         type="button"
@@ -75,10 +74,11 @@ const InputNodeView = ({ data, selected }: InputNodeViewProps) => {
             if (event.key === "Enter") {
               event.currentTarget.blur();
             } else if (event.key === "Escape") {
-              setEditing(false);
+              cancelled.current = true;
+              event.currentTarget.blur();
             }
           }}
-          className="mt-0.5 w-full rounded border border-input bg-background px-1 py-0.5 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+          className="nodrag nopan mt-0.5 w-full rounded border border-input bg-background px-1 py-0.5 text-sm outline-hidden focus:ring-2 focus:ring-ring"
         />
       ) : (
         <button

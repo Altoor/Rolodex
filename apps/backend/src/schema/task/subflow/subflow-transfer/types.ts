@@ -58,8 +58,22 @@ export interface SubflowDefinitionFile {
   }>;
   /** Maximum nesting depth when this flow is used as a subflow. */
   maxDepth?: number;
+  /** Explicit entry task for the subflow, when one is configured. */
+  entryTaskId?: number | null;
+  /** Optional label for the entry point. */
+  entryName?: string;
+  /** Named exit points, including the template task each one follows. */
+  exits?: SubflowExitDefinition[];
   /** Catalog subflows referenced by this flow, by stable key. */
   subflowRefs?: SubflowReference[];
+}
+
+export interface SubflowExitDefinition {
+  id: string;
+  name: string;
+  /** Task inside the definition whose output feeds this exit. */
+  sourceTaskId: number;
+  sourceHandle?: string | null;
 }
 
 /** A task as it appears inside a subflow definition. */
@@ -129,7 +143,8 @@ export function getSubflowTasks(file: SubflowDefinitionFile): SubflowTask[] {
 
 /** Returns true if a value looks like a valid subflow definition. */
 export function isSubflowDefinition(data: unknown): boolean {
-  if (typeof data !== "object" || data == null || Array.isArray(data)) return false;
+  if (typeof data !== "object" || data == null || Array.isArray(data))
+    return false;
   const obj = data as Record<string, unknown>;
   return (
     obj.format === FORMAT &&
@@ -154,6 +169,16 @@ export function definitionFromFile(
 
   if (Array.isArray(file.subflowRefs) && file.subflowRefs.length > 0) {
     definition.subflowRefs = file.subflowRefs;
+  }
+
+  if (typeof file.entryTaskId === "number") {
+    definition.entryTaskId = file.entryTaskId;
+  }
+  if (typeof file.entryName === "string" && file.entryName.trim()) {
+    definition.entryName = file.entryName.trim();
+  }
+  if (Array.isArray(file.exits) && file.exits.length > 0) {
+    definition.exits = file.exits;
   }
 
   return definition;

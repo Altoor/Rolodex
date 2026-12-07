@@ -1,12 +1,10 @@
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { GraphQLError } from "graphql";
+import { db, standardFlowSuppressions, subflows, users } from "@repo/db";
 import {
-  db,
-  standardFlowSuppressions,
-  subflows,
-  users,
-} from "@repo/db";
-import { createSubflowInstance } from "../subflow/subflow-instance-service";
+  createSubflowInstance,
+  reconcileSubflowInstances,
+} from "../subflow/subflow-instance-service";
 import {
   materializeTemplateTasks,
   templateTasksExist,
@@ -227,6 +225,12 @@ export async function syncStandardFlows(
         await materializeTemplateTasks(tx, existing.id, target.definition, {
           authorId: seedOwnerId,
         });
+        await reconcileSubflowInstances(
+          tx,
+          existing.id,
+          target.definition,
+          existing.definition,
+        );
 
         if (updated) bySourceKey.set(flow.key, updated);
         result.updated += 1;
@@ -262,6 +266,12 @@ export async function syncStandardFlows(
         await materializeTemplateTasks(tx, existing.id, target.definition, {
           authorId: seedOwnerId,
         });
+        await reconcileSubflowInstances(
+          tx,
+          existing.id,
+          target.definition,
+          existing.definition,
+        );
 
         if (updated) bySourceKey.set(flow.key, updated);
         result.updated += 1;

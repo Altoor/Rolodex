@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   parseStandardFile,
@@ -20,7 +20,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function sampleFile(overrides: Partial<SubflowDefinitionFile> = {}): SubflowDefinitionFile {
+function sampleFile(
+  overrides: Partial<SubflowDefinitionFile> = {},
+): SubflowDefinitionFile {
   return {
     format: "rolodex-subflow",
     version: 1,
@@ -66,7 +68,9 @@ function sampleFile(overrides: Partial<SubflowDefinitionFile> = {}): SubflowDefi
 
 describe("standard flow files", () => {
   it("returns null when the directory does not exist", async () => {
-    await expect(readStandardFlowFiles(join(dir, "missing"))).resolves.toBeNull();
+    await expect(
+      readStandardFlowFiles(join(dir, "missing")),
+    ).resolves.toBeNull();
   });
 
   it("reads a file and derives its key from the file name", async () => {
@@ -102,7 +106,10 @@ describe("standard flow files", () => {
 
   it("rejects an invalid definition version", () => {
     expect(() =>
-      parseStandardFile(sampleFile({ definitionVersion: 0 }), "sample-flow.json"),
+      parseStandardFile(
+        sampleFile({ definitionVersion: 0 }),
+        "sample-flow.json",
+      ),
     ).toThrow(/definitionVersion/);
   });
 
@@ -129,5 +136,33 @@ describe("standard flow files", () => {
     expect(standardFileToContent(file)).toEqual(
       standardFileToContent(file, "sample-flow"),
     );
+  });
+
+  it("parses every committed standard flow in the repository", async () => {
+    const repoDir = resolve(process.cwd(), "standard-flows");
+    const entries = await readStandardFlowFiles(repoDir);
+    expect(entries).not.toBeNull();
+    for (const entry of entries!) {
+      expect(entry.key).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(entry.version).toBeGreaterThan(0);
+      expect(Array.isArray(entry.content.definition)).toBe(false);
+      expect(entry.content.name.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps entry and exit metadata when reading a file", async () => {
+    const file = sampleFile({
+      entryTaskId: 1,
+      entryName: "Start",
+      exits: [{ id: "out", name: "Out", sourceTaskId: 1 }],
+    });
+    await writeFile(join(dir, "sample-flow.json"), JSON.stringify(file));
+
+    const content = standardFileToContent(file);
+    expect(content.definition).toMatchObject({
+      entryTaskId: 1,
+      entryName: "Start",
+      exits: [{ id: "out", name: "Out", sourceTaskId: 1 }],
+    });
   });
 });

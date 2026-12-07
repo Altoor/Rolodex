@@ -111,7 +111,13 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
           onClick={(e) => {
             e.stopPropagation();
             if (instanceId != null && onRemoveInstance) {
-              onRemoveInstance(instanceId);
+              if (
+                window.confirm(
+                  "Remove this instance from the flow? The shared subflow and its tasks are kept.",
+                )
+              ) {
+                onRemoveInstance(instanceId);
+              }
             } else {
               onDissolve?.(subflowId);
             }

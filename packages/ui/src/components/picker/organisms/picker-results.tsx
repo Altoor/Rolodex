@@ -1,9 +1,6 @@
 "use client";
 
-import type {
-  PickerOption,
-  PickerSection,
-} from "../picker-sections";
+import type { PickerOption, PickerSection } from "../picker-sections";
 import type { PickerItem } from "../picker-types";
 import { PickerOptionRow } from "../molecules/picker-option-row";
 import { PickerSectionHeader } from "../molecules/picker-section-header";
@@ -46,9 +43,13 @@ export function PickerResults({
   onToggleFavorite,
   registerOptionRef,
 }: PickerResultsProps) {
+  // Collapsible groups start collapsed, so `flatOptions` is empty on open.
+  // Keep the headers visible so the user can expand a group.
+  const hasOptions = sections.some((section) => section.options.length > 0);
+
   return (
     <div className="max-h-[55vh] overflow-y-auto rounded-lg border">
-      {flatOptions.length === 0 ? (
+      {!hasOptions ? (
         <p className="p-4 text-sm text-muted-foreground">
           {favoritesOnly
             ? "No favorites yet. Star an item to find it here later."

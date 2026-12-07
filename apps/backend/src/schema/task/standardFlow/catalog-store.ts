@@ -55,18 +55,20 @@ export function newestVersion(
  * different content (the author forgot to bump the version).
  */
 export async function ensureStandardCatalog(): Promise<string[]> {
-  const files = await readStandardFlowFiles();
+  const fileErrors: string[] = [];
+  const files = await readStandardFlowFiles(undefined, fileErrors);
   if (files == null) {
     console.warn(
       `Standard flows: no standards directory found at ${configuredStandardFlowsDir()}; leaving the catalog untouched.`,
     );
-    return [];
+    return fileErrors;
   }
 
   const entries = orderCatalogByReferences(
     files.map(standardFileToCatalogEntry),
   );
-  const conflicts: string[] = [];
+  // A malformed file is reported, but the remaining standards still sync.
+  const conflicts: string[] = [...fileErrors];
 
   for (const entry of entries) {
     const [flow] = await db

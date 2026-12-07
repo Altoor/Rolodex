@@ -73,6 +73,9 @@ Set `STANDARD_FLOWS_DIR` to override the directory. Defaults:
 - `apps/backend` working directory (dev and container): `<repo>/standard-flows`
 - repository root: `./standard-flows`
 
-Publishing needs a writable directory. Inside a deployed container the file is
-written to the container layer (and lost on recreation); publish from your
-checkout instead and ship the file through git.
+Publishing needs a writable directory. Deployed images are read-only by
+default: a publish there records the version in the database but deliberately
+does not write a file (and keeps the entry `admin`-managed so a later startup
+does not treat it as removed). Set `STANDARD_FLOWS_WRITABLE=1` only in a
+writable checkout; otherwise publish from your checkout and ship the file
+through git.

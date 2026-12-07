@@ -7,6 +7,7 @@ import {
   real,
   text,
 } from "drizzle-orm/pg-core";
+import { subflowInstances } from "./standard-flows";
 
 export const decisionType = pgEnum("decisionType", ["choice", "noul", "score"]);
 
@@ -129,7 +130,11 @@ export const tasks = pgTable("tasks", {
   draftOwnerId: integer("draftOwnerId"),
   // Boundary rows belong to one placed subflow instance. They are not part of
   // the reusable template definition; parent edges point at their positive ids.
-  subflowInstanceId: integer("subflowInstanceId"),
+  // Deleting the placement removes its boundary rows with it.
+  subflowInstanceId: integer("subflowInstanceId").references(
+    () => subflowInstances.id,
+    { onDelete: "cascade" },
+  ),
   subflowBoundaryRole: subflowBoundaryRole("subflowBoundaryRole"),
   /** The named exit this row represents (matches the instance's exit id). */
   subflowBoundaryExitId: text("subflowBoundaryExitId"),

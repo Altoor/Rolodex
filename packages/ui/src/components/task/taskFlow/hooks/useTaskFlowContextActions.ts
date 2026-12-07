@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { TaskType } from "@repo/queries/__generated__/graphql";
 import type { FlowTask } from "../taskFlowTypes";
@@ -50,6 +50,10 @@ export function useTaskFlowContextActions({
   onEdgesDelete,
   addCreatedTaskToSubflow,
 }: UseTaskFlowContextActionsArgs) {
+  const addingSubflow = useRef(false);
+  const [addingSubflowState, setAddingSubflowState] = useState(false);
+  const [addSubflowError, setAddSubflowError] = useState<string | null>(null);
+
   const handleInsertOnEdge = useCallback(
     async (edge: Edge) => {
       closeContextMenu();
@@ -146,14 +150,25 @@ export function useTaskFlowContextActions({
 
   /** Places a selected library/catalog entry at the right-clicked point. */
   const handleAddSubflowAtPosition = useCallback(
-    (choice: SubflowChoice, position: XYPosition) => {
+    async (choice: SubflowChoice, position: XYPosition) => {
       closeContextMenu();
-      if (choice.subflowId != null) {
-        void handleAddSubflowInstance(choice.subflowId, position);
-        return;
-      }
-      if (choice.sourceKey != null) {
-        void handleAddStandardSubflow(choice.sourceKey, position);
+      // A double click used to fire two mutations and place two instances.
+      if (addingSubflow.current) return;
+      addingSubflow.current = true;
+      setAddingSubflowState(true);
+      setAddSubflowError(null);
+
+      try {
+        if (choice.subflowId != null) {
+          await handleAddSubflowInstance(choice.subflowId, position);
+        } else if (choice.sourceKey != null) {
+          await handleAddStandardSubflow(choice.sourceKey, position);
+        }
+      } catch (err) {
+        setAddSubflowError(err instanceof Error ? err.message : String(err));
+      } finally {
+        addingSubflow.current = false;
+        setAddingSubflowState(false);
       }
     },
     [closeContextMenu, handleAddStandardSubflow, handleAddSubflowInstance],
@@ -171,5 +186,7 @@ export function useTaskFlowContextActions({
     handlePasteAtPosition,
     handleEncapsulateIntoSubflow,
     handleAddSubflowAtPosition,
+    addingSubflow: addingSubflowState,
+    addSubflowError,
   };
 }

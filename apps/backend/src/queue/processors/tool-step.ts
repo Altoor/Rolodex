@@ -1,5 +1,5 @@
 import { getDecisionModelForUser, getModelForUser } from "@repo/ai";
-import type { ToolStateEntry } from "@repo/tools";
+import type { ToolExecution, ToolStateEntry } from "@repo/tools";
 import { MAX_CHAIN_DEPTH } from "../constants";
 import { loadJoinBranches } from "../joins";
 import { enqueueSteps, finishStep } from "../step-store";
@@ -26,6 +26,30 @@ export interface ToolAttemptOutcome {
 export type ToolAttemptExecution =
   | { ok: true; toolKey: string; outcome: ToolAttemptOutcome }
   | { ok: false; toolKey: string | null; note: string };
+
+/**
+ * The flow-graph source handle a tool step fired. Subflow exits are matched
+ * against these exact ids, so a switch must report its matched case rather
+ * than a human-readable branch label.
+ */
+function subflowExitHandle(task: TaskRow, execution: ToolExecution): string {
+  if (task.toolKey === "switch") {
+    const output = execution.output;
+    const matchedCaseId =
+      output != null && typeof output === "object" && !Array.isArray(output)
+        ? (output as Record<string, unknown>).matchedCaseId
+        : null;
+    return typeof matchedCaseId === "string"
+      ? `switch:case:${encodeURIComponent(matchedCaseId)}`
+      : "switch:default";
+  }
+
+  if (execution.branch === "true" || execution.branch === "false") {
+    return execution.branch;
+  }
+
+  return "fallback";
+}
 
 /**
  * Executes a tool and plans its next steps without completing the step or
@@ -102,7 +126,7 @@ export async function executeToolAttempt(
           row,
           task.id,
           nextTaskId,
-          execution.branch,
+          subflowExitHandle(task, execution),
         );
         nextTaskId = target?.taskId ?? null;
         if (target) {

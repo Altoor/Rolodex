@@ -36,8 +36,7 @@ export interface DecisionAttemptOutcome {
 }
 
 export type DecisionExecution =
-  | { ok: true; outcome: DecisionAttemptOutcome }
-  | { ok: false; note: string };
+  { ok: true; outcome: DecisionAttemptOutcome } | { ok: false; note: string };
 
 export interface DecisionExecutionOptions {
   /**
@@ -228,7 +227,7 @@ export async function executeDecisionAttempt(
         row,
         task.id,
         nextTaskId,
-        match.option,
+        String(match.id),
       );
       nextTaskId = target?.taskId ?? null;
       if (target) {
@@ -294,6 +293,7 @@ export async function executeDecisionAttempt(
       resultTaskId: result.resultTaskId,
       appendState: result.appendState,
       source: "decisionResult",
+      sourceHandle: String(result.id),
     }));
 
     const pendingChoice: PendingChoice = {
@@ -356,8 +356,6 @@ export async function executeDecisionAttempt(
 
   const summary = summarizeAnswer(task.name, effectiveAnswer);
   let nextTaskId = task.fallbackTaskId ?? null;
-  const branch: "fallback" | "none" =
-    nextTaskId != null ? "fallback" : "none";
   let note =
     nextTaskId == null
       ? "no matching result and no fallback — run finished"
@@ -368,7 +366,12 @@ export async function executeDecisionAttempt(
     const maxNote = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
     note = note ? `${note}; ${maxNote}` : maxNote;
   } else {
-    const target = await resolveNextTarget(row, task.id, nextTaskId);
+    const target = await resolveNextTarget(
+      row,
+      task.id,
+      nextTaskId,
+      "fallback",
+    );
     nextTaskId = target?.taskId ?? null;
     if (target) {
       note = undefined;
@@ -387,6 +390,8 @@ export async function executeDecisionAttempt(
       ];
     }
   }
+
+  const branch: "fallback" | "none" = nextTaskId != null ? "fallback" : "none";
 
   return {
     ok: true,

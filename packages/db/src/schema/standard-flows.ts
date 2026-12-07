@@ -80,11 +80,12 @@ export const standardFlowVersions = pgTable(
       .notNull(),
   },
   (table) => [
+    // The unique index already covers lookups by standardFlowId.
     uniqueIndex("standard_flow_versions_flow_version_idx").on(
       table.standardFlowId,
       table.version,
     ),
-    index("standard_flow_versions_flow_idx").on(table.standardFlowId),
+    index("standard_flow_versions_published_by_idx").on(table.publishedBy),
   ],
 );
 
@@ -212,7 +213,9 @@ export const subflowInstances = pgTable(
     entryTaskId: integer("entryTaskId").notNull(),
     /** Shared template task the entry boundary continues into. */
     entryTemplateTaskId: integer("entryTemplateTaskId").notNull(),
-    exits: json("exits").notNull().default(sql`'[]'::json`),
+    exits: json("exits")
+      .notNull()
+      .default(sql`'[]'::json`),
     createdAt: timestamp("createdAt", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -235,9 +238,13 @@ export const standardFlowSuppressions = pgTable(
   "standardFlowSuppressions",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-    ownerId: integer("ownerId")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * Who removed the standard. Nullable so deleting that user does not
+     * silently resurrect a flow the whole install agreed to remove.
+     */
+    ownerId: integer("ownerId").references(() => users.id, {
+      onDelete: "set null",
+    }),
     sourceKey: text("sourceKey").notNull(),
     createdAt: timestamp("createdAt", { withTimezone: true })
       .defaultNow()
@@ -248,5 +255,6 @@ export const standardFlowSuppressions = pgTable(
     uniqueIndex("standard_flow_suppressions_source_key_idx").on(
       table.sourceKey,
     ),
+    index("standard_flow_suppressions_owner_idx").on(table.ownerId),
   ],
 );

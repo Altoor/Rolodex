@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { subflowInstances } from "./standard-flows";
 import { users } from "./users";
 
 // Tool state is intentionally opaque at the database layer. The tools package
@@ -167,8 +168,15 @@ export const queuedTasks = pgTable(
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
     taskId: integer("taskId").notNull(),
-    /** Set while the step runs inside a placed subflow instance. */
-    subflowInstanceId: integer("subflowInstanceId"),
+    /**
+     * Set while the step runs inside a placed subflow instance. Removing the
+     * placement also removes its queued steps so they can never resume in the
+     * parent flow's scope.
+     */
+    subflowInstanceId: integer("subflowInstanceId").references(
+      () => subflowInstances.id,
+      { onDelete: "cascade" },
+    ),
     state: text("state").notNull(),
     /** Accumulated structured tool output, separate from the immutable state. */
     toolState: json("toolState")

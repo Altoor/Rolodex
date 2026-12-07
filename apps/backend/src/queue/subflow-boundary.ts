@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db, subflowInstances } from "@repo/db";
+import { db, subflowInstances, subflows } from "@repo/db";
 import type { QueuedRow } from "./types";
 
 type InstanceRow = typeof subflowInstances.$inferSelect;
@@ -41,10 +41,48 @@ export function exitTaskFor(
   if (matches.length === 0) return null;
   if (matches.length === 1) return matches[0]!;
 
+  // Multiple exits share this source task, so the handle must disambiguate.
+  // Falling back to the first one silently ignores the branch that fired.
+  // A missing handle (for example a choice stored before handles existed) can
+  // only use the legacy single-target behaviour.
+  if (sourceHandle == null) return matches[0]!;
   const exact = matches.find(
-    (exit) => (exit.sourceHandle ?? null) === (sourceHandle ?? null),
+    (exit) => (exit.sourceHandle ?? null) === sourceHandle,
   );
-  return exact ?? matches[0]!;
+  return exact ?? null;
+}
+
+/** True when `taskId` is one of the shared template's canonical tasks. */
+async function isTemplateTask(
+  instanceId: number,
+  taskId: number,
+): Promise<boolean> {
+  const [instance] = await db
+    .select({ subflowId: subflowInstances.subflowId })
+    .from(subflowInstances)
+    .where(eq(subflowInstances.id, instanceId))
+    .limit(1);
+  if (!instance) return false;
+
+  const [template] = await db
+    .select({ definition: subflows.definition })
+    .from(subflows)
+    .where(eq(subflows.id, instance.subflowId))
+    .limit(1);
+  const definition = template?.definition;
+  const tasks =
+    definition != null && typeof definition === "object"
+      ? (definition as Record<string, unknown>).tasks
+      : null;
+  if (!Array.isArray(tasks)) return false;
+
+  return tasks.some(
+    (task) =>
+      task != null &&
+      typeof task === "object" &&
+      !Array.isArray(task) &&
+      (task as Record<string, unknown>).id === taskId,
+  );
 }
 
 /**
@@ -64,12 +102,23 @@ export async function resolveNextTarget(
       : { taskId: nextTaskId, subflowInstanceId: null };
   }
 
-  if (nextTaskId != null) {
-    return { taskId: nextTaskId, subflowInstanceId: row.subflowInstanceId };
-  }
-
   const instance = await loadSubflowInstance(row.subflowInstanceId);
   if (!instance) return null;
+
+  // A successor only stays inside the instance when it is one of the shared
+  // template's tasks. Anything else is a parent-flow target, so leave through
+  // an exit instead of executing the parent task in instance scope.
+  if (nextTaskId != null) {
+    if (await isTemplateTask(row.subflowInstanceId, nextTaskId)) {
+      return { taskId: nextTaskId, subflowInstanceId: row.subflowInstanceId };
+    }
+    const exit = exitTaskFor(instance, taskId, sourceHandle);
+    if (exit?.exitTaskId != null) {
+      return { taskId: exit.exitTaskId, subflowInstanceId: null };
+    }
+    return { taskId: nextTaskId, subflowInstanceId: null };
+  }
+
   const exit = exitTaskFor(instance, taskId, sourceHandle);
   if (!exit || exit.exitTaskId == null) return null;
   return { taskId: exit.exitTaskId, subflowInstanceId: null };

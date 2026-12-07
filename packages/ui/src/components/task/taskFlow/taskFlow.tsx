@@ -67,9 +67,7 @@ const TaskFlow = ({
   // Positions chosen by "Add task here" for tasks that do not exist in the
   // nodes state yet. Cleared once the new node has been laid out.
   const pendingPositions = useRef<Map<number, XYPosition>>(new Map());
-  const flowInstance = useRef<ReactFlowInstance<CanvasNode, Edge> | null>(
-    null,
-  );
+  const flowInstance = useRef<ReactFlowInstance<CanvasNode, Edge> | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
   // The task chosen as the first (entry) node of the flow via the dropdown.
@@ -190,30 +188,33 @@ const TaskFlow = ({
     setActiveSubflowId,
   });
 
-  const { nodes: allNodes, edges: allEdges, handleNodesChange } =
-    useTaskFlowNodeSets({
-      activeSubflow,
-      subflows,
-      tasks,
-      instances,
-      placedSubflowIds,
-      subflowPositionBySubflow,
-      layoutPositions,
-      taskNodes,
-      onNodesChange,
-      graphTasks,
-      taskToSubflow,
-      entryTaskBySubflow,
-      exitsBySubflow,
-      handleOpenSubflow,
-      handleRenameSubflow,
-      handleDissolveSubflow,
-      handleUpdateSubflowInstance,
-      handleRemoveSubflowInstance,
-      handleRenameEntry,
-      handleRenameExit,
-      handleDeleteExit,
-    });
+  const {
+    nodes: allNodes,
+    edges: allEdges,
+    handleNodesChange,
+  } = useTaskFlowNodeSets({
+    activeSubflow,
+    subflows,
+    tasks,
+    instances,
+    placedSubflowIds,
+    subflowPositionBySubflow,
+    layoutPositions,
+    taskNodes,
+    onNodesChange,
+    graphTasks,
+    taskToSubflow,
+    entryTaskBySubflow,
+    exitsBySubflow,
+    handleOpenSubflow,
+    handleRenameSubflow,
+    handleDissolveSubflow,
+    handleUpdateSubflowInstance,
+    handleRemoveSubflowInstance,
+    handleRenameEntry,
+    handleRenameExit,
+    handleDeleteExit,
+  });
 
   // Place pasted tasks at the click position.
   const handlePastedTasks = useCallback(
@@ -279,6 +280,8 @@ const TaskFlow = ({
     handlePasteAtPosition,
     handleEncapsulateIntoSubflow,
     handleAddSubflowAtPosition,
+    addingSubflow,
+    addSubflowError,
   } = useTaskFlowContextActions({
     tasks,
     insertTaskOnEdge,
@@ -366,9 +369,7 @@ const TaskFlow = ({
             : undefined
         }
         onForkSubflow={
-          activeSubflow?.sourceKey != null
-            ? handleForkActiveSubflow
-            : undefined
+          activeSubflow?.sourceKey != null ? handleForkActiveSubflow : undefined
         }
         onSubflowImported={setActiveSubflowId}
       />
@@ -416,7 +417,9 @@ const TaskFlow = ({
       <TaskFlowTransferStatus
         exporting={exporting}
         importing={importing}
-        error={error}
+        busy={addingSubflow}
+        busyLabel="Adding subflow…"
+        error={error ?? addSubflowError}
         notice={notice}
       />
       <TaskFlowHelpText />

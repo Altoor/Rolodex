@@ -1,4 +1,13 @@
-import { ClipboardPaste, Copy, Download, FolderPlus, LogIn, LogOut, Plus, Trash2 } from "lucide-react";
+import {
+  ClipboardPaste,
+  Copy,
+  Download,
+  FolderPlus,
+  LogIn,
+  LogOut,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import type { Edge, XYPosition } from "@xyflow/react";
 import type { ReactNode } from "react";
 import type { FlowContextMenu } from "../taskFlowTypes";
@@ -92,7 +101,7 @@ const TaskFlowContextMenu = ({
       />
       <div
         role="menu"
-        className="fixed z-50 min-w-44 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+        className="fixed z-50 max-h-[80vh] min-w-44 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
         style={{ left: menu.x, top: menu.y }}
       >
         {menu.kind === "nodes" ? (

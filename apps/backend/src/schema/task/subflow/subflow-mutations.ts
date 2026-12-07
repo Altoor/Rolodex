@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, subflows } from "@repo/db";
 import { GraphQLError } from "graphql";
 import { builder } from "../../builder";
-import { requireUserId } from "../../auth";
+import { requireAdmin, requireUserId } from "../../auth";
 import { Subflow } from "./subflow";
 import {
   cloneSubflow,
@@ -13,10 +13,7 @@ import {
   validateSubflowDefinition,
 } from "./subflow-service";
 import type { CreateSubflowInput, UpdateSubflowInput } from "./subflow-service";
-import {
-  exportSubflowFile,
-  importSubflowFile,
-} from "./subflow-transfer";
+import { exportSubflowFile, importSubflowFile } from "./subflow-transfer";
 
 builder.mutationType({
   fields: (t) => ({
@@ -40,6 +37,14 @@ builder.mutationType({
           outputMappings: args.outputMappings ?? undefined,
           maxDepth: args.maxDepth ?? undefined,
         };
+        // Mirror the update path: a definition whose links point at ids that
+        // are not members would import a broken template.
+        const warnings = validateSubflowDefinition(input.definition);
+        if (warnings.some((w) => w.includes("unknown task id"))) {
+          throw new GraphQLError(warnings.join("\n"), {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
         return createSubflow(userId, input);
       },
     }),
@@ -86,6 +91,14 @@ builder.mutationType({
       },
       resolve: async (_root, { id }, ctx) => {
         const userId = requireUserId(ctx);
+        // A seeded standard is shared by the whole install, so removing it is
+        // an administrative decision.
+        const [row] = await db
+          .select({ sourceKey: subflows.sourceKey })
+          .from(subflows)
+          .where(eq(subflows.id, id))
+          .limit(1);
+        if (row?.sourceKey) requireAdmin(ctx);
         return deleteSubflow(id, userId);
       },
     }),
@@ -98,6 +111,12 @@ builder.mutationType({
       },
       resolve: async (_root, { id }, ctx) => {
         const userId = requireUserId(ctx);
+        const [row] = await db
+          .select({ sourceKey: subflows.sourceKey })
+          .from(subflows)
+          .where(eq(subflows.id, id))
+          .limit(1);
+        if (row?.sourceKey) requireAdmin(ctx);
         return dissolveSubflow(id, userId);
       },
     }),

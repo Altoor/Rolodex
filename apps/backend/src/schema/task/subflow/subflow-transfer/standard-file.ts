@@ -1,4 +1,11 @@
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { FlowContent } from "../../standardFlow/content";
 import {
@@ -19,6 +26,19 @@ export interface StandardFileEntry {
   notes: string;
   path: string;
   content: FlowContent;
+}
+
+/**
+ * Publishing can only persist a file in a writable checkout. Deployed images
+ * are immutable, so default to read-only in production and let operators opt
+ * in with `STANDARD_FLOWS_WRITABLE=1`.
+ */
+export function standardFlowsWritable(): boolean {
+  const flag = process.env.STANDARD_FLOWS_WRITABLE;
+  if (flag != null && flag.trim()) {
+    return flag !== "0" && flag.toLowerCase() !== "false";
+  }
+  return process.env.NODE_ENV !== "production";
 }
 
 /** Default location: `<repo>/standard-flows`, next to `apps/`. */
@@ -136,6 +156,7 @@ export function parseStandardFile(
  */
 export async function readStandardFlowFiles(
   dir?: string,
+  errors?: string[],
 ): Promise<StandardFileEntry[] | null> {
   const root = dir ? resolve(dir) : await resolveStandardFlowsDir();
   if (!root) return null;
@@ -149,25 +170,32 @@ export async function readStandardFlowFiles(
 
   for (const name of files) {
     const filePath = join(root, name);
-    const text = await readFile(filePath, "utf8");
-    let parsed: unknown;
     try {
-      parsed = JSON.parse(text);
-    } catch (err) {
-      throw new Error(
-        `${filePath}: invalid JSON (${err instanceof Error ? err.message : String(err)})`,
-      );
-    }
+      const text = await readFile(filePath, "utf8");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (err) {
+        throw new Error(
+          `${filePath}: invalid JSON (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
 
-    const entry = parseStandardFile(parsed, filePath);
-    const existing = seen.get(entry.key);
-    if (existing) {
-      throw new Error(
-        `${filePath}: duplicate standard key "${entry.key}" (also in ${existing})`,
-      );
+      const entry = parseStandardFile(parsed, filePath);
+      const existing = seen.get(entry.key);
+      if (existing) {
+        throw new Error(
+          `${filePath}: duplicate standard key "${entry.key}" (also in ${existing})`,
+        );
+      }
+      seen.set(entry.key, filePath);
+      entries.push(entry);
+    } catch (err) {
+      // Startup sync collects bad files as conflicts so one broken standard
+      // cannot block every other flow. Explicit reads (tests, API) still throw.
+      if (errors == null) throw err;
+      errors.push(err instanceof Error ? err.message : String(err));
     }
-    seen.set(entry.key, filePath);
-    entries.push(entry);
   }
 
   return entries;
@@ -187,7 +215,7 @@ export async function writeStandardFlowFile(
 
   const root = dir
     ? resolve(dir)
-    : (await resolveStandardFlowsDir()) ?? configuredStandardFlowsDir();
+    : ((await resolveStandardFlowsDir()) ?? configuredStandardFlowsDir());
   await mkdir(root, { recursive: true });
 
   const path = join(root, `${key}.json`);

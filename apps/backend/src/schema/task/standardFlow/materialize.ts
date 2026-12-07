@@ -32,6 +32,7 @@ export function materializeCatalogVersion(
         version: target.sourceVersion ?? target.version,
       };
     },
+    { stableSourceIds: true },
   );
 
   return {

@@ -4,7 +4,12 @@ import { db, queuedTasks, stepAttempts } from "@repo/db";
 import { MAX_CHAIN_DEPTH } from "./constants";
 import { inheritedForkFields } from "./joins";
 import { resolveNextTarget } from "./subflow-boundary";
-import { completeRunIfIdle, getRun, setRunStatus, settleStandardRunIfIdle } from "./run-store";
+import {
+  completeRunIfIdle,
+  getRun,
+  setRunStatus,
+  settleStandardRunIfIdle,
+} from "./run-store";
 import { enqueueStep, publish } from "./step-store";
 import type { QueuedRow } from "./types";
 import type { PendingChoice, PendingChoiceOption } from "./user-choice";
@@ -78,6 +83,7 @@ export async function answerUserDecision(
     queued,
     queued.taskId,
     option.resultTaskId,
+    option.sourceHandle ?? null,
   );
   let nextTaskId = resolvedTarget?.taskId ?? null;
   const nextSubflowInstanceId = resolvedTarget?.subflowInstanceId ?? null;

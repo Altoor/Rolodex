@@ -1,7 +1,11 @@
 import { eq, isNotNull } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import { db, subflows } from "@repo/db";
-import { materializeTemplateTasks } from "../subflow/template-tasks";
+import {
+  deleteOrphanedPositiveTasks,
+  materializeTemplateTasks,
+} from "../subflow/template-tasks";
+import { reconcileSubflowInstances } from "../subflow/subflow-instance-service";
 import {
   catalogItemFor,
   loadCatalog,
@@ -84,9 +88,7 @@ async function refsForCatalog(
   return map;
 }
 
-export async function getStandardFlowUpdates(): Promise<
-  StandardFlowUpdate[]
-> {
+export async function getStandardFlowUpdates(): Promise<StandardFlowUpdate[]> {
   const catalog = await loadCatalog(db);
   const latestByKey = new Map(
     catalog.map((item) => [item.flow.key, item.latest]),
@@ -186,36 +188,45 @@ export async function resetSubflowToStandard(
   const refs = await refsForCatalog(db);
   const standard = materializeCatalogVersion(item, target, row, refs).content;
 
-  const [updated] = await db
-    .update(subflows)
-    .set({
-      name: standard.name,
-      definition: standard.definition,
-      inputMappings: standard.inputMappings,
-      outputMappings: standard.outputMappings,
-      maxDepth: standard.maxDepth,
-      version: row.version + 1,
-      sourceVersion: target.version,
-      sourceContentHash: flowContentHash(standard),
-      customized: false,
-      dismissedVersion: null,
-      lastSyncedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(subflows.id, row.id))
-    .returning();
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(subflows)
+      .set({
+        name: standard.name,
+        definition: standard.definition,
+        inputMappings: standard.inputMappings,
+        outputMappings: standard.outputMappings,
+        maxDepth: standard.maxDepth,
+        version: row.version + 1,
+        sourceVersion: target.version,
+        sourceContentHash: flowContentHash(standard),
+        customized: false,
+        dismissedVersion: null,
+        lastSyncedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(subflows.id, row.id))
+      .returning();
 
-  if (!updated) {
-    throw new GraphQLError("Could not reset the subflow.", {
-      extensions: { code: "INTERNAL_SERVER_ERROR" },
+    if (!updated) {
+      throw new GraphQLError("Could not reset the subflow.", {
+        extensions: { code: "INTERNAL_SERVER_ERROR" },
+      });
+    }
+
+    await materializeTemplateTasks(tx, row.id, standard.definition, {
+      authorId: updated.ownerId,
     });
-  }
+    await deleteOrphanedPositiveTasks(tx, row.definition, standard.definition);
+    await reconcileSubflowInstances(
+      tx,
+      row.id,
+      standard.definition,
+      row.definition,
+    );
 
-  await materializeTemplateTasks(db, row.id, standard.definition, {
-    authorId: updated.ownerId,
+    return updated;
   });
-
-  return updated;
 }
 
 /**

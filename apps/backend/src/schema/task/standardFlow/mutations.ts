@@ -1,5 +1,5 @@
 import { builder } from "../../builder";
-import { requireAdmin, requireUserId } from "../../auth";
+import { requireAdmin } from "../../auth";
 import { Subflow } from "../subflow/subflow";
 import {
   keepMyStandardFlow,
@@ -20,7 +20,8 @@ builder.mutationType({
     syncStandardFlows: t.field({
       type: StandardFlowSyncResultRef,
       resolve: async (_root, _args, ctx) => {
-        requireUserId(ctx);
+        // The sync mutates the installation-wide library, not one user's copy.
+        requireAdmin(ctx);
         return syncStandardFlows();
       },
     }),
@@ -36,7 +37,9 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        requireUserId(ctx);
+        // There is one shared copy per standard, so resetting it affects every
+        // user and is an administrative action.
+        requireAdmin(ctx);
         return resetSubflowToStandard(subflowId, version ?? null);
       },
     }),
@@ -52,7 +55,7 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        requireUserId(ctx);
+        requireAdmin(ctx);
         return keepMyStandardFlow(subflowId, version ?? null);
       },
     }),
@@ -64,7 +67,7 @@ builder.mutationType({
         sourceKey: t.arg.string({ required: true }),
       },
       resolve: async (_root, { sourceKey }, ctx) => {
-        requireUserId(ctx);
+        requireAdmin(ctx);
         return restoreStandardFlow(sourceKey);
       },
     }),

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { GraphQLError } from "graphql";
 import { db, taskResults, tasks, userDecisionOptions } from "@repo/db";
 import {
   assertValidTaskConfig,
@@ -64,21 +65,24 @@ export async function createTask(userId: number, input: CreateTaskInput) {
     prioritize: input.prioritize ?? false,
   };
 
-  await assertValidTaskConfig({
-    type: task.type,
-    toolKey: task.toolKey,
-    toolConfig: task.toolConfig,
-    toolOutputType: task.toolOutputType,
-    onTrueTaskId: task.onTrueTaskId,
-    onFalseTaskId: task.onFalseTaskId,
-    joinTaskId: task.joinTaskId,
-    model: task.model,
-    decisionModel: task.decisionModel,
-    decisionStateConfig: task.decisionStateConfig,
-    forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch,
-    userDecisionType: task.userDecisionType,
-    userDecisionConfig: task.userDecisionConfig,
-  }, userId);
+  await assertValidTaskConfig(
+    {
+      type: task.type,
+      toolKey: task.toolKey,
+      toolConfig: task.toolConfig,
+      toolOutputType: task.toolOutputType,
+      onTrueTaskId: task.onTrueTaskId,
+      onFalseTaskId: task.onFalseTaskId,
+      joinTaskId: task.joinTaskId,
+      model: task.model,
+      decisionModel: task.decisionModel,
+      decisionStateConfig: task.decisionStateConfig,
+      forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch,
+      userDecisionType: task.userDecisionType,
+      userDecisionConfig: task.userDecisionConfig,
+    },
+    userId,
+  );
 
   const [created] = await db.insert(tasks).values(task).returning();
   return created;
@@ -133,21 +137,24 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
   const nextPrioritize = input.prioritize ?? task.prioritize;
 
   if (!isBoundaryRow) {
-    await assertValidTaskConfig({
-      type: nextType,
-      toolKey: nextToolKey,
-      toolConfig: nextToolConfig,
-      toolOutputType: nextToolOutputType,
-      onTrueTaskId: nextOnTrueTaskId,
-      onFalseTaskId: nextOnFalseTaskId,
-      joinTaskId: nextJoinTaskId,
-      model: nextModel,
-      decisionModel: nextDecisionModel,
-      decisionStateConfig: nextDecisionStateConfig,
-      forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
-      userDecisionType: nextUserDecisionType,
-      userDecisionConfig: nextUserDecisionConfig,
-    }, userId);
+    await assertValidTaskConfig(
+      {
+        type: nextType,
+        toolKey: nextToolKey,
+        toolConfig: nextToolConfig,
+        toolOutputType: nextToolOutputType,
+        onTrueTaskId: nextOnTrueTaskId,
+        onFalseTaskId: nextOnFalseTaskId,
+        joinTaskId: nextJoinTaskId,
+        model: nextModel,
+        decisionModel: nextDecisionModel,
+        decisionStateConfig: nextDecisionStateConfig,
+        forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
+        userDecisionType: nextUserDecisionType,
+        userDecisionConfig: nextUserDecisionConfig,
+      },
+      userId,
+    );
   }
 
   const taskDto = {
@@ -187,14 +194,21 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
   return updated;
 }
 
-export async function deleteTask(
-  userId: number,
-  id: number,
-): Promise<string> {
+export async function deleteTask(userId: number, id: number): Promise<string> {
   const task = await loadVisibleTask(userId, id);
 
   if (!task) {
     throw taskNotFound();
+  }
+
+  // Boundary rows are owned by a placement. Deleting one directly would leave
+  // the instance pointing at a missing entry/exit, so removal must go through
+  // the instance API.
+  if (task.subflowBoundaryRole != null) {
+    throw new GraphQLError(
+      "Subflow entry/exit tasks are managed by their placement and cannot be deleted directly.",
+      { extensions: { code: "BAD_USER_INPUT" } },
+    );
   }
 
   await db.delete(taskResults).where(eq(taskResults.taskId, id));

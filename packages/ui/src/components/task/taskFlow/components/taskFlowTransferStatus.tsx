@@ -1,6 +1,8 @@
 interface TaskFlowTransferStatusProps {
   exporting: boolean;
   importing: boolean;
+  busy?: boolean;
+  busyLabel?: string;
   error: string | null;
   notice: string | null;
 }
@@ -9,6 +11,8 @@ interface TaskFlowTransferStatusProps {
 export function TaskFlowTransferStatus({
   exporting,
   importing,
+  busy = false,
+  busyLabel = "Working…",
   error,
   notice,
 }: TaskFlowTransferStatusProps) {
@@ -17,6 +21,9 @@ export function TaskFlowTransferStatus({
   }
   if (importing) {
     return <p className="text-xs text-muted-foreground">Pasting tasks…</p>;
+  }
+  if (busy) {
+    return <p className="text-xs text-muted-foreground">{busyLabel}</p>;
   }
   if (error) {
     return <p className="text-xs text-destructive">{error}</p>;
