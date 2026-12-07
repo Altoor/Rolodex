@@ -274,6 +274,117 @@ flow, suppressions are global, and review/reset/keep act on the library copy.
 
 ---
 
+### 5c. Backend service splits
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 1,165-line `standardFlow/service.ts` into focused modules:
+      `catalog-store`, `materialize`, `sync`, `review`, and `publish`.
+- [x] Keep `service.ts` as a stable public barrel so GraphQL resolvers and other
+      backend imports do not change.
+- [x] Split the 701-line `subflow/template-tasks.ts` into a `template-tasks/`
+      module: `definitions`, `materialize`, `delete`, and `task-sync`.
+- [x] Keep a `template-tasks/index.ts` barrel so existing `./template-tasks`
+      imports continue to resolve unchanged.
+- [x] Split the 899-line `packages/db/src/schema.ts` into a `schema/` folder
+      grouped by domain (`users`, `todos`, `files`, `tasks`, `runs`, `api`,
+      `standard-flows`, `models`, `settings`, `user-settings`), with an
+      `index.ts` barrel that preserves the full export surface.
+- [x] Preserve existing behavior; type checks, lint, and the full test suite
+      pass after all moves.
+
+---
+
+### 5d. Shared picker atomic split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 769-line `picker/entityPicker.tsx` into atomic levels:
+      `picker-sections` (pure model), `useEntityPicker` (interaction state),
+      `atoms/picker-option-icon`, molecules for trigger/search/filters/headers/
+      rows, and `organisms/picker-results` plus `organisms/picker-dialog`.
+- [x] Keep `entityPicker.tsx` as the container and stable entry point; the
+      trigger and dialog are presentational and receive data/events only.
+- [x] Cover section ordering (none/pinned/favorites/recent/groups) with unit
+      tests; all existing picker behavior is preserved.
+
+---
+
+### 5e. Standard-flow updates split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 333-line `standard-flow-updates.tsx` into a 66-line container,
+      `useStandardFlowUpdates` (query/mutations/actions), the updates card and
+      row, and the review dialog plus its content view.
+- [x] Move update filtering into a pure `pendingStandardFlowUpdates` helper and
+      cover its review/version filtering with unit tests.
+- [x] Keep `StandardFlowUpdates` as the stable export consumed by the task
+      queue page; behavior and UI are unchanged.
+
+---
+
+### 5f. Subflow state hook split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 453-line `taskFlow/hooks/useSubflowState.ts` into a 55-line
+      composition hook plus `useSubflowData`, `useSubflowTemplateActions`, and
+      `useSubflowInstanceActions`.
+- [x] Move pure membership logic to `services/subflowMembership` and the
+      new-subflow draft builder to `services/subflowDraft`, with unit tests.
+- [x] Move `buildSubflowNodes` to `services/subflowNodes`; the canvas now
+      imports it directly. Behavior is unchanged.
+
+---
+
+### 5g. Task-flow actions hook split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 414-line `taskFlow/hooks/useTaskFlowActions.ts` into a 60-line
+      composition hook plus shared mutations, the relationship writer, task CRUD
+      actions, edge actions, and the insert-on-edge action.
+- [x] Move the created-task → subflow-member snapshot mapping into
+      `services/taskSnapshot` and cover it with unit tests.
+- [x] Keep every callback name, confirmation prompt, mutation variable, and
+      cache update unchanged.
+
+---
+
+### 5h. Subflow graph split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Split the 555-line `taskFlow/services/subflowGraph.ts` into focused
+      modules for node ids, definition boundaries, collapsed edges, template
+      placements, and the editing boundary nodes/edges.
+- [x] Keep `subflowGraph.ts` as a stable barrel so every existing import path
+      and export stays valid.
+- [x] Move `buildTaskToSubflowMap` next to the other task↔subflow membership
+      helpers; all existing graph tests continue to pass unchanged.
+
+---
+
+### 5i. Task-flow container split
+
+**Status:** `🟢 Done` — branch: `refactor/standard-flow-service` — merge into `feature/subflow-instances` first
+
+- [x] Reduce the 1152-line `taskFlow/taskFlow.tsx` to a 427-line container
+      that composes hooks and the existing canvas/toolbar organisms.
+- [x] Extract the derived graph model into `services/taskFlowModel` plus
+      `useTaskFlowModel` (visible tasks, layout, choices, subflow resolvers),
+      with unit tests for filtering, root selection, and subflow targets.
+- [x] Extract canvas node stores and edge flattening into
+      `useTaskFlowNodeSets`, definition editing into
+      `useSubflowDefinitionActions`, context-menu actions into
+      `useTaskFlowContextActions`, and canvas interactions plus clipboard
+      shortcuts into `useTaskFlowCanvasEvents`.
+- [x] Add the presentational `TaskFlowTransferStatus` molecule for
+      export/paste/error notices.
+
+---
+
 ### 6. Prompt and flow refinement (RAGAS-style evaluation)
 
 **Status:** `🟢 Done` — branch: `feature/evaluation-harness` — merge into `feature/standard-flow-seeding` first
