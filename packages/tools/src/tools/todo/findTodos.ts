@@ -41,6 +41,20 @@ const definition: ToolDefinition = {
         description:
           "Optional decision model used by the fallback selector. Defaults to the task/inherited decision model, then the user's default decision model.",
       },
+      categories: {
+        type: "array",
+        items: {
+          type: "string",
+          description: "Category name or find_category result.",
+        },
+        description:
+          "Only match todos in any of these category names. `find_category` output is also accepted.",
+      },
+      category: {
+        type: "string",
+        description:
+          "Only match todos in this category name. Prefer `categories`. `find_category` output is also accepted.",
+      },
       includeArchived: {
         type: "boolean",
         description: "Include archived todos. Defaults to false.",

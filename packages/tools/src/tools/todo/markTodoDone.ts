@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, todos } from "@repo/db";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
+import { loadCategoriesForTodo } from "../category/services/category";
 import { resolveTodoId, toToolTodo } from "./services/todo";
 
 const definition: ToolDefinition = {
@@ -52,8 +53,10 @@ export const markTodoDoneTool: Tool = {
       throw new ToolInputError(`todo ${todo.id} not found`);
     }
 
+    const categories = await loadCategoriesForTodo(updated.id);
+
     return {
-      output: { todo: toToolTodo(updated) },
+      output: { todo: toToolTodo(updated, categories) },
       summary: done
         ? `Marked todo "${updated.name}" as done`
         : `Marked todo "${updated.name}" as not done`,

@@ -25,7 +25,13 @@ const listResponse = `{
       "createdAt": "2026-11-24T11:41:00.000Z",
       "archivedAt": null,
       "authorId": 1,
-      "actorId": 1
+      "actorId": 1,
+      "categoryId": 7,
+      "category": { "id": 7, "name": "Finance" },
+      "categories": [
+        { "id": 7, "name": "Finance" },
+        { "id": 8, "name": "Admin" }
+      ]
     }
   ],
   "pagination": {
@@ -47,7 +53,13 @@ const updateResponse = `{
     "createdAt": "2026-11-24T11:41:00.000Z",
     "archivedAt": null,
     "authorId": 1,
-    "actorId": 1
+    "actorId": 1,
+    "categoryId": 7,
+    "category": { "id": 7, "name": "Finance" },
+    "categories": [
+      { "id": 7, "name": "Finance" },
+      { "id": 8, "name": "Admin" }
+    ]
   }
 }`;
 
@@ -158,6 +170,10 @@ export function ApiStandardSection({
                   <li>
                     <code className="font-mono">includeArchived=true</code> to
                     include archived todos
+                  </li>
+                  <li>
+                    <code className="font-mono">category=Work</code> to only
+                    return todos in that category (case-insensitive)
                   </li>
                 </ul>
                 <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-[11px] leading-relaxed">

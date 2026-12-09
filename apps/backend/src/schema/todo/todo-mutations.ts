@@ -1,13 +1,40 @@
-import { eq } from "drizzle-orm";
-import { todos, users } from "@repo/db";
+import { and, eq } from "drizzle-orm";
+import { categories, todoCategories, todos, users } from "@repo/db";
 import { builder, db } from "../builder";
-import { Todo } from "./todo";
+import { Category, Todo } from "./todo";
 import { GraphQLError } from "graphql/error";
 import { requireUserId } from "../auth";
+import { findOrCreateCategory } from "@repo/tools/tools/category/services/category";
 import { canManageTodo } from "@repo/tools/tools/todo/services/permissions";
 import { saveTodoWithEmbedding } from "@repo/tools/tools/todo/services/todo";
 
 type TodoRow = typeof todos.$inferSelect;
+
+/**
+ * Resolves category names to ids, creating any category the caller does not
+ * have yet. Duplicate names collapse to one id.
+ */
+async function resolveCategoryIds(
+  userId: number,
+  category: string | null | undefined,
+  categories: readonly string[] | null | undefined,
+): Promise<number[]> {
+  const names = [...(category ? [category] : []), ...(categories ?? [])]
+    .map((name) => name.trim())
+    .filter(Boolean);
+
+  if (names.length === 0) return [];
+
+  const rows = await Promise.all(
+    names.map((name) => findOrCreateCategory(userId, name)),
+  );
+
+  return [...new Set(rows.map((row) => row.id))];
+}
+
+function todoCategoryValues(todoId: number, categoryIds: number[]) {
+  return categoryIds.map((categoryId) => ({ todoId, categoryId }));
+}
 
 /** Loads a todo the user is allowed to see (author or assigned actor). */
 async function findVisibleTodo(userId: number, id: number): Promise<TodoRow> {
@@ -62,6 +89,48 @@ function assertCanManage(
 
 builder.mutationType({
   fields: (t) => ({
+    createCategory: t.drizzleField({
+      type: Category,
+      args: {
+        name: t.arg.string({ required: true }),
+      },
+      resolve: async (_query, _root, { name }, ctx) => {
+        const userId = requireUserId(ctx);
+        const trimmed = name.trim();
+
+        if (!trimmed) {
+          throw new GraphQLError("category name cannot be empty", {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
+
+        return findOrCreateCategory(userId, trimmed);
+      },
+    }),
+
+    deleteCategory: t.field({
+      type: "String",
+      args: {
+        id: t.arg.int({ required: true }),
+      },
+      resolve: async (_root, { id }, ctx) => {
+        const userId = requireUserId(ctx);
+
+        const [deleted] = await db
+          .delete(categories)
+          .where(and(eq(categories.id, id), eq(categories.ownerId, userId)))
+          .returning({ id: categories.id });
+
+        if (!deleted) {
+          throw new GraphQLError("category not found", {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
+
+        return "successfully deleted category";
+      },
+    }),
+
     createTodo: t.drizzleField({
       type: Todo,
       args: {
@@ -69,11 +138,13 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         doByDate: t.arg({ type: "DateTime", required: false }),
         actor_id: t.arg.int({ required: false }),
+        category: t.arg.string({ required: false }),
+        categories: t.arg.stringList({ required: false }),
       },
       resolve: async (
         _query,
         _root,
-        { name, description, doByDate, actor_id },
+        { name, description, doByDate, actor_id, category, categories },
         ctx,
       ) => {
         const author_id = requireUserId(ctx);
@@ -88,19 +159,37 @@ builder.mutationType({
           await assertUserExists(actor_id);
         }
 
-        const todo = {
-          name,
-          description: description ?? "",
-          doByDate: doByDate ?? null,
-          authorId: author_id,
-          actorId,
-          done: false,
-        };
-        const [createdTodo] = await db.insert(todos).values(todo).returning();
+        const categoryIds = await resolveCategoryIds(
+          author_id,
+          category,
+          categories,
+        );
 
-        if (!createdTodo) {
-          throw new GraphQLError("could not create todo");
-        }
+        const createdTodo = await db.transaction(async (tx) => {
+          const [created] = await tx
+            .insert(todos)
+            .values({
+              name,
+              description: description ?? "",
+              doByDate: doByDate ?? null,
+              authorId: author_id,
+              actorId,
+              done: false,
+            })
+            .returning();
+
+          if (!created) {
+            throw new GraphQLError("could not create todo");
+          }
+
+          if (categoryIds.length > 0) {
+            await tx
+              .insert(todoCategories)
+              .values(todoCategoryValues(created.id, categoryIds));
+          }
+
+          return created;
+        });
 
         await saveTodoWithEmbedding(createdTodo);
 
@@ -142,11 +231,13 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         doByDate: t.arg({ type: "DateTime", required: false }),
         actor_id: t.arg.int({ required: false }),
+        category: t.arg.string({ required: false }),
+        categories: t.arg.stringList({ required: false }),
       },
       resolve: async (
         _query,
         _root,
-        { id, name, description, doByDate, actor_id },
+        { id, name, description, doByDate, actor_id, category, categories },
         ctx,
       ) => {
         const userId = requireUserId(ctx);
@@ -162,6 +253,13 @@ builder.mutationType({
           await assertUserExists(actor_id);
         }
 
+        const nextCategoryIds =
+          categories !== undefined
+            ? await resolveCategoryIds(userId, null, categories)
+            : category !== undefined
+              ? await resolveCategoryIds(userId, category, null)
+              : undefined;
+
         const todoDto = {
           name: name ?? todo.name,
           description: description ?? todo.description,
@@ -171,15 +269,31 @@ builder.mutationType({
           ...(doByDate !== undefined ? { doByDate } : {}),
         };
 
-        const [updatedTodo] = await db
-          .update(todos)
-          .set(todoDto)
-          .where(eq(todos.id, id))
-          .returning();
+        const updatedTodo = await db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(todos)
+            .set(todoDto)
+            .where(eq(todos.id, id))
+            .returning();
 
-        if (!updatedTodo) {
-          throw new GraphQLError("could not update todo");
-        }
+          if (!updated) {
+            throw new GraphQLError("could not update todo");
+          }
+
+          if (nextCategoryIds !== undefined) {
+            await tx
+              .delete(todoCategories)
+              .where(eq(todoCategories.todoId, id));
+
+            if (nextCategoryIds.length > 0) {
+              await tx
+                .insert(todoCategories)
+                .values(todoCategoryValues(id, nextCategoryIds));
+            }
+          }
+
+          return updated;
+        });
 
         if (name !== undefined || description !== undefined) {
           await saveTodoWithEmbedding(updatedTodo);

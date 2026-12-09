@@ -6,9 +6,32 @@ export const relations = defineRelations(schema, (r) => ({
   users: {
     todos: r.many.todos(),
     todos_todo: r.many.todos(),
+    categories: r.many.categories(),
     settings: r.one.userSettings({
       from: r.users.id,
       to: r.userSettings.userId,
+    }),
+  },
+
+  categories: {
+    owner: r.one.users({
+      from: r.categories.ownerId,
+      to: r.users.id,
+    }),
+    todos: r.many.todos({
+      from: r.categories.id.through(r.todoCategories.categoryId),
+      to: r.todos.id.through(r.todoCategories.todoId),
+    }),
+  },
+
+  todoCategories: {
+    todo: r.one.todos({
+      from: r.todoCategories.todoId,
+      to: r.todos.id,
+    }),
+    category: r.one.categories({
+      from: r.todoCategories.categoryId,
+      to: r.categories.id,
     }),
   },
 
@@ -16,6 +39,10 @@ export const relations = defineRelations(schema, (r) => ({
     author: r.one.users({
       from: r.todos.authorId,
       to: r.users.id,
+    }),
+    categories: r.many.categories({
+      from: r.todos.id.through(r.todoCategories.todoId),
+      to: r.categories.id.through(r.todoCategories.categoryId),
     }),
   },
 

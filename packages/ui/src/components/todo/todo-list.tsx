@@ -2,10 +2,12 @@ import { EmptyState } from "#components/feedback/empty-state";
 import { ItemGroup } from "#components/ui/item";
 import { cn } from "cn";
 import { TodoItem } from "./todo-item";
-import type { TodoDraft, TodoItemData } from "./types";
+import type { TodoCategory, TodoDraft, TodoItemData } from "./types";
 
 interface TodoListProps {
   todos: TodoItemData[];
+  /** All categories, so an edit form can offer more than the todo's own. */
+  categories?: readonly TodoCategory[];
   editable?: boolean;
   /** Current user id; controls for other users' todos are hidden. */
   viewerId?: number | null;
@@ -25,6 +27,7 @@ interface TodoListProps {
 
 export function TodoList({
   todos,
+  categories,
   editable = false,
   viewerId,
   pendingIds,
@@ -37,9 +40,7 @@ export function TodoList({
   emptyDescription = "Create a todo to get started.",
   className,
 }: TodoListProps) {
-  const active = todos.filter(
-    (todo) => !todo.done && todo.archivedAt == null,
-  );
+  const active = todos.filter((todo) => !todo.done && todo.archivedAt == null);
   const completed = todos.filter(
     (todo) => todo.done && todo.archivedAt == null,
   );
@@ -61,6 +62,7 @@ export function TodoList({
               <TodoItem
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
+                categories={categories}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}
@@ -84,6 +86,7 @@ export function TodoList({
               <TodoItem
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
+                categories={categories}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}
@@ -107,6 +110,7 @@ export function TodoList({
               <TodoItem
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
+                categories={categories}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}
