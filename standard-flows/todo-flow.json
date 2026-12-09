@@ -3,7 +3,7 @@
   "version": 1,
   "name": "Todo flow",
   "key": "todo-flow",
-  "definitionVersion": 1,
+  "definitionVersion": 2,
   "tasks": [
     {
       "id": 27,
@@ -19,7 +19,10 @@
       "joinTaskId": null,
       "model": null,
       "decisionModel": null,
-      "decisionStateConfig": null,
+      "decisionStateConfig": {
+        "mode": "none",
+        "paths": []
+      },
       "forceUserDecideIfNoMatch": true,
       "canRunInParallel": false,
       "prioritize": false,
@@ -32,7 +35,7 @@
           "scoreThreshold": null,
           "probabilityThreshold": 0.8,
           "confidenceThreshold": 0.4,
-          "resultTaskId": 29,
+          "resultTaskId": 330,
           "appendState": false
         },
         {
@@ -42,15 +45,6 @@
           "probabilityThreshold": 0.8,
           "confidenceThreshold": 0.4,
           "resultTaskId": 30,
-          "appendState": false
-        },
-        {
-          "type": "choice",
-          "option": "Change Todo Status",
-          "scoreThreshold": null,
-          "probabilityThreshold": 0.8,
-          "confidenceThreshold": 0.4,
-          "resultTaskId": null,
           "appendState": false
         },
         {
@@ -445,6 +439,31 @@
       "userDecisionConfig": null,
       "taskResults": [],
       "userDecisionOptions": []
+    },
+    {
+      "id": 330,
+      "name": "find categories",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": 29,
+      "toolKey": "find_category",
+      "toolConfig": {
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": false,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": []
     }
   ],
   "decisions": [
@@ -475,8 +494,9 @@
   "inputMappings": [],
   "outputMappings": [],
   "maxDepth": 5,
+  "exits": [],
   "subflowRefs": [],
   "description": "",
   "kind": "subflow",
-  "notes": "First draft"
+  "notes": "Added proper category support"
 }
