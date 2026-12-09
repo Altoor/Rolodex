@@ -1,7 +1,9 @@
 import { GraphQLError } from "graphql";
+import { eq } from "drizzle-orm";
 import {
   db,
   getAppSettings,
+  tasks,
   updateAppSettings,
   type TranscriberBackend,
   type UpdateAppSettingsInput,
@@ -81,6 +83,27 @@ export async function updateAppSettingsForApi(input: UpdateAppSettingsInput) {
       throw new GraphQLError("maxParallelTasks must be between 1 and 50", {
         extensions: { code: "BAD_USER_INPUT" },
       });
+    }
+  }
+
+  if (input.defaultTaskId !== undefined && input.defaultTaskId !== null) {
+    const [task] = await db
+      .select({ id: tasks.id, isDraft: tasks.isDraft })
+      .from(tasks)
+      .where(eq(tasks.id, input.defaultTaskId))
+      .limit(1);
+
+    if (!task) {
+      throw new GraphQLError("defaultTaskId task not found", {
+        extensions: { code: "BAD_USER_INPUT" },
+      });
+    }
+
+    if (task.isDraft) {
+      throw new GraphQLError(
+        "The installation default starting task cannot be a draft",
+        { extensions: { code: "BAD_USER_INPUT" } },
+      );
     }
   }
 

@@ -3,7 +3,7 @@ import { Tool } from "../../tool";
 import { getToolDefinition } from "@repo/tools";
 
 export const TaskType = builder.enumType("TaskType", {
-  values: ["decision", "textPrompt", "tool", "userDecision"],
+  values: ["decision", "textPrompt", "tool", "userDecision", "input"],
 });
 
 export const UserDecisionType = builder.enumType("UserDecisionType", {
@@ -87,6 +87,14 @@ export const Task = builder.drizzleObject("tasks", {
     }),
     canRunInParallel: t.exposeBoolean("canRunInParallel"),
     prioritize: t.exposeBoolean("prioritize"),
+    /** Set on per-instance boundary rows; null for ordinary tasks. */
+    subflowInstanceId: t.exposeInt("subflowInstanceId", { nullable: true }),
+    subflowBoundaryRole: t.exposeString("subflowBoundaryRole", {
+      nullable: true,
+    }),
+    subflowBoundaryExitId: t.exposeString("subflowBoundaryExitId", {
+      nullable: true,
+    }),
     tool: t.field({
       type: Tool,
       nullable: true,

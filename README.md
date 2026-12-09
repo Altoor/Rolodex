@@ -224,6 +224,27 @@ Administrators can promote or demote other accounts from the `/admin` page.
 The last administrator cannot be demoted, so installation access is never
 locked out. The Admin nav item and the `/settings` form are admin-only.
 
+## Standard flows
+
+Standard flows are versioned, installation-wide building blocks. They live as
+JSON files in `standard-flows/`, one file per flow, using the same format as a
+subflow export. On startup the backend seeds new files and safely updates copies
+that have not been customized; a customized copy is offered in **Task queue →
+Standard flow updates** for review instead of being overwritten.
+
+To publish a change, edit or build the flow in a checkout, use **Admin →
+Standard flows → Publish version**, then commit the generated
+`standard-flows/<key>.json` and ship the image. Users can also export any
+subflow to a file and import it on another installation from the task queue
+toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
+format, versioning rules, and how to remove a standard.
+
+Subflow deletion has two distinct contracts. **Dissolve** keeps the old
+behaviour: it removes the container and placements but returns the member tasks
+to the parent flow. **Delete** is destructive: it removes the template, every
+placement, and all of its member tasks. Seeded standards can only be deleted or
+dissolved by an administrator.
+
 ## Service settings
 
 The `/settings` page stores installation-wide endpoints in the singleton
@@ -530,20 +551,33 @@ or a build toolchain.
    share. Both are required, so a missing value fails the stack instead of
    writing to the USB flash under `/boot`.
 
-5. **Expose it on the tailnet only.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
+5. **First run on the LAN.** Set `ROLODEX_BIND_ADDR=0.0.0.0`, leave
+   `API_PUBLIC_ORIGIN` empty, and keep `API_CORS_ORIGINS=*`. Start the stack and
+   open `http://<unraid-host>:3001` from another machine on the LAN. With no
+   configured origin, the web app calls the API on the same hostname at port 4000.
+
+   > If the page loads but every action shows **"Load failed"** (Safari) or
+   > **"Failed to fetch"** (Chrome), the browser is calling an unreachable API
+   > origin. Check the Network tab for calls to `/graphql`; if they go to a
+   > `*.ts.net` host you have not set up yet, clear `API_PUBLIC_ORIGIN` in
+   > `.env`, recreate the `web` and `backend` containers, and reload.
+
+6. **Expose it on the tailnet.** Keep `ROLODEX_BIND_ADDR=127.0.0.1` and
    start the stack. Enable HTTPS certificates for the tailnet in the Tailscale
-   admin console, then publish both ports with Tailscale Serve:
+   admin console, then publish the web port:
 
    ```sh
-   tailscale serve --bg --https=443  http://127.0.0.1:3001
-   tailscale serve --bg --https=8443 http://127.0.0.1:4000
+   tailscale serve --bg --https=443 http://127.0.0.1:3001
    ```
 
-   Set `API_PUBLIC_ORIGIN=https://<host>.<tailnet>.ts.net:8443` and
-   `API_CORS_ORIGINS=https://<host>.<tailnet>.ts.net`, then open
-   `https://<host>.<tailnet>.ts.net/` from a tailnet device.
+   Open `https://<host>.<tailnet>.ts.net/` from a tailnet device. The web server
+   proxies `/graphql`, `/files`, `/health`, and `/api` to the backend on the
+   same origin, so you do **not** need a second Serve port or
+   `API_PUBLIC_ORIGIN`.
 
-For direct tailnet access without Serve, set `ROLODEX_BIND_ADDR=0.0.0.0` and:
+For direct tailnet access without Serve, set `ROLODEX_BIND_ADDR=0.0.0.0` and
+either leave `API_PUBLIC_ORIGIN` empty (the web app calls the API on port 4000
+of the same host) or point it at the backend directly:
 
 ```sh
 API_PUBLIC_ORIGIN=http://<host>:4000
@@ -551,6 +585,15 @@ API_CORS_ORIGINS=http://<host>:3001
 ```
 
 Do not port-forward either port on the router.
+
+### Single-container Unraid app
+
+If you would rather not manage a Compose stack, use the all-in-one image
+`ghcr.io/altoor/rolodex` with [`unraid/rolodex.xml`](unraid/rolodex.xml). It
+bundles Postgres + pgvector, the API, and the web UI in one container with two
+ports (3001 web, 4000 API) and two paths (`/config`, `/files`). Ollama and
+Whisper stay external. Install steps and troubleshooting are in
+[`unraid/README.md`](unraid/README.md).
 
 The bundled Ollama container is behind the `ollama` Compose profile. The example
 `.env` enables it with `COMPOSE_PROFILES=ollama`; remove that line to skip it and

@@ -5,6 +5,7 @@ import {
   resolveSubflowRefs,
   seededDecisionId,
   seededTaskId,
+  seededTaskIdForSource,
   stableStringify,
   summariseFlowChanges,
   type FlowContent,
@@ -214,5 +215,81 @@ describe("materializeStandardDefinition", () => {
     };
     expect(definition.tasks[0]?.decisionId).toBe(seededDecisionId(4, 0));
     expect(definition.decisions[0]?.id).toBe(seededDecisionId(4, 0));
+  });
+
+  it("keeps a task's id stable when catalog versions reorder it", () => {
+    const first = materializeStandardDefinition(
+      {
+        tasks: [
+          { id: 27, name: "First" },
+          { id: 28, name: "Second" },
+        ],
+      },
+      5,
+      resolve,
+      { stableSourceIds: true },
+    );
+    const reordered = materializeStandardDefinition(
+      {
+        tasks: [
+          { id: 28, name: "Second" },
+          { id: 27, name: "First" },
+        ],
+      },
+      5,
+      resolve,
+      { stableSourceIds: true },
+    );
+
+    const firstTasks = (
+      first.definition as { tasks: Array<Record<string, unknown>> }
+    ).tasks;
+    const reorderedTasks = (
+      reordered.definition as { tasks: Array<Record<string, unknown>> }
+    ).tasks;
+    expect(firstTasks[0]?.id).toBe(seededTaskIdForSource(5, 27));
+    expect(reorderedTasks[1]?.id).toBe(seededTaskIdForSource(5, 27));
+    expect(firstTasks[0]?.id).toBe(reorderedTasks[1]?.id);
+  });
+
+  it("remaps switch config targets while materializing", () => {
+    const result = materializeStandardDefinition(
+      {
+        tasks: [
+          { id: 27, name: "Target" },
+          {
+            id: 28,
+            name: "Branch",
+            toolKey: "switch",
+            toolConfig: {
+              path: null,
+              quantifier: "some",
+              cases: [
+                {
+                  id: "a",
+                  label: "A",
+                  when: { all: [] },
+                  nextTaskId: 27,
+                },
+              ],
+              defaultTaskId: 27,
+            },
+          },
+        ],
+      },
+      6,
+      resolve,
+      { stableSourceIds: true },
+    );
+
+    const branch = (
+      result.definition as { tasks: Array<Record<string, unknown>> }
+    ).tasks[1];
+    const config = branch?.toolConfig as {
+      cases: Array<{ nextTaskId: number | null }>;
+      defaultTaskId: number | null;
+    };
+    expect(config.cases[0]?.nextTaskId).toBe(seededTaskIdForSource(6, 27));
+    expect(config.defaultTaskId).toBe(seededTaskIdForSource(6, 27));
   });
 });

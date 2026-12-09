@@ -2,12 +2,15 @@ import {
   and,
   cosineDistance,
   eq,
+  exists,
   ilike,
+  inArray,
   isNotNull,
   isNull,
   or,
+  sql,
 } from "drizzle-orm";
-import { db, todos } from "@repo/db";
+import { db, todoCategories, todos } from "@repo/db";
 import { getDecisionModelForUser, tryEmbedText } from "@repo/ai";
 import {
   mergeToolInput,
@@ -26,9 +29,18 @@ import {
   passesMinimumScore,
   readMinimumThreshold,
 } from "../../search-thresholds";
+import {
+  findCategoryByName,
+  loadCategoriesByTodoIds,
+} from "../../category/services/category";
 import { selectTodoWithDecision } from "./selection";
 
 type TodoRow = typeof todos.$inferSelect;
+
+export interface TodoCategory {
+  id: number;
+  name: string;
+}
 
 export interface TodoCandidate {
   id: number;
@@ -40,6 +52,7 @@ export interface TodoCandidate {
   archivedAt: string | null;
   authorId: number;
   actorId: number;
+  categories: TodoCategory[];
   score: number;
 }
 
@@ -68,16 +81,121 @@ function readEmbeddedTodoId(value: unknown): number | undefined {
   return undefined;
 }
 
+function categoryMatch(categoryIds: readonly number[]) {
+  return exists(
+    db
+      .select({ value: sql`1` })
+      .from(todoCategories)
+      .where(
+        and(
+          eq(todoCategories.todoId, todos.id),
+          inArray(todoCategories.categoryId, [...categoryIds]),
+        ),
+      ),
+  );
+}
+
 async function listUserTodos(
   userId: number,
   includeArchived: boolean,
+  categoryIds?: readonly number[],
 ): Promise<TodoRow[]> {
   return db.query.todos.findMany({
     where: {
       OR: [{ authorId: userId }, { actorId: userId }],
       ...(includeArchived ? {} : { archivedAt: { isNull: true } }),
+      ...(categoryIds && categoryIds.length > 0
+        ? { categories: { id: { in: [...categoryIds] } } }
+        : {}),
     },
   });
+}
+
+interface CategoryReference {
+  id?: number;
+  name?: string;
+}
+
+/** Reads a category name/id from a string or a find_category result. */
+function readCategoryReference(value: unknown): CategoryReference | null {
+  if (value === undefined || value === null) return null;
+
+  if (typeof value === "string") {
+    const name = value.trim();
+    return name ? { name } : null;
+  }
+
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const id = readNumber(record, "id");
+    const name =
+      typeof record.name === "string" ? record.name.trim() : undefined;
+
+    if (id !== undefined) return { id };
+    if (name) return { name };
+    return null;
+  }
+
+  throw new ToolInputError(
+    '"category" must be a name or a category from find_category',
+  );
+}
+
+/**
+ * Reads the optional category filters. `categories` accepts a list, and the
+ * singular `category`/`categoryId` inputs are added to it. A find_category
+ * result can flow in through tool state, so objects with an id/name are
+ * accepted too.
+ */
+async function readCategoryIds(
+  userId: number,
+  input: Record<string, unknown>,
+): Promise<number[] | undefined> {
+  const values: unknown[] = [];
+
+  if (input.categories !== undefined) {
+    if (Array.isArray(input.categories)) values.push(...input.categories);
+    else values.push(input.categories);
+  }
+  if (input.category !== undefined) values.push(input.category);
+  if (input.categoryId !== undefined) values.push({ id: input.categoryId });
+
+  if (values.length === 0) return undefined;
+
+  const ids = new Set<number>();
+
+  for (const value of values) {
+    const reference = readCategoryReference(value);
+    if (!reference) continue;
+
+    if (reference.id !== undefined) {
+      ids.add(reference.id);
+      continue;
+    }
+
+    if (reference.name !== undefined) {
+      const category = await findCategoryByName(userId, reference.name);
+      if (category) ids.add(category.id);
+    }
+  }
+
+  return [...ids];
+}
+
+async function attachCategories(
+  candidates: TodoCandidate[],
+): Promise<TodoCandidate[]> {
+  const categoriesByTodo = await loadCategoriesByTodoIds(
+    candidates.map((candidate) => candidate.id),
+  );
+
+  return candidates.map((candidate) => ({
+    ...candidate,
+    categories: (categoriesByTodo.get(candidate.id) ?? []).map((category) => ({
+      id: category.id,
+      name: category.name,
+    })),
+  }));
 }
 
 async function loadUserTodo(userId: number, id: number): Promise<TodoRow> {
@@ -107,6 +225,19 @@ export async function findTodoMatches(
   const input = mergeToolInput(context);
   const includeArchived =
     options.includeArchived ?? readBoolean(input, "includeArchived") ?? false;
+
+  const categoryFilterIds = await readCategoryIds(context.userId, input);
+
+  // A requested category that does not exist can never match a todo.
+  if (
+    (input.categories !== undefined ||
+      input.category !== undefined ||
+      input.categoryId !== undefined) &&
+    (categoryFilterIds === undefined || categoryFilterIds.length === 0)
+  ) {
+    throw new ToolNoMatchError("no matching todo found");
+  }
+
   const explicitId =
     readNumber(input, "id") ??
     readNumber(input, "todoId") ??
@@ -115,8 +246,8 @@ export async function findTodoMatches(
 
   if (explicitId !== undefined) {
     const todo = await loadUserTodo(context.userId, explicitId);
-    return {
-      todo: {
+    const [candidate] = await attachCategories([
+      {
         id: todo.id,
         name: todo.name,
         description: todo.description,
@@ -126,8 +257,27 @@ export async function findTodoMatches(
         archivedAt: todo.archivedAt?.toISOString() ?? null,
         authorId: todo.authorId,
         actorId: todo.actorId,
+        categories: [],
         score: 1,
       },
+    ]);
+
+    if (!candidate) {
+      throw new ToolNoMatchError("no matching todo found");
+    }
+
+    if (
+      categoryFilterIds &&
+      categoryFilterIds.length > 0 &&
+      !candidate.categories.some((category) =>
+        categoryFilterIds.includes(category.id),
+      )
+    ) {
+      throw new ToolNoMatchError("no matching todo found");
+    }
+
+    return {
+      todo: candidate,
       candidates: [],
     };
   }
@@ -179,6 +329,9 @@ export async function findTodoMatches(
           ownership,
           isNotNull(todos.descriptionEmbedding),
           includeArchived ? undefined : isNull(todos.archivedAt),
+          categoryFilterIds && categoryFilterIds.length > 0
+            ? categoryMatch(categoryFilterIds)
+            : undefined,
         ),
       )
       .orderBy(distance)
@@ -195,6 +348,7 @@ export async function findTodoMatches(
         archivedAt: row.archivedAt?.toISOString() ?? null,
         authorId: row.authorId,
         actorId: row.actorId,
+        categories: [],
         score: 1 - Number(row.distance),
       }))
       .filter((row) => passesMinimumScore(row.score, minimumScore));
@@ -219,6 +373,9 @@ export async function findTodoMatches(
         and(
           ownership,
           includeArchived ? undefined : isNull(todos.archivedAt),
+          categoryFilterIds && categoryFilterIds.length > 0
+            ? categoryMatch(categoryFilterIds)
+            : undefined,
           or(ilike(todos.name, pattern), ilike(todos.description, pattern)),
         ),
       )
@@ -229,6 +386,7 @@ export async function findTodoMatches(
       doByDate: row.doByDate?.toISOString() ?? null,
       createdAt: row.createdAt?.toISOString() ?? null,
       archivedAt: row.archivedAt?.toISOString() ?? null,
+      categories: [],
       score: 1,
     }));
   }
@@ -240,7 +398,11 @@ export async function findTodoMatches(
       context.decisionModel ??
       (await getDecisionModelForUser(context.userId));
 
-    const userTodos = await listUserTodos(context.userId, includeArchived);
+    const userTodos = await listUserTodos(
+      context.userId,
+      includeArchived,
+      categoryFilterIds,
+    );
     if (userTodos.length === 0) {
       throw new ToolNoMatchError("no matching todo found");
     }
@@ -263,10 +425,13 @@ export async function findTodoMatches(
         archivedAt: selected.archivedAt?.toISOString() ?? null,
         authorId: selected.authorId,
         actorId: selected.actorId,
+        categories: [],
         score: 1,
       },
     ];
   }
+
+  candidates = await attachCategories(candidates);
 
   let best = candidates[0];
   if (!best) {

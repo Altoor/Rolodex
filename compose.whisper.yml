@@ -97,6 +97,7 @@ services:
     environment:
       PORT: 3001
       API_PUBLIC_ORIGIN: ${API_PUBLIC_ORIGIN:-}
+      INTERNAL_API_ORIGIN: http://backend:4000
     ports:
       - "3001:3001"
     depends_on:

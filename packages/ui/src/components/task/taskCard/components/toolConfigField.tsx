@@ -53,10 +53,11 @@ const ToolConfigField = ({
     [inputSchema, excludedProperties],
   );
 
+  // Suggestions also feed schema-driven text controls, so compute them even
+  // when the tool's JSON editor itself is not path-aware.
   const mergedSuggestions = useMemo(
-    () =>
-      pathAware ? suggestionsForConfig(suggestions, configText ?? "") : [],
-    [pathAware, suggestions, configText],
+    () => suggestionsForConfig(suggestions, configText ?? ""),
+    [suggestions, configText],
   );
 
   const writeConfig = (next: Record<string, unknown>) => {

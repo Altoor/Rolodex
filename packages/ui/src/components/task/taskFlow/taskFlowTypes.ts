@@ -45,6 +45,7 @@ export type TaskFlowNodeData = {
   userDecisionConfig: unknown;
   userDecisionOptions: FlowUserDecisionOption[];
   onTaskDelete?: (taskId: number) => void;
+  onTaskRename?: (taskId: number, name: string) => void;
 } & Record<string, unknown>;
 
 export type TaskFlowNode = Node<TaskFlowNodeData, "taskFlow">;

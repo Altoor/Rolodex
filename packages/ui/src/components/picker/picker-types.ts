@@ -13,6 +13,8 @@ export interface PickerItem {
   description?: string;
   groupId?: string;
   groupLabel?: string;
+  /** Renders the item with stronger emphasis (used for flow inputs). */
+  emphasized?: boolean;
 }
 
 /** A labelled group of picker entries. */
@@ -21,6 +23,10 @@ export interface PickerGroup {
   label: string;
   description?: string;
   items: PickerItem[];
+  /** Pinned groups stay above the rest and are never collapsed. */
+  pinned?: boolean;
+  /** Collapsible groups start closed and expand on demand. */
+  collapsible?: boolean;
 }
 
 /** An optional "none" choice rendered above the grouped entries. */

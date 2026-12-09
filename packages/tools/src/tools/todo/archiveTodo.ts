@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, todos } from "@repo/db";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
+import { loadCategoriesForTodo } from "../category/services/category";
 import { canManageTodo } from "./services/permissions";
 import { resolveTodoId, toToolTodo } from "./services/todo";
 
@@ -44,7 +45,9 @@ export const archiveTodoTool: Tool = {
     const todo = await resolveTodoId(context, { includeArchived: true });
 
     if (!canManageTodo(todo, context.userId)) {
-      throw new ToolInputError("only the todo's author can archive or restore it");
+      throw new ToolInputError(
+        "only the todo's author can archive or restore it",
+      );
     }
 
     const [updated] = await db
@@ -57,8 +60,10 @@ export const archiveTodoTool: Tool = {
       throw new ToolInputError(`todo ${todo.id} not found`);
     }
 
+    const categories = await loadCategoriesForTodo(updated.id);
+
     return {
-      output: { todo: toToolTodo(updated) },
+      output: { todo: toToolTodo(updated, categories) },
       summary: archived
         ? `Archived todo "${updated.name}"`
         : `Restored todo "${updated.name}"`,

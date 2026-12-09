@@ -11,6 +11,7 @@ export interface BuildNodesArgs {
   fannedOutTaskIds: Set<number>;
   keepPreviousPositions: boolean;
   onTaskDelete: (taskId: number) => void;
+  onTaskRename?: (taskId: number, name: string) => void;
 }
 
 /** Maps query tasks and computed positions to React Flow nodes. */
@@ -24,6 +25,7 @@ export function buildNodes({
   fannedOutTaskIds,
   keepPreviousPositions,
   onTaskDelete,
+  onTaskRename,
 }: BuildNodesArgs): TaskFlowNode[] {
   return tasks.map((task) => ({
     id: String(task.id),
@@ -58,6 +60,7 @@ export function buildNodes({
         (option) => option != null,
       ),
       onTaskDelete,
+      onTaskRename,
     },
   }));
 }

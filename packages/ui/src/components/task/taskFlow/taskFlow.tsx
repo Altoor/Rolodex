@@ -6,41 +6,48 @@ import type {
   NodeTypes,
   ReactFlowInstance,
   XYPosition,
-  OnNodesChange,
 } from "@xyflow/react";
 import { TASKS } from "@repo/queries/tasks/task-queries";
-import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import type { GetTasksQuery } from "@repo/queries/__generated__/graphql";
 import { Spinner } from "#components/ui/spinner";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import TaskFlowNodeView from "./taskFlowNode";
 import SubflowNodeView from "./components/SubflowNodeView";
+import SubflowBoundaryNodeView from "./components/SubflowBoundaryNodeView";
 import type { FlowTask, TaskFlowProps } from "./taskFlowTypes";
-import type { SubflowRow } from "./subflowTypes";
 import TaskFlowCanvas from "./components/taskFlowCanvas";
 import TaskFlowHelpText from "./components/taskFlowHelpText";
 import TaskFlowToolbar from "./components/taskFlowToolbar";
+import { TaskFlowTransferStatus } from "./components/taskFlowTransferStatus";
+import { useSubflowDefinitionActions } from "./hooks/useSubflowDefinitionActions";
+import { useSubflowState } from "./hooks/useSubflowState";
 import { useTaskFlowActions } from "./hooks/useTaskFlowActions";
+import { useTaskFlowCanvasEvents } from "./hooks/useTaskFlowCanvasEvents";
+import { useTaskFlowContextActions } from "./hooks/useTaskFlowContextActions";
 import { useTaskFlowContextMenu } from "./hooks/useTaskFlowContextMenu";
 import { useTaskFlowGraph } from "./hooks/useTaskFlowGraph";
+import { useTaskFlowModel } from "./hooks/useTaskFlowModel";
+import { useTaskFlowNodeSets } from "./hooks/useTaskFlowNodeSets";
 import { useTaskTransfer } from "./hooks/useTaskTransfer";
-import { useSubflowState } from "./hooks/useSubflowState";
-import { buildSubflowNodes } from "./hooks/useSubflowState";
-import {
-  isSubflowNode,
-  isTopLevelNode,
-  type CanvasNode,
-  type SubflowDefinition,
-} from "./subflowTypes";
+import type { CanvasNode } from "./subflowTypes";
 
 const nodeTypes: NodeTypes = {
   taskFlow: TaskFlowNodeView,
   subflow: SubflowNodeView,
+  subflowBoundary: SubflowBoundaryNodeView,
 };
+
+// Stable empty selection so hook arguments keep their identity across renders.
+const EMPTY_SELECTED_TASK_IDS: Set<number> = new Set();
 
 type QueryTask = NonNullable<GetTasksQuery["tasks"]>[number];
 type IdTask = QueryTask & { id: number };
 
+/**
+ * Task-flow container. Queries tasks and subflows, composes the model,
+ * action, node-set, transfer, and interaction hooks, then renders the toolbar,
+ * canvas, transfer status, and help text.
+ */
 const TaskFlow = ({
   selectedTaskId,
   onSelectTaskId,
@@ -48,7 +55,6 @@ const TaskFlow = ({
   onDefaultTaskChange,
 }: TaskFlowProps) => {
   const { data: tasksData, loading: tasksLoading } = useQuery(TASKS);
-  const { data: subflowsData, loading: subflowsLoading } = useQuery(SUBFLOWS);
 
   const tasks = useMemo<FlowTask[]>(
     () =>
@@ -66,29 +72,58 @@ const TaskFlow = ({
 
   // The task chosen as the first (entry) node of the flow via the dropdown.
   const [rootTask, setRootTask] = useState<number | undefined>(undefined);
-  const validDefaultTaskId =
-    defaultTaskId != null && tasks.some((task) => task.id === defaultTaskId)
-      ? defaultTaskId
-      : undefined;
-  const effectiveRootId = rootTask ?? validDefaultTaskId ?? tasks[0]?.id;
+  // The subflow chart currently shown. null means the main flow.
+  const [activeSubflowId, setActiveSubflowId] = useState<number | null>(null);
 
-  // Expanded subflow IDs (user toggles them to see inside)
-  const [expandedSubflowIds, setExpandedSubflowIds] = useState<Set<number>>(
-    () => new Set(),
-  );
+  const subflowState = useSubflowState({
+    tasks,
+    selectedTaskIds: EMPTY_SELECTED_TASK_IDS,
+  });
+  const {
+    subflows,
+    standards,
+    instances,
+    handleCreateSubflow,
+    handleUpdateSubflow,
+    handleRenameSubflow,
+    handleDeleteSubflow,
+    handleDissolveSubflow,
+    handleAddSubflowInstance,
+    handleAddStandardSubflow,
+    handleRemoveSubflowInstance,
+    handleUpdateSubflowInstance,
+    handleForkSubflow,
+  } = subflowState;
 
-  const handleToggleSubflow = useCallback((id: number) => {
-    setExpandedSubflowIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  const {
+    taskToSubflow,
+    activeSubflow,
+    currentSubflowId,
+    subflowOptions,
+    subflowChoices,
+    placedSubflowIds,
+    graphTasks,
+    effectiveRootId,
+    layoutPositions,
+    entryTaskBySubflow,
+    exitsBySubflow,
+    subflowPositionBySubflow,
+    resolveSubflowTargetTaskId,
+    resolveSubflowExit,
+  } = useTaskFlowModel({
+    tasks,
+    subflows,
+    standards,
+    instances,
+    activeSubflowId,
+    rootTask,
+    defaultTaskId,
+  });
 
   const {
     handleDeleteTask,
     handleDeleteTasks,
+    handleRenameTask,
     handleCreateTask,
     insertTaskOnEdge,
     addTaskAtPosition,
@@ -100,6 +135,8 @@ const TaskFlow = ({
     tasks,
     pendingPositions,
     onSelectTaskId,
+    resolveSubflowTargetTaskId,
+    resolveSubflowExit,
   });
 
   const {
@@ -110,118 +147,76 @@ const TaskFlow = ({
     onPaneContextMenu,
   } = useTaskFlowContextMenu(flowInstance);
 
-  // Create stub callbacks first; subflowState will override them.
-  const handleDeleteSubflow = useCallback((id: number) => {
-    void id;
-  }, []);
-  const handleCreateSubflow = useCallback((taskIds: number[], name: string) => {
-    void taskIds;
-    void name;
-  }, []);
-
-  const subflowState = useSubflowState({
-    tasks,
-    subflows: (subflowsData?.subflows ?? []).flatMap((sf) => {
-      if (sf == null || sf.id == null) return [];
-
-      return [
-        {
-          ...sf,
-          id: sf.id,
-          name: sf.name ?? "Untitled subflow",
-          key: sf.key ?? "",
-          version: sf.version ?? 1,
-          definition:
-            typeof sf.definition === "string"
-              ? JSON.parse(sf.definition)
-              : sf.definition,
-          inputMappings: Array.isArray(sf.inputMappings)
-            ? sf.inputMappings
-            : [],
-          outputMappings: Array.isArray(sf.outputMappings)
-            ? sf.outputMappings
-            : [],
-          maxDepth: sf.maxDepth ?? 1,
-        } satisfies SubflowRow,
-      ];
-    }),
-    selectedTaskIds: new Set(),
-    expandedSubflowIds,
-    onToggleSubflow: handleToggleSubflow,
-    onDeleteSubflow: handleDeleteSubflow,
-    onCreateSubflow: handleCreateSubflow,
-  });
-
-  // Override stub callbacks with the real ones from subflowState.
-  const realDeleteSubflow = useCallback(
-    (id: number) => subflowState.handleDeleteSubflow(id),
-    [subflowState],
-  );
-  const realCreateSubflow = useCallback(
-    (taskIds: number[], name: string) =>
-      subflowState.handleCreateSubflow(taskIds, name),
-    [subflowState],
-  );
-
-  // Merge subflow nodes with regular nodes for the canvas
+  // Graph tasks are memoized because useTaskFlowGraph rebuilds nodes in an
+  // effect keyed on this array; a fresh array every render would loop forever.
   const {
     nodes: taskNodes,
     onNodesChange,
-    edges,
     setNodes,
   } = useTaskFlowGraph({
-    tasks: tasks.filter(
-      (t) =>
-        !(subflowState.subflows ?? []).some((sf) => {
-          const def = sf?.definition as SubflowDefinition | null;
-          return def?.tasks?.some((nested) => nested.id === t.id);
-        }),
-    ),
+    tasks: graphTasks,
     rootTask,
     effectiveRootId,
     selectedTaskId,
     pendingPositions,
     onTaskDelete: handleDeleteTask,
+    onTaskRename: handleRenameTask,
+    positions: layoutPositions,
   });
 
-  const subflowNodes = useMemo(() => {
-    const onToggle = handleToggleSubflow;
-    const onDelete = realDeleteSubflow;
-    return buildSubflowNodes(
-      subflowState.subflows,
-      tasks,
-      expandedSubflowIds,
-      onToggle,
-      onDelete,
-    );
-  }, [
-    subflowState.subflows,
+  const handleOpenSubflow = useCallback((subflowId: number) => {
+    setActiveSubflowId(subflowId);
+  }, []);
+
+  const {
+    addCreatedTaskToSubflow,
+    handleRenameEntry,
+    handleRenameExit,
+    handleDeleteExit,
+    handleAddExit,
+    handleForkActiveSubflow,
+    handleRenameActiveSubflow,
+    handleConnect,
+  } = useSubflowDefinitionActions({
+    activeSubflow,
+    currentSubflowId,
+    handleUpdateSubflow,
+    handleRenameSubflow,
+    handleForkSubflow,
+    closeContextMenu,
+    onConnect,
+    setActiveSubflowId,
+  });
+
+  const {
+    nodes: allNodes,
+    edges: allEdges,
+    handleNodesChange,
+  } = useTaskFlowNodeSets({
+    activeSubflow,
+    subflows,
     tasks,
-    expandedSubflowIds,
-    handleToggleSubflow,
-    realDeleteSubflow,
-  ]);
+    instances,
+    placedSubflowIds,
+    subflowPositionBySubflow,
+    layoutPositions,
+    taskNodes,
+    onNodesChange,
+    graphTasks,
+    taskToSubflow,
+    entryTaskBySubflow,
+    exitsBySubflow,
+    handleOpenSubflow,
+    handleRenameSubflow,
+    handleDissolveSubflow,
+    handleUpdateSubflowInstance,
+    handleRemoveSubflowInstance,
+    handleRenameEntry,
+    handleRenameExit,
+    handleDeleteExit,
+  });
 
-  // Combine all nodes: task nodes first, then subflow nodes
-  const allNodes = useMemo(() => {
-    const result: CanvasNode[] = [...taskNodes];
-    for (const sfNode of subflowNodes) {
-      const idx = result.findIndex(
-        (n) =>
-          isSubflowNode(n) &&
-          Number(n.id.replace("subflow:", "")) === sfNode.data.subflowId,
-      );
-      if (idx === -1) result.push(sfNode);
-    }
-    return result;
-  }, [taskNodes, subflowNodes]);
-
-  // Combine edges: task edges + subflow edges
-  const allEdges = useMemo(() => {
-    return [...edges];
-  }, [edges]);
-
-  // Place pasted tasks at the click position
+  // Place pasted tasks at the click position.
   const handlePastedTasks = useCallback(
     (taskIds: number[], position?: XYPosition) => {
       let base = position;
@@ -268,208 +263,130 @@ const TaskFlow = ({
     importing,
     notice,
     error,
-  } = useTaskTransfer({ onTasksImported: handlePastedTasks });
+  } = useTaskTransfer({
+    onTasksImported: handlePastedTasks,
+    subflowId: currentSubflowId,
+  });
+
+  const {
+    handleInsertOnEdge,
+    handleDeleteEdge,
+    handleAddAtPosition,
+    handleAddInputAtPosition,
+    handleCreateTaskInContext,
+    handleCopyTasks,
+    handleExportTasks,
+    handleDeleteTasksFromMenu,
+    handlePasteAtPosition,
+    handleEncapsulateIntoSubflow,
+    handleAddSubflowAtPosition,
+    addingSubflow,
+    addSubflowError,
+  } = useTaskFlowContextActions({
+    tasks,
+    insertTaskOnEdge,
+    addTaskAtPosition,
+    handleCreateTask,
+    handleDeleteTasks,
+    createSubflow: handleCreateSubflow,
+    copyTasks,
+    exportTaskFile,
+    pasteTasks,
+    handleAddSubflowInstance,
+    handleAddStandardSubflow,
+    closeContextMenu,
+    onEdgesDelete,
+    addCreatedTaskToSubflow,
+  });
+
+  const {
+    onNodeClick,
+    handleNodeDoubleClick,
+    handleNodeDragStop,
+    handleNodeContextMenu,
+    handleSelectionContextMenu,
+    handleDeleteCanvasNodes,
+    handleEdgesDelete,
+  } = useTaskFlowCanvasEvents({
+    instances,
+    allNodes,
+    currentSubflowId,
+    setNodes,
+    onSelectTaskId,
+    onNodeContextMenu,
+    onDelete,
+    onEdgesDelete,
+    handleRemoveSubflowInstance,
+    handleDeleteSubflow,
+    handleUpdateSubflowInstance,
+    setActiveSubflowId,
+    copyTasks,
+    pasteTasks,
+    canvasRef,
+    flowInstance,
+  });
 
   const handleRootChange = useCallback(
     (taskId: number) => {
       setRootTask(taskId);
-      onDefaultTaskChange?.(taskId);
+      // A subflow's first task is local to its chart; do not overwrite the
+      // parent flow's saved default task.
+      if (currentSubflowId == null) onDefaultTaskChange?.(taskId);
     },
-    [onDefaultTaskChange],
+    [currentSubflowId, onDefaultTaskChange],
   );
 
-  const handleInsertOnEdge = useCallback(
-    (edge: Edge) => {
-      closeContextMenu();
-      void insertTaskOnEdge(edge);
-    },
-    [closeContextMenu, insertTaskOnEdge],
-  );
-
-  const handleDeleteEdge = useCallback(
-    (edge: Edge) => {
-      closeContextMenu();
-      onEdgesDelete([edge]);
-    },
-    [closeContextMenu, onEdgesDelete],
-  );
-
-  const handleAddAtPosition = useCallback(
-    (position: XYPosition) => {
-      closeContextMenu();
-      void addTaskAtPosition(position);
-    },
-    [addTaskAtPosition, closeContextMenu],
-  );
-
-  const handleCopyTasks = useCallback(
-    (taskIds: number[]) => {
-      closeContextMenu();
-      void copyTasks(taskIds);
-    },
-    [closeContextMenu, copyTasks],
-  );
-
-  const handleExportTasks = useCallback(
-    (taskIds: number[]) => {
-      closeContextMenu();
-      void exportTaskFile(taskIds);
-    },
-    [closeContextMenu, exportTaskFile],
-  );
-
-  const handleDeleteTasksFromMenu = useCallback(
-    (taskIds: number[]) => {
-      closeContextMenu();
-      handleDeleteTasks(taskIds);
-    },
-    [closeContextMenu, handleDeleteTasks],
-  );
-
-  const handlePasteAtPosition = useCallback(
-    (position: XYPosition) => {
-      closeContextMenu();
-      void pasteTasks(position);
-    },
-    [closeContextMenu, pasteTasks],
-  );
-
-  const handleEncapsulateIntoSubflow = useCallback(
-    (taskIds: number[]) => {
-      closeContextMenu();
-      if (taskIds.length < 2) return;
-      const name = window.prompt(
-        `Name for the subflow containing ${taskIds.length} tasks:`,
-        `Subflow ${taskIds.length}`,
-      );
-      if (!name) return;
-      realCreateSubflow(taskIds, name);
-    },
-    [closeContextMenu, realCreateSubflow],
-  );
-
-  const onNodeClick = useCallback(
-    (event: React.MouseEvent, node: CanvasNode) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-      if (isSubflowNode(node)) return; // Subflow toggle is via button
-      onSelectTaskId?.(Number(node.id));
-    },
-    [onSelectTaskId],
-  );
-
-  const handleNodeContextMenu = useCallback(
-    (event: React.MouseEvent, node: CanvasNode) => {
-      if (isSubflowNode(node)) return;
-      const nodeId = Number(node.id);
-      const selectedNodes = allNodes.filter((candidate) => candidate.selected);
-      const isSelected = selectedNodes.some(
-        (candidate) => Number(candidate.id) === nodeId,
-      );
-      const taskIds = isSelected
-        ? selectedNodes.map((candidate) => Number(candidate.id))
-        : [nodeId];
-
-      if (!isSelected) {
-        setNodes((prev) =>
-          prev.map((candidate) => ({
-            ...candidate,
-            selected: Number(candidate.id) === nodeId,
-          })),
-        );
-        onSelectTaskId?.(nodeId);
-      }
-
-      onNodeContextMenu(event, taskIds);
-    },
-    [allNodes, onNodeContextMenu, onSelectTaskId, setNodes],
-  );
-
-  const pasteAtCanvasCenter = useCallback(() => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    const instance = flowInstance.current;
-
-    if (!rect || !instance) {
-      void pasteTasks();
-      return;
-    }
-
-    void pasteTasks(
-      instance.screenToFlowPosition({
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-      }),
-    );
-  }, [pasteTasks]);
-
-  // Ctrl/Cmd+C and Ctrl/Cmd+V for the current canvas selection.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-
-      const target = event.target;
-      if (target instanceof HTMLElement) {
-        if (target.isContentEditable) return;
-        if (target.closest("input, textarea, select")) return;
-      }
-
-      const key = event.key.toLowerCase();
-
-      if (key === "c") {
-        const taskIds = allNodes
-          .filter((node) => isTopLevelNode(node) && node.selected)
-          .map((node) => Number(node.id));
-        if (taskIds.length === 0) return;
-
-        event.preventDefault();
-        void copyTasks(taskIds);
-        return;
-      }
-
-      if (key === "v") {
-        event.preventDefault();
-        pasteAtCanvasCenter();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [copyTasks, allNodes, pasteAtCanvasCenter]);
-
-  if (tasksLoading || subflowsLoading) {
+  if (tasksLoading || subflowState.loading) {
     return <Spinner />;
   }
 
   const canEncapsulate =
+    currentSubflowId == null &&
     contextMenu?.kind === "nodes" &&
-    (contextMenu as { kind: string; taskIds: number[] }).taskIds.length >= 2;
+    contextMenu.taskIds.length >= 2;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       <TaskFlowToolbar
-        tasks={tasks}
+        tasks={graphTasks}
         effectiveRootId={effectiveRootId}
         onRootChange={handleRootChange}
-        onCreateTask={handleCreateTask}
+        onCreateTask={handleCreateTaskInContext}
+        subflows={subflowOptions}
+        activeSubflowId={currentSubflowId}
+        activeSubflowName={activeSubflow?.name}
+        onSubflowChange={setActiveSubflowId}
+        onRenameSubflow={
+          currentSubflowId != null ? handleRenameActiveSubflow : undefined
+        }
+        onDissolveSubflow={
+          currentSubflowId != null
+            ? () => {
+                if (handleDissolveSubflow(currentSubflowId)) {
+                  setActiveSubflowId(null);
+                }
+              }
+            : undefined
+        }
+        onForkSubflow={
+          activeSubflow?.sourceKey != null ? handleForkActiveSubflow : undefined
+        }
+        onSubflowImported={setActiveSubflowId}
       />
       <TaskFlowCanvas
         nodes={allNodes}
         edges={allEdges}
         nodeTypes={nodeTypes}
-        onNodesChange={onNodesChange as OnNodesChange<CanvasNode>}
-        onConnect={onConnect}
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={handleNodeDragStop}
+        onConnect={handleConnect}
         onReconnect={onReconnect}
-        onEdgesDelete={onEdgesDelete}
-        onDelete={
-          onDelete as ({
-            nodes,
-            edges,
-          }: {
-            nodes: CanvasNode[];
-            edges: Edge[];
-          }) => void
-        }
+        onEdgesDelete={handleEdgesDelete}
+        onDelete={handleDeleteCanvasNodes}
         onNodeClick={onNodeClick}
+        onNodeDoubleClick={handleNodeDoubleClick}
         onNodeContextMenu={handleNodeContextMenu}
+        onSelectionContextMenu={handleSelectionContextMenu}
         onEdgeContextMenu={onEdgeContextMenu}
         onPaneContextMenu={onPaneContextMenu}
         onInit={(instance) => {
@@ -481,6 +398,7 @@ const TaskFlow = ({
         onInsertOnEdge={handleInsertOnEdge}
         onDeleteEdge={handleDeleteEdge}
         onAddAtPosition={handleAddAtPosition}
+        onAddInput={handleAddInputAtPosition}
         onCopyTasks={handleCopyTasks}
         onExportTasks={handleExportTasks}
         onDeleteTasks={handleDeleteTasksFromMenu}
@@ -489,16 +407,21 @@ const TaskFlow = ({
           canEncapsulate ? handleEncapsulateIntoSubflow : undefined
         }
         canEncapsulate={canEncapsulate}
+        allowPaste={currentSubflowId == null}
+        onAddExit={currentSubflowId != null ? handleAddExit : undefined}
+        subflowChoices={currentSubflowId == null ? subflowChoices : undefined}
+        onAddSubflow={
+          currentSubflowId == null ? handleAddSubflowAtPosition : undefined
+        }
       />
-      {exporting ? (
-        <p className="text-xs text-muted-foreground">Preparing tasks…</p>
-      ) : importing ? (
-        <p className="text-xs text-muted-foreground">Pasting tasks…</p>
-      ) : error ? (
-        <p className="text-xs text-destructive">{error}</p>
-      ) : notice ? (
-        <p className="text-xs text-muted-foreground">{notice}</p>
-      ) : null}
+      <TaskFlowTransferStatus
+        exporting={exporting}
+        importing={importing}
+        busy={addingSubflow}
+        busyLabel="Adding subflow…"
+        error={error ?? addSubflowError}
+        notice={notice}
+      />
       <TaskFlowHelpText />
     </div>
   );

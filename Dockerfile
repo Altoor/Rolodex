@@ -27,3 +27,29 @@ ENV NODE_ENV=production
 COPY --from=build /app /app
 EXPOSE 3001
 CMD ["pnpm", "--filter", "web", "start"]
+
+# ---------------------------------------------------------------------------
+# All-in-one appliance for Unraid / single-container installs.
+#
+# Postgres (with pgvector) + the backend + the Next.js web app in one image.
+# Postgres is internal (127.0.0.1); only 3001 (web) and 4000 (API) are
+# published. Ollama and Whisper stay external and are configured by URL.
+# ---------------------------------------------------------------------------
+FROM pgvector/pgvector:pg18 AS all-in-one
+ENV NODE_ENV=production \
+    ROLODEX_CONFIG_DIR=/config \
+    FILES_ROOT=/files \
+    PORT=3001
+# Reuse the Node runtime and pnpm from the build base (same Debian release).
+COPY --from=base /usr/local/ /usr/local/
+COPY --from=build /app /app
+COPY docker/all-in-one/entrypoint.sh /usr/local/bin/rolodex-entrypoint
+RUN chmod +x /usr/local/bin/rolodex-entrypoint \
+    && mkdir -p /config /files \
+    && chown postgres:postgres /config
+WORKDIR /app
+EXPOSE 3001 4000
+VOLUME ["/config", "/files"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=20 \
+    CMD node -e "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+ENTRYPOINT ["/usr/local/bin/rolodex-entrypoint"]

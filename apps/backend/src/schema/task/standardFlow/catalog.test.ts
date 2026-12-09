@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN_STANDARD_FLOWS,
   orderCatalogByReferences,
   referencesInEntry,
+  standardFileToCatalogEntry,
   type StandardCatalogEntry,
 } from "./catalog";
+import type { StandardFileEntry } from "../subflow/subflow-transfer/standard-file";
 
 function entry(key: string, refs: string[] = []): StandardCatalogEntry {
   return {
@@ -26,20 +27,6 @@ function entry(key: string, refs: string[] = []): StandardCatalogEntry {
 }
 
 describe("standard catalog", () => {
-  it("uses stable, unique keys", () => {
-    const keys = BUILT_IN_STANDARD_FLOWS.map((flow) => flow.key);
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toContain("standard-quick-summary");
-  });
-
-  it("gives every entry a monotonically increasing version list", () => {
-    for (const flow of BUILT_IN_STANDARD_FLOWS) {
-      const versions = flow.versions.map((version) => version.version);
-      expect(versions).toEqual([...versions].sort((a, b) => a - b));
-      expect(new Set(versions).size).toBe(versions.length);
-    }
-  });
-
   it("orders referenced subflows before the flow that uses them", () => {
     const ordered = orderCatalogByReferences([
       entry("parent", ["child"]),
@@ -76,11 +63,38 @@ describe("standard catalog", () => {
     ).toEqual(["top-ref", "task-ref"]);
   });
 
-  it("references a real catalog key from the reviewed-summary sample", () => {
-    const summary = BUILT_IN_STANDARD_FLOWS.find(
-      (flow) => flow.key === "standard-reviewed-summary",
-    );
-    expect(summary).toBeDefined();
-    expect(referencesInEntry(summary!)).toContain("standard-quick-summary");
+  it("turns a repository file into one catalog version", () => {
+    const file: StandardFileEntry = {
+      key: "standard-sample",
+      name: "Sample",
+      description: "A sample",
+      kind: "flow",
+      version: 3,
+      notes: "Third version",
+      path: "/tmp/standard-sample.json",
+      content: {
+        key: "standard-sample",
+        name: "Sample",
+        definition: {
+          format: "rolodex-tasks",
+          version: 1,
+          tasks: [{ id: 1, name: "Only task" }],
+          decisions: [],
+          subflowRefs: [{ key: "standard-child" }],
+        },
+        inputMappings: [],
+        outputMappings: [],
+        maxDepth: 4,
+      },
+    };
+
+    const catalog = standardFileToCatalogEntry(file);
+    expect(catalog.key).toBe("standard-sample");
+    expect(catalog.kind).toBe("flow");
+    expect(catalog.versions).toHaveLength(1);
+    expect(catalog.versions[0]?.version).toBe(3);
+    expect(catalog.versions[0]?.notes).toBe("Third version");
+    expect(catalog.versions[0]?.maxDepth).toBe(4);
+    expect(referencesInEntry(catalog)).toEqual(["standard-child"]);
   });
 });

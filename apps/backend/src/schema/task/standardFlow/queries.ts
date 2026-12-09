@@ -39,8 +39,8 @@ builder.queryType({
     standardFlowUpdates: t.field({
       type: [StandardFlowUpdateRef],
       resolve: async (_root, _args, ctx) => {
-        const userId = requireUserId(ctx);
-        return getStandardFlowUpdates(userId);
+        requireUserId(ctx);
+        return getStandardFlowUpdates();
       },
     }),
 
@@ -51,8 +51,8 @@ builder.queryType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        const userId = requireUserId(ctx);
-        return getStandardFlowReview(userId, subflowId, version ?? null);
+        requireUserId(ctx);
+        return getStandardFlowReview(subflowId, version ?? null);
       },
     }),
   }),

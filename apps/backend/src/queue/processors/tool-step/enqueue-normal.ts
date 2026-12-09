@@ -9,6 +9,8 @@ export interface PlanNormalArgs {
   row: QueuedRow;
   execution: ToolExecution;
   nextTaskId: number;
+  /** Set when the next task stays inside the same subflow instance. */
+  subflowInstanceId?: number | null;
   nextState: string;
   nextToolState: ToolStateEntry[];
 }
@@ -18,11 +20,13 @@ export function planNormalNext({
   row,
   execution,
   nextTaskId,
+  subflowInstanceId,
   nextState,
   nextToolState,
 }: PlanNormalArgs): QueuedStepInsert {
   return {
     taskId: nextTaskId,
+    subflowInstanceId: subflowInstanceId ?? null,
     state: nextState,
     toolState: nextToolState,
     depth: row.depth + 1,

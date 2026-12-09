@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, userDecisionOptions } from "@repo/db";
 import { validateWhereExpression } from "@repo/tools";
 import { assertTaskVisible } from "./task-visibility";
+import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
 
 export type UserDecisionOptionKind = "static" | "dynamic";
 
@@ -99,6 +100,7 @@ export async function createUserDecisionOption(
     })
     .returning();
 
+  await refreshTemplateDefinitionForTask(input.taskId);
   return created;
 }
 
@@ -142,6 +144,7 @@ export async function updateUserDecisionOption(
     .where(eq(userDecisionOptions.id, input.id))
     .returning();
 
+  await refreshTemplateDefinitionForTask(option.taskId);
   return updated;
 }
 
@@ -161,5 +164,6 @@ export async function deleteUserDecisionOption(
   await assertTaskVisible(userId, option.taskId);
 
   await db.delete(userDecisionOptions).where(eq(userDecisionOptions.id, id));
+  await refreshTemplateDefinitionForTask(option.taskId);
   return "successfully deleted user decision option";
 }

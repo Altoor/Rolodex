@@ -1,12 +1,32 @@
 "use client";
 
-import { ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
+import { ChevronRight, FolderOpen, Pencil, Ungroup } from "lucide-react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { cn } from "#lib/utils";
-import type { SubflowNode } from "../subflowTypes";
+import {
+  SUBFLOW_INPUT_HANDLE_ID,
+  subflowExitHandleId,
+  type SubflowNode,
+} from "../subflowTypes";
 
 const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
-  const { name, expanded, onToggle, onDelete, subflowId } = data;
+  const {
+    name,
+    version,
+    exits = [],
+    onOpen,
+    onRename,
+    onDissolve,
+    onRemoveInstance,
+    instanceId,
+    subflowId,
+  } = data;
+
+  const rename = () => {
+    if (typeof window === "undefined" || !onRename) return;
+    const next = window.prompt("Rename subflow:", name);
+    if (next != null) onRename(next);
+  };
 
   return (
     <div
@@ -16,8 +36,12 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
         selected && "ring-2 ring-primary/40 border-primary/60",
       )}
     >
-      {/* Single input handle — all entry edges connect here */}
-      <Handle type="target" position={Position.Left} id="input" />
+      {/* Incoming edges from the parent flow enter the subflow's entry task. */}
+      <Handle
+        type="target"
+        position={Position.Left}
+        id={SUBFLOW_INPUT_HANDLE_ID}
+      />
 
       <div className="flex items-center gap-2">
         <FolderOpen className="size-4 text-primary" />
@@ -26,83 +50,92 @@ const SubflowNodeView = ({ data, selected }: NodeProps<SubflowNode>) => {
         </p>
       </div>
 
-      <p className="mt-0.5 text-sm font-semibold">{name}</p>
-
-      <div className="mt-2 flex items-center gap-2">
-        <span className="text-[11px] text-muted-foreground">
-          v{data.version}
-        </span>
+      <div className="mt-0.5 flex items-start gap-1">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onToggle();
+            onOpen?.();
           }}
-          className="ml-auto flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-          title={expanded ? "Collapse" : "Expand"}
-          aria-label={expanded ? "Collapse subflow" : "Expand subflow"}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="flex min-w-0 flex-1 items-center gap-1 text-left text-sm font-semibold hover:text-primary"
+          title="Open subflow"
         >
-          {expanded ? (
-            <ChevronUp className="size-3.5" />
-          ) : (
-            <ChevronDown className="size-3.5" />
-          )}
+          <span className="truncate">{name}</span>
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
-        {onDelete ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(subflowId);
-            }}
-            className="ml-1 text-muted-foreground hover:text-destructive"
-            title="Delete subflow"
-            aria-label="Delete subflow"
-          >
-            <ChevronUp className="size-4 sr-only" />
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 6h18" />
-              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            rename();
+          }}
+          className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          title="Rename subflow"
+          aria-label="Rename subflow"
+        >
+          <Pencil className="size-3.5" />
+        </button>
       </div>
 
-      {/* Entry and exit handles are shown when expanded */}
-      {expanded ? (
-        <>
-          {/* Entry points on the left (target handles) */}
-          <div className="mt-3 border-t pt-3">
-            <p className="text-[11px] font-medium uppercase text-muted-foreground">
-              Entry points
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              (Connect parent edges to nested task inputs)
-            </p>
-          </div>
+      {exits.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Outputs
+          </p>
+          {exits.map((exit) => (
+            <div
+              key={exit.id}
+              className="relative flex items-center justify-between rounded bg-background/70 px-2 py-0.5 text-[11px]"
+            >
+              <span className="truncate">{exit.name}</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id={subflowExitHandleId(exit.id)}
+                className="!size-2.5"
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          No outputs yet — open it to add an exit.
+        </p>
+      )}
 
-          {/* Exit points on the right (source handles) */}
-          <div className="mt-3 border-t pt-3">
-            <p className="text-[11px] font-medium uppercase text-muted-foreground">
-              Exit points
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              (Connect nested task outputs to parent edges)
-            </p>
-          </div>
-        </>
-      ) : null}
+      <div className="mt-2 flex items-center gap-2">
+        <span className="text-[11px] text-muted-foreground">v{version}</span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (instanceId != null && onRemoveInstance) {
+              if (
+                window.confirm(
+                  "Remove this instance from the flow? The shared subflow and its tasks are kept.",
+                )
+              ) {
+                onRemoveInstance(instanceId);
+              }
+            } else {
+              onDissolve?.(subflowId);
+            }
+          }}
+          className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          title={
+            instanceId != null
+              ? "Remove this instance (the shared subflow is kept)"
+              : "Dissolve subflow and return its tasks to this flow"
+          }
+          aria-label={
+            instanceId != null ? "Remove subflow instance" : "Dissolve subflow"
+          }
+        >
+          <Ungroup className="size-3.5" />
+          {instanceId != null ? "Remove" : "Dissolve"}
+        </button>
+      </div>
     </div>
   );
 };

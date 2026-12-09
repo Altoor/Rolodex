@@ -13,6 +13,9 @@ interface UseTaskFlowGraphArgs {
   selectedTaskId?: number;
   pendingPositions: { current: Map<number, XYPosition> };
   onTaskDelete: (taskId: number) => void;
+  onTaskRename?: (taskId: number, name: string) => void;
+  /** Pre-computed layout. Lets the canvas lay out hidden subflow members too. */
+  positions?: Map<number, XYPosition>;
 }
 
 /** Keeps React Flow nodes/edges in sync with the tasks query. */
@@ -23,10 +26,14 @@ export function useTaskFlowGraph({
   selectedTaskId,
   pendingPositions,
   onTaskDelete,
+  onTaskRename,
+  positions: providedPositions,
 }: UseTaskFlowGraphArgs) {
   const [nodes, setNodes, onNodesChange] = useNodesState<TaskFlowNode>([]);
   const laidOutRoot = useRef<number | "auto" | undefined>(undefined);
   const lastSelectedTaskId = useRef<number | undefined>(undefined);
+  // Positions survive switching between the main flow and a subflow chart.
+  const positionCache = useRef<Map<number, XYPosition>>(new Map());
 
   useEffect(() => {
     // An explicit builder selection replaces the canvas selection. Otherwise
@@ -44,13 +51,17 @@ export function useTaskFlowGraph({
     const keepPreviousPositions = laidOutRoot.current === (rootTask ?? "auto");
     laidOutRoot.current = rootTask ?? "auto";
 
-    const positions = computePositions(tasks, effectiveRootId);
+    const positions =
+      providedPositions ?? computePositions(tasks, effectiveRootId);
     const fannedOutTaskIds = computeFannedOutTaskIds(tasks);
 
     setNodes((prev) => {
-      const previousPositions = new Map(
-        prev.map((node) => [Number(node.id), node.position]),
-      );
+      // Remember every position seen so a node keeps its place when the view
+      // switches between the main flow and a subflow chart.
+      for (const node of prev) {
+        positionCache.current.set(Number(node.id), node.position);
+      }
+      const previousPositions = new Map(positionCache.current);
       const previousSelectedIds = selectionFromBuilder
         ? undefined
         : new Set(
@@ -69,6 +80,7 @@ export function useTaskFlowGraph({
         fannedOutTaskIds,
         keepPreviousPositions,
         onTaskDelete,
+        onTaskRename,
       });
     });
   }, [
@@ -77,7 +89,9 @@ export function useTaskFlowGraph({
     effectiveRootId,
     selectedTaskId,
     onTaskDelete,
+    onTaskRename,
     pendingPositions,
+    providedPositions,
     setNodes,
   ]);
 

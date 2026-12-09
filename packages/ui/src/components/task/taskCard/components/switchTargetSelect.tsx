@@ -25,6 +25,7 @@ export function SwitchTargetSelect({
       triggerId={id}
       value={value}
       tasks={tasks}
+      excludeInputs
       placeholder="Choose a task"
       noneOption={{
         value: NO_TASK,

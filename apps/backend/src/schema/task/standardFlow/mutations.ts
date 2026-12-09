@@ -1,5 +1,5 @@
 import { builder } from "../../builder";
-import { requireAdmin, requireUserId } from "../../auth";
+import { requireAdmin } from "../../auth";
 import { Subflow } from "../subflow/subflow";
 import {
   keepMyStandardFlow,
@@ -7,7 +7,7 @@ import {
   publishStandardFlowVersion,
   restoreStandardFlow,
   resetSubflowToStandard,
-  syncStandardFlowsForUser,
+  syncStandardFlows,
 } from "./service";
 import {
   StandardFlowPublishResultRef,
@@ -20,8 +20,9 @@ builder.mutationType({
     syncStandardFlows: t.field({
       type: StandardFlowSyncResultRef,
       resolve: async (_root, _args, ctx) => {
-        const userId = requireUserId(ctx);
-        return syncStandardFlowsForUser(userId);
+        // The sync mutates the installation-wide library, not one user's copy.
+        requireAdmin(ctx);
+        return syncStandardFlows();
       },
     }),
 
@@ -36,8 +37,10 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        const userId = requireUserId(ctx);
-        return resetSubflowToStandard(userId, subflowId, version ?? null);
+        // There is one shared copy per standard, so resetting it affects every
+        // user and is an administrative action.
+        requireAdmin(ctx);
+        return resetSubflowToStandard(subflowId, version ?? null);
       },
     }),
 
@@ -52,8 +55,8 @@ builder.mutationType({
         version: t.arg.int(),
       },
       resolve: async (_root, { subflowId, version }, ctx) => {
-        const userId = requireUserId(ctx);
-        return keepMyStandardFlow(userId, subflowId, version ?? null);
+        requireAdmin(ctx);
+        return keepMyStandardFlow(subflowId, version ?? null);
       },
     }),
 
@@ -64,15 +67,15 @@ builder.mutationType({
         sourceKey: t.arg.string({ required: true }),
       },
       resolve: async (_root, { sourceKey }, ctx) => {
-        const userId = requireUserId(ctx);
-        return restoreStandardFlow(userId, sourceKey);
+        requireAdmin(ctx);
+        return restoreStandardFlow(sourceKey);
       },
     }),
 
     /**
      * Administrator publish path. Publishing creates an immutable version and,
-     * by default, safely applies it to every user who has not customized the
-     * flow.
+     * by default, safely applies it to the shared library copy unless it has
+     * been customized.
      */
     publishStandardFlowVersion: t.field({
       type: StandardFlowPublishResultRef,
