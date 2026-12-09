@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Rolodex</Name>
+  <Repository>ghcr.io/altoor/rolodex:latest</Repository>
+  <Registry>https://github.com/Altoor/Rolodex/pkgs/container/rolodex</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Altoor/Rolodex/issues</Support>
+  <Project>https://github.com/Altoor/Rolodex</Project>
+  <Overview>Rolodex is a local-first AI workspace: tools, tasks, decisions, flows, and files, backed by an LLM you control. This all-in-one image bundles Postgres (with pgvector), the API, and the web UI in a single container. Ollama and Whisper run separately and are configured by URL.</Overview>
+  <Category>Productivity:Tools:</Category>
+  <WebUI>http://[IP]:[PORT:3001]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/Altoor/Rolodex/main/unraid/rolodex.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/Altoor/Rolodex/main/unraid/icon.png</Icon>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled>0</DateInstalled>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI" Target="3001" Default="3001" Mode="tcp" Description="Rolodex web interface. Open this from the Docker tab or your browser." Type="Port" Display="always" Required="true" Mask="false">3001</Config>
+  <Config Name="API" Target="4000" Default="4000" Mode="tcp" Description="Optional direct API access. The web UI reaches the backend through the proxy on port 3001, so this port is only needed for external API clients or LAN use without API_PUBLIC_ORIGIN." Type="Port" Display="advanced" Required="false" Mask="false">4000</Config>
+  <Config Name="App data" Target="/config" Default="/mnt/user/appdata/rolodex" Mode="rw" Description="Postgres data and the generated auth secret. Back this up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/rolodex</Config>
+  <Config Name="Files" Target="/files" Default="/mnt/user/files/rolodex" Mode="rw" Description="Workspace for uploaded and tool-created files. Use a dedicated share or volume, not the USB flash." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/files/rolodex</Config>
+  <Config Name="Auth secret" Target="TOKEN_SECRET" Default="" Mode="" Description="Optional. Leave blank to generate one on first start; it is stored in the app data path and kept across updates." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="API public origin" Target="API_PUBLIC_ORIGIN" Default="" Mode="" Description="Leave empty. The web app proxies the API on port 3001, including behind Tailscale Serve. Set this only when the API is served at a separate URL." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="API CORS origins" Target="API_CORS_ORIGINS" Default="*" Mode="" Description="Comma-separated browser origins allowed to call the REST API directly. Not needed when the built-in same-origin proxy is used." Type="Variable" Display="advanced" Required="false" Mask="false">*</Config>
+  <Config Name="Ollama URL" Target="OLLAMA_BASE_URL" Default="http://172.17.0.1:11434" Mode="" Description="URL of your Ollama server as seen from this container. 172.17.0.1 is the Docker bridge gateway and reaches Ollama running on the Unraid host. Use http://&lt;unraid-ip&gt;:11434 if you use a custom network." Type="Variable" Display="always" Required="true" Mask="false">http://172.17.0.1:11434</Config>
+  <Config Name="Embedding model" Target="EMBEDDING_MODEL" Default="nomic-embed-text" Mode="" Description="Ollama model used for file and todo embeddings. Must be pulled in Ollama." Type="Variable" Display="always" Required="false" Mask="false">nomic-embed-text</Config>
+  <Config Name="Vision model" Target="VISION_MODEL" Default="" Mode="" Description="Optional vision model for image understanding. Leave blank to use the default from Settings." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="OCR model" Target="OCR_MODEL" Default="" Mode="" Description="Optional OCR model. Falls back to the vision model when empty." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Whisper backend" Target="WHISPER_BACKEND" Default="" Mode="" Description="Set to faster_whisper (OpenAI-compatible) or whisper_cpp (/asr) to enable transcription." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Whisper URL" Target="WHISPER_API_URL" Default="" Mode="" Description="Transcription endpoint, for example http://&lt;unraid-ip&gt;:9000/v1/audio/transcriptions." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Whisper model" Target="WHISPER_MODEL" Default="" Mode="" Description="Model id sent to the Whisper backend, for example Systran/faster-whisper-large-v3." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Session lifetime" Target="AUTH_TOKEN_TTL_SECONDS" Default="604800" Mode="" Description="Login token lifetime in seconds. Default is 7 days." Type="Variable" Display="advanced" Required="false" Mask="false">604800</Config>
+</Container>

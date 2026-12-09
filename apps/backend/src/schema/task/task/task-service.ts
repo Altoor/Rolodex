@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { GraphQLError } from "graphql";
 import { db, taskResults, tasks, userDecisionOptions } from "@repo/db";
 import {
   assertValidTaskConfig,
@@ -14,6 +15,7 @@ import {
   loadVisibleTask,
   taskNotFound,
 } from "./task-visibility";
+import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
 
 /** Returns the provided value when defined, otherwise the stored fallback. */
 function keepOrSet<T>(provided: T | undefined, fallback: T): T {
@@ -63,21 +65,24 @@ export async function createTask(userId: number, input: CreateTaskInput) {
     prioritize: input.prioritize ?? false,
   };
 
-  await assertValidTaskConfig({
-    type: task.type,
-    toolKey: task.toolKey,
-    toolConfig: task.toolConfig,
-    toolOutputType: task.toolOutputType,
-    onTrueTaskId: task.onTrueTaskId,
-    onFalseTaskId: task.onFalseTaskId,
-    joinTaskId: task.joinTaskId,
-    model: task.model,
-    decisionModel: task.decisionModel,
-    decisionStateConfig: task.decisionStateConfig,
-    forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch,
-    userDecisionType: task.userDecisionType,
-    userDecisionConfig: task.userDecisionConfig,
-  }, userId);
+  await assertValidTaskConfig(
+    {
+      type: task.type,
+      toolKey: task.toolKey,
+      toolConfig: task.toolConfig,
+      toolOutputType: task.toolOutputType,
+      onTrueTaskId: task.onTrueTaskId,
+      onFalseTaskId: task.onFalseTaskId,
+      joinTaskId: task.joinTaskId,
+      model: task.model,
+      decisionModel: task.decisionModel,
+      decisionStateConfig: task.decisionStateConfig,
+      forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch,
+      userDecisionType: task.userDecisionType,
+      userDecisionConfig: task.userDecisionConfig,
+    },
+    userId,
+  );
 
   const [created] = await db.insert(tasks).values(task).returning();
   return created;
@@ -96,6 +101,11 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     input.onFalseTaskId,
     input.joinTaskId,
   ]);
+
+  // Boundary rows are internal routing placeholders (type "tool" without a
+  // real tool key). Their only editable field is the link to the next task, so
+  // they must not be validated as executable tools.
+  const isBoundaryRow = task.subflowBoundaryRole != null;
 
   const nextType = (input.type ?? task.type) as TaskType;
   const nextToolKey = keepOrSet(input.toolKey, task.toolKey);
@@ -126,21 +136,26 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
   const nextCanRunInParallel = input.canRunInParallel ?? task.canRunInParallel;
   const nextPrioritize = input.prioritize ?? task.prioritize;
 
-  await assertValidTaskConfig({
-    type: nextType,
-    toolKey: nextToolKey,
-    toolConfig: nextToolConfig,
-    toolOutputType: nextToolOutputType,
-    onTrueTaskId: nextOnTrueTaskId,
-    onFalseTaskId: nextOnFalseTaskId,
-    joinTaskId: nextJoinTaskId,
-    model: nextModel,
-    decisionModel: nextDecisionModel,
-    decisionStateConfig: nextDecisionStateConfig,
-    forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
-    userDecisionType: nextUserDecisionType,
-    userDecisionConfig: nextUserDecisionConfig,
-  }, userId);
+  if (!isBoundaryRow) {
+    await assertValidTaskConfig(
+      {
+        type: nextType,
+        toolKey: nextToolKey,
+        toolConfig: nextToolConfig,
+        toolOutputType: nextToolOutputType,
+        onTrueTaskId: nextOnTrueTaskId,
+        onFalseTaskId: nextOnFalseTaskId,
+        joinTaskId: nextJoinTaskId,
+        model: nextModel,
+        decisionModel: nextDecisionModel,
+        decisionStateConfig: nextDecisionStateConfig,
+        forceUserDecideIfNoMatch: nextForceUserDecideIfNoMatch,
+        userDecisionType: nextUserDecisionType,
+        userDecisionConfig: nextUserDecisionConfig,
+      },
+      userId,
+    );
+  }
 
   const taskDto = {
     name: input.name ?? task.name,
@@ -170,17 +185,30 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     .set(taskDto)
     .where(eq(tasks.id, input.id))
     .returning();
+
+  // A task inside a reusable template is shared by every instance. Keep the
+  // template snapshot in sync and mark a standard copy customized so the
+  // standard sync never overwrites the edit.
+  await refreshTemplateDefinitionForTask(input.id);
+
   return updated;
 }
 
-export async function deleteTask(
-  userId: number,
-  id: number,
-): Promise<string> {
+export async function deleteTask(userId: number, id: number): Promise<string> {
   const task = await loadVisibleTask(userId, id);
 
   if (!task) {
     throw taskNotFound();
+  }
+
+  // Boundary rows are owned by a placement. Deleting one directly would leave
+  // the instance pointing at a missing entry/exit, so removal must go through
+  // the instance API.
+  if (task.subflowBoundaryRole != null) {
+    throw new GraphQLError(
+      "Subflow entry/exit tasks are managed by their placement and cannot be deleted directly.",
+      { extensions: { code: "BAD_USER_INPUT" } },
+    );
   }
 
   await db.delete(taskResults).where(eq(taskResults.taskId, id));
@@ -257,6 +285,9 @@ export async function deleteTask(
   }
 
   await db.delete(tasks).where(eq(tasks.id, id));
+
+  // Remove the task from any template that embedded it.
+  await refreshTemplateDefinitionForTask(id);
 
   return "successfully deleted task";
 }

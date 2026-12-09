@@ -1,4 +1,5 @@
 import type { GetTasksQuery } from "@repo/queries/__generated__/graphql";
+import { hueFromString } from "./hue";
 import {
   asRecord,
   asString,
@@ -150,25 +151,9 @@ export function inferToolStatePaths(
     .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 }
 
-/** Deterministic hue and badge colours for a tool-state path. */
-export function toolStatePathColors(path: string): {
-  hue: number;
-  text: string;
-  background: string;
-  border: string;
-} {
-  let hash = 0;
-  for (let index = 0; index < path.length; index += 1) {
-    hash = (hash * 31 + path.charCodeAt(index)) >>> 0;
-  }
-
-  const hue = hash % 360;
-  return {
-    hue,
-    text: `hsl(${hue} 65% 38%)`,
-    background: `hsl(${hue} 80% 55% / 16%)`,
-    border: `hsl(${hue} 65% 50% / 38%)`,
-  };
+/** Deterministic hue for a tool-state path. */
+export function toolStatePathHue(path: string): number {
+  return hueFromString(path);
 }
 
 /** Reads the `path` selector out of a selector/config JSON string. */

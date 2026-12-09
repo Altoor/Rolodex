@@ -1,5 +1,11 @@
-import { eq, sql, type SQL } from "drizzle-orm";
-import { fileEntries, todos, type AppDatabase } from "@repo/db";
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import {
+  categories,
+  fileEntries,
+  todoCategories,
+  todos,
+  type AppDatabase,
+} from "@repo/db";
 import { TrialCommitConflictError } from "./types";
 
 type FileEntryRow = typeof fileEntries.$inferSelect;
@@ -155,9 +161,43 @@ function planDiff<T extends { id: number }>(
 }
 
 function shallowFirst(a: FileEntryRow, b: FileEntryRow): number {
-  return (
-    a.relativePath.length - b.relativePath.length || a.id - b.id
-  );
+  return a.relativePath.length - b.relativePath.length || a.id - b.id;
+}
+
+async function commitCategories(databases: TrialDatabases): Promise<void> {
+  const [trialRows, baselineRows] = await Promise.all([
+    databases.trial.select().from(categories),
+    databases.baseline.select().from(categories),
+  ]);
+  const diff = diffRows(trialRows, baselineRows);
+  if (
+    diff.inserts.length === 0 &&
+    diff.updates.length === 0 &&
+    diff.deletes.length === 0
+  ) {
+    return;
+  }
+
+  await databases.public.transaction(async (tx) => {
+    const currentRows = await tx.select().from(categories);
+    const applied = planDiff(currentRows, diff, "categories");
+
+    for (const row of applied.deletes) {
+      await tx.delete(categories).where(eq(categories.id, row.id));
+    }
+    if (applied.inserts.length > 0) {
+      await tx
+        .insert(categories)
+        .overridingSystemValue()
+        .values(applied.inserts);
+    }
+    for (const row of applied.updates) {
+      const { id, ...values } = row;
+      await tx.update(categories).set(values).where(eq(categories.id, id));
+    }
+
+    await advanceIdentitySequence(tx, "categories");
+  });
 }
 
 async function commitTodos(databases: TrialDatabases): Promise<void> {
@@ -190,6 +230,58 @@ async function commitTodos(databases: TrialDatabases): Promise<void> {
     }
 
     await advanceIdentitySequence(tx, "todos");
+  });
+}
+
+type TodoCategoryRow = typeof todoCategories.$inferSelect;
+
+const todoCategoryKey = (row: TodoCategoryRow): string =>
+  `${row.todoId}:${row.categoryId}`;
+
+/**
+ * Junction rows have no id, so they are diffed by their composite key and
+ * only ever need inserts or deletes.
+ */
+async function commitTodoCategories(databases: TrialDatabases): Promise<void> {
+  const [trialRows, baselineRows] = await Promise.all([
+    databases.trial.select().from(todoCategories),
+    databases.baseline.select().from(todoCategories),
+  ]);
+
+  const baselineKeys = new Set(baselineRows.map(todoCategoryKey));
+  const trialKeys = new Set(trialRows.map(todoCategoryKey));
+  const inserts = trialRows.filter(
+    (row) => !baselineKeys.has(todoCategoryKey(row)),
+  );
+  const deletes = baselineRows.filter(
+    (row) => !trialKeys.has(todoCategoryKey(row)),
+  );
+
+  if (inserts.length === 0 && deletes.length === 0) return;
+
+  await databases.public.transaction(async (tx) => {
+    const currentRows = await tx.select().from(todoCategories);
+    const currentKeys = new Set(currentRows.map(todoCategoryKey));
+
+    for (const row of deletes) {
+      if (!currentKeys.has(todoCategoryKey(row))) continue;
+
+      await tx
+        .delete(todoCategories)
+        .where(
+          and(
+            eq(todoCategories.todoId, row.todoId),
+            eq(todoCategories.categoryId, row.categoryId),
+          ),
+        );
+    }
+
+    const missing = inserts.filter(
+      (row) => !currentKeys.has(todoCategoryKey(row)),
+    );
+    if (missing.length > 0) {
+      await tx.insert(todoCategories).values(missing).onConflictDoNothing();
+    }
   });
 }
 
@@ -232,10 +324,7 @@ async function commitFileEntries(databases: TrialDatabases): Promise<void> {
     }
     for (const row of applied.updates) {
       const { id, ...values } = row;
-      await tx
-        .update(fileEntries)
-        .set(values)
-        .where(eq(fileEntries.id, id));
+      await tx.update(fileEntries).set(values).where(eq(fileEntries.id, id));
     }
 
     await advanceIdentitySequence(tx, "fileEntries");
@@ -246,11 +335,12 @@ async function commitFileEntries(databases: TrialDatabases): Promise<void> {
  * Replays the trial's row changes into production. Each table uses one
  * transaction and only touches rows the attempt actually changed.
  */
-export async function commitDatabase(
-  databases: TrialDatabases,
-): Promise<void> {
+export async function commitDatabase(databases: TrialDatabases): Promise<void> {
   try {
+    // Categories and todos must exist before their junction rows.
+    await commitCategories(databases);
     await commitTodos(databases);
+    await commitTodoCategories(databases);
     await commitFileEntries(databases);
   } catch (err) {
     if (err instanceof TrialCommitConflictError) throw err;

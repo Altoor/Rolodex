@@ -36,7 +36,9 @@ export function DecisionTargetWiringContainer(
 ) {
   const { step, ...rest } = props;
   const { data } = useQuery<{ tasks: TargetTaskOption[] }>(TASKS);
-  const tasks = (data?.tasks ?? []).filter((task) => task.id !== step.taskId);
+  const tasks = (data?.tasks ?? []).filter(
+    (task) => task.id !== step.taskId && task.type !== "input",
+  );
 
   return <DecisionTargetWiring {...rest} tasks={tasks} />;
 }

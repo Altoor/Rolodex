@@ -108,6 +108,7 @@ export function planForeach({
       nextSteps: [
         {
           taskId: joinTaskId,
+          subflowInstanceId: row.subflowInstanceId ?? null,
           state: nextState,
           toolState: nextToolState,
           depth: row.depth + 1,
@@ -139,6 +140,7 @@ export function planForeach({
   const forkGroupId = joinTaskId != null ? newForkGroupId() : undefined;
   const nextSteps: QueuedStepInsert[] = items.map((item, index) => ({
     taskId: forkTaskId,
+    subflowInstanceId: row.subflowInstanceId ?? null,
     state: nextState,
     toolState: [...nextToolState, item],
     depth: row.depth + 1,
@@ -154,6 +156,7 @@ export function planForeach({
   if (joinTaskId != null) {
     nextSteps.push({
       taskId: joinTaskId,
+      subflowInstanceId: row.subflowInstanceId ?? null,
       state: nextState,
       toolState: nextToolState,
       depth: row.depth + 1,

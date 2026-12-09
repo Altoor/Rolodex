@@ -7,6 +7,7 @@ import type { TaskFormValues } from "../task-form";
 export interface TaskOption {
   id: number;
   name: string;
+  type?: string | null;
 }
 
 export const TASK_TYPES: { label: string; value: TaskType }[] = [

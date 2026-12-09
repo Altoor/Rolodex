@@ -1,0 +1,2 @@
+CREATE TYPE "standardFlowManagedBy" AS ENUM('file', 'admin');--> statement-breakpoint
+ALTER TABLE "standardFlows" ADD COLUMN "managedBy" "standardFlowManagedBy" DEFAULT 'admin'::"standardFlowManagedBy" NOT NULL;

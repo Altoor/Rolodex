@@ -6,9 +6,32 @@ export const relations = defineRelations(schema, (r) => ({
   users: {
     todos: r.many.todos(),
     todos_todo: r.many.todos(),
+    categories: r.many.categories(),
     settings: r.one.userSettings({
       from: r.users.id,
       to: r.userSettings.userId,
+    }),
+  },
+
+  categories: {
+    owner: r.one.users({
+      from: r.categories.ownerId,
+      to: r.users.id,
+    }),
+    todos: r.many.todos({
+      from: r.categories.id.through(r.todoCategories.categoryId),
+      to: r.todos.id.through(r.todoCategories.todoId),
+    }),
+  },
+
+  todoCategories: {
+    todo: r.one.todos({
+      from: r.todoCategories.todoId,
+      to: r.todos.id,
+    }),
+    category: r.one.categories({
+      from: r.todoCategories.categoryId,
+      to: r.categories.id,
     }),
   },
 
@@ -16,6 +39,10 @@ export const relations = defineRelations(schema, (r) => ({
     author: r.one.users({
       from: r.todos.authorId,
       to: r.users.id,
+    }),
+    categories: r.many.categories({
+      from: r.todos.id.through(r.todoCategories.todoId),
+      to: r.categories.id.through(r.todoCategories.categoryId),
     }),
   },
 
@@ -197,6 +224,35 @@ export const relations = defineRelations(schema, (r) => ({
     defaultOcrModel: r.one.models({
       from: r.userSettings.defaultOcrModelName,
       to: r.models.name,
+    }),
+  },
+
+  subflows: {
+    owner: r.one.users({
+      from: r.subflows.ownerId,
+      to: r.users.id,
+    }),
+  },
+
+  standardFlows: {
+    versions: r.many.standardFlowVersions(),
+  },
+
+  standardFlowVersions: {
+    standardFlow: r.one.standardFlows({
+      from: r.standardFlowVersions.standardFlowId,
+      to: r.standardFlows.id,
+    }),
+    publisher: r.one.users({
+      from: r.standardFlowVersions.publishedBy,
+      to: r.users.id,
+    }),
+  },
+
+  standardFlowSuppressions: {
+    owner: r.one.users({
+      from: r.standardFlowSuppressions.ownerId,
+      to: r.users.id,
     }),
   },
 }));

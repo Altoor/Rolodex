@@ -1,14 +1,17 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import {
   db,
   decisions,
+  subflows,
   taskResults,
   tasks,
   userDecisionOptions,
 } from "@repo/db";
+import type { SubflowTask } from "../../subflow/subflow-transfer/types";
 import { visibleTaskCondition } from "../task-visibility";
 import { parseImportFile, remapSwitchConfig } from "./parse";
+import { mergeTasksIntoSubflowDefinition } from "./subflow-target";
 import type { ImportTasksOptions, ImportTasksResult } from "./types";
 
 /**
@@ -208,6 +211,120 @@ export async function importTasksFile(
             sortOrder: option.sortOrder,
           })),
         );
+      }
+    }
+
+    if (options.subflowId != null) {
+      const orderedTaskIds = file.tasks
+        .map((task) => taskIdMap.get(task.id))
+        .filter((id): id is number => id != null);
+
+      if (orderedTaskIds.length > 0) {
+        const [subflow] = await tx
+          .select()
+          .from(subflows)
+          .where(eq(subflows.id, options.subflowId))
+          .limit(1);
+
+        if (!subflow) {
+          throw new GraphQLError("Subflow not found.", {
+            extensions: { code: "NOT_FOUND" },
+          });
+        }
+
+        const taskRows = await tx
+          .select()
+          .from(tasks)
+          .where(inArray(tasks.id, orderedTaskIds));
+        const resultRows = await tx
+          .select()
+          .from(taskResults)
+          .where(inArray(taskResults.taskId, orderedTaskIds))
+          .orderBy(taskResults.id);
+        const optionRows = await tx
+          .select()
+          .from(userDecisionOptions)
+          .where(inArray(userDecisionOptions.taskId, orderedTaskIds))
+          .orderBy(userDecisionOptions.sortOrder, userDecisionOptions.id);
+
+        const taskById = new Map(taskRows.map((task) => [task.id, task]));
+        const resultsByTask = new Map<number, SubflowTask["taskResults"]>();
+        for (const result of resultRows) {
+          const list = resultsByTask.get(result.taskId) ?? [];
+          list.push({
+            type: result.type,
+            option: result.option,
+            scoreThreshold: result.scoreThreshold,
+            probabilityThreshold: result.probabilityThreshold,
+            confidenceThreshold: result.confidenceThreshold,
+            resultTaskId: result.resultTaskId,
+            appendState: result.appendState,
+          });
+          resultsByTask.set(result.taskId, list);
+        }
+
+        const optionsByTask = new Map<
+          number,
+          SubflowTask["userDecisionOptions"]
+        >();
+        for (const option of optionRows) {
+          const list = optionsByTask.get(option.taskId) ?? [];
+          list.push({
+            kind: option.kind,
+            label: option.label,
+            description: option.description,
+            value: option.value,
+            selector: option.selector,
+            labelPath: option.labelPath,
+            descriptionPath: option.descriptionPath,
+            valuePath: option.valuePath,
+            resultTaskId: option.resultTaskId,
+            appendState: option.appendState,
+            sortOrder: option.sortOrder,
+          });
+          optionsByTask.set(option.taskId, list);
+        }
+
+        const nestedTasks = orderedTaskIds.flatMap((id): SubflowTask[] => {
+          const task = taskById.get(id);
+          if (!task) return [];
+          return [
+            {
+              id: task.id,
+              name: task.name,
+              type: task.type,
+              decisionId: task.decisionId,
+              fallbackTaskId: task.fallbackTaskId,
+              toolKey: task.toolKey,
+              toolConfig: task.toolConfig,
+              toolOutputType: task.toolOutputType,
+              onTrueTaskId: task.onTrueTaskId,
+              onFalseTaskId: task.onFalseTaskId,
+              joinTaskId: task.joinTaskId,
+              model: task.model,
+              decisionModel: task.decisionModel,
+              decisionStateConfig: task.decisionStateConfig,
+              forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch,
+              canRunInParallel: task.canRunInParallel,
+              prioritize: task.prioritize,
+              userDecisionType: task.userDecisionType,
+              userDecisionConfig: task.userDecisionConfig,
+              taskResults: resultsByTask.get(id) ?? [],
+              userDecisionOptions: optionsByTask.get(id) ?? [],
+            },
+          ];
+        });
+
+        const merged = mergeTasksIntoSubflowDefinition(
+          subflow.definition,
+          nestedTasks,
+        );
+        if (merged != null) {
+          await tx
+            .update(subflows)
+            .set({ definition: merged, updatedAt: new Date() })
+            .where(eq(subflows.id, subflow.id));
+        }
       }
     }
 

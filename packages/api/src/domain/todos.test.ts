@@ -10,6 +10,7 @@ describe("parseTodoListQuery", () => {
     expect(parseTodoListQuery(query())).toEqual({
       done: "all",
       includeArchived: false,
+      category: null,
       limit: 50,
       offset: 0,
     });
@@ -31,9 +32,20 @@ describe("parseTodoListQuery", () => {
     ).toEqual({
       done: "all",
       includeArchived: true,
+      category: null,
       limit: 25,
       offset: 50,
     });
+  });
+
+  it("reads an optional category filter and ignores blank values", () => {
+    expect(parseTodoListQuery(query({ category: "Work" })).category).toBe(
+      "Work",
+    );
+    expect(parseTodoListQuery(query({ category: "  Home  " })).category).toBe(
+      "Home",
+    );
+    expect(parseTodoListQuery(query({ category: "   " })).category).toBeNull();
   });
 
   it("rejects unknown done values", () => {
