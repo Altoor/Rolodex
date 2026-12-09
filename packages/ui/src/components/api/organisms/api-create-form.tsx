@@ -117,7 +117,6 @@ export function ApiCreateForm({
               )}
               onChange={setTaskId}
               placeholder="Choose a task"
-              excludeInputs
             />
           </Field>
 
