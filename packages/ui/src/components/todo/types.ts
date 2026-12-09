@@ -1,3 +1,8 @@
+export interface TodoCategory {
+  id: number;
+  name: string;
+}
+
 export interface TodoItemData {
   id: number | null;
   name: string;
@@ -9,6 +14,7 @@ export interface TodoItemData {
   score?: number | null;
   authorId: number | null;
   actorId: number | null;
+  categories: TodoCategory[];
 }
 
 export interface TodoInput {
@@ -22,12 +28,45 @@ export interface TodoInput {
   score?: number | null;
   authorId?: number | null;
   actorId?: number | null;
+  categories?: Array<{
+    id?: number | null;
+    name?: string | null;
+  }> | null;
 }
 
 export interface TodoDraft {
   name: string;
   description: string;
   doByDate: string | null;
+  categories: string[];
+}
+
+function toCategory(
+  category: { id?: number | null; name?: string | null } | null | undefined,
+): TodoCategory | null {
+  if (
+    !category ||
+    typeof category.id !== "number" ||
+    typeof category.name !== "string" ||
+    !category.name.trim()
+  ) {
+    return null;
+  }
+
+  return { id: category.id, name: category.name.trim() };
+}
+
+function toCategories(todo: TodoInput): TodoCategory[] {
+  const values = Array.isArray(todo.categories) ? todo.categories : [];
+
+  const byId = new Map<number, TodoCategory>();
+
+  for (const value of values) {
+    const category = toCategory(value);
+    if (category) byId.set(category.id, category);
+  }
+
+  return [...byId.values()];
 }
 
 /**
@@ -44,12 +83,11 @@ export function toTodoItem(todo: TodoInput): TodoItemData | null {
     description: todo.description ?? "",
     done: Boolean(todo.done),
     doByDate: typeof todo.doByDate === "string" ? todo.doByDate : null,
-    createdAt:
-      typeof todo.createdAt === "string" ? todo.createdAt : null,
-    archivedAt:
-      typeof todo.archivedAt === "string" ? todo.archivedAt : null,
+    createdAt: typeof todo.createdAt === "string" ? todo.createdAt : null,
+    archivedAt: typeof todo.archivedAt === "string" ? todo.archivedAt : null,
     ...(typeof todo.score === "number" ? { score: todo.score } : {}),
     authorId: typeof todo.authorId === "number" ? todo.authorId : null,
     actorId: typeof todo.actorId === "number" ? todo.actorId : null,
+    categories: toCategories(todo),
   };
 }

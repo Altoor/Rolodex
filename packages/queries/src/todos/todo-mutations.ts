@@ -1,17 +1,35 @@
 import { gql } from "../__generated__";
 
+export const CREATE_CATEGORY = gql(/* GraphQL */ `
+  mutation CreateCategory($name: String!) {
+    createCategory(name: $name) {
+      ...CategoryFields
+    }
+  }
+`);
+
+export const DELETE_CATEGORY = gql(/* GraphQL */ `
+  mutation DeleteCategory($id: Int!) {
+    deleteCategory(id: $id)
+  }
+`);
+
 export const CREATE_TODO = gql(/* GraphQL */ `
   mutation CreateTodo(
     $name: String!
     $description: String
     $doByDate: DateTime
     $actor_id: Int
+    $category: String
+    $categories: [String!]
   ) {
     createTodo(
       name: $name
       description: $description
       doByDate: $doByDate
       actor_id: $actor_id
+      category: $category
+      categories: $categories
     ) {
       ...TodoFields
     }
@@ -25,6 +43,8 @@ export const UPDATE_TODO = gql(/* GraphQL */ `
     $description: String
     $doByDate: DateTime
     $actor_id: Int
+    $category: String
+    $categories: [String!]
   ) {
     updateTodo(
       id: $id
@@ -32,6 +52,8 @@ export const UPDATE_TODO = gql(/* GraphQL */ `
       description: $description
       doByDate: $doByDate
       actor_id: $actor_id
+      category: $category
+      categories: $categories
     ) {
       ...TodoFields
     }

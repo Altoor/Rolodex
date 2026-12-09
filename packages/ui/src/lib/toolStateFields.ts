@@ -15,6 +15,7 @@ export const TODO_FIELDS = [
   "createdAt",
   "archivedAt",
   "score",
+  "categories",
 ] as const;
 
 export const FILE_FIELDS = [

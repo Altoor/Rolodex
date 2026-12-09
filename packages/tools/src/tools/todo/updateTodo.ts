@@ -2,6 +2,11 @@ import { eq } from "drizzle-orm";
 import { db, todos } from "@repo/db";
 import { mergeToolInput, readBoolean, readString } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
+import {
+  loadCategoriesForTodo,
+  replaceTodoCategories,
+} from "../category/services/category";
+import { resolveCategoriesInput } from "../category/services/resolve";
 import { parseTodoDateTimeLenient, todoDateWarning } from "./services/date";
 import { canManageTodo } from "./services/permissions";
 import {
@@ -53,6 +58,25 @@ const definition: ToolDefinition = {
         type: "boolean",
         description: "New done flag. Omit to keep the current value.",
       },
+      categories: {
+        type: "array",
+        items: {
+          type: "string",
+          description: "Category name or find_category result.",
+        },
+        description:
+          "New category list, created when missing. Omit to keep the current categories; use an empty list to clear them. `find_category` output is also accepted.",
+      },
+      category: {
+        type: "string",
+        description:
+          "New single category name, created when missing. Added to `categories` when both are supplied. Omit to keep the current categories; use an empty string to clear them.",
+      },
+      categoryId: {
+        type: "number",
+        description:
+          "Existing category id owned by the user. Added to `categories` when both are supplied. Omit to keep the current categories.",
+      },
       decisionModel: {
         type: "string",
         description:
@@ -61,7 +85,7 @@ const definition: ToolDefinition = {
     },
   },
   outputDescription:
-    "The updated todo. Set `appendState` to append it as `todo` for later tasks.",
+    "The updated todo, including its categories. Set `appendState` to append it as `todo` for later tasks.",
   exampleConfig: {
     description: "Updated description.",
     done: false,
@@ -87,6 +111,10 @@ export const updateTodoTool: Tool = {
       dateInput !== undefined ? parseTodoDateTimeLenient(dateInput) : undefined;
     const doByDate = parsedDate?.invalid ? undefined : parsedDate?.date;
     const done = readBoolean(input, "done");
+    const categoriesProvided =
+      input.categories !== undefined ||
+      input.category !== undefined ||
+      input.categoryId !== undefined;
 
     const warnings: string[] = [];
     if (parsedDate?.invalid && dateInput !== undefined) {
@@ -103,10 +131,11 @@ export const updateTodoTool: Tool = {
       !canManageTodo(todo, context.userId) &&
       (name !== undefined ||
         description !== undefined ||
-        doByDate !== undefined)
+        doByDate !== undefined ||
+        categoriesProvided)
     ) {
       throw new ToolInputError(
-        "only the todo's author can change its name, description, or due date; an actor may only mark it done",
+        "only the todo's author can change its name, description, due date, or categories; an actor may only mark it done",
       );
     }
 
@@ -114,7 +143,8 @@ export const updateTodoTool: Tool = {
       name === undefined &&
       description === undefined &&
       doByDate === undefined &&
-      done === undefined
+      done === undefined &&
+      !categoriesProvided
     ) {
       if (warnings.length > 0) {
         const [current] = await db
@@ -128,29 +158,50 @@ export const updateTodoTool: Tool = {
         }
 
         return {
-          output: { todo: toToolTodo(current), warnings },
+          output: {
+            todo: toToolTodo(current, await loadCategoriesForTodo(current.id)),
+            warnings,
+          },
           summary: `Kept todo "${current.name}" unchanged (invalid doByDate ignored)`,
         };
       }
 
       throw new ToolInputError(
-        "update_todo requires at least one of name, description, doByDate, or done",
+        "update_todo requires at least one of name, description, doByDate, done, or categories",
       );
     }
 
-    const [updated] = await db
-      .update(todos)
-      .set({
-        ...(name !== undefined ? { name } : {}),
-        ...(description !== undefined ? { description } : {}),
-        ...(doByDate !== undefined ? { doByDate } : {}),
-        ...(done !== undefined ? { done } : {}),
-      })
-      .where(eq(todos.id, todo.id))
-      .returning();
+    const categories = await resolveCategoriesInput(context.userId, input);
+
+    const hasTodoChanges =
+      name !== undefined ||
+      description !== undefined ||
+      doByDate !== undefined ||
+      done !== undefined;
+
+    // Updating only categories must not call `.set({})`, which Drizzle rejects.
+    const [updated] = hasTodoChanges
+      ? await db
+          .update(todos)
+          .set({
+            ...(name !== undefined ? { name } : {}),
+            ...(description !== undefined ? { description } : {}),
+            ...(doByDate !== undefined ? { doByDate } : {}),
+            ...(done !== undefined ? { done } : {}),
+          })
+          .where(eq(todos.id, todo.id))
+          .returning()
+      : await db.select().from(todos).where(eq(todos.id, todo.id)).limit(1);
 
     if (!updated) {
       throw new ToolInputError(`todo ${todo.id} not found`);
+    }
+
+    if (categories !== undefined) {
+      await replaceTodoCategories(
+        updated.id,
+        categories.map((category) => category.id),
+      );
     }
 
     if (name !== undefined || description !== undefined) {
@@ -159,7 +210,10 @@ export const updateTodoTool: Tool = {
 
     return {
       output: {
-        todo: toToolTodo(updated),
+        todo: toToolTodo(
+          updated,
+          categories ?? (await loadCategoriesForTodo(updated.id)),
+        ),
         ...(warnings.length > 0 ? { warnings } : {}),
       },
       summary: `Updated todo "${updated.name}"`,
