@@ -35,6 +35,7 @@ const BranchTaskSelect = ({
             label={label}
             value={value ?? NO_BRANCH_TASK}
             tasks={tasks}
+            excludeInputs
             noneOption={{
               value: NO_BRANCH_TASK,
               label: noneLabel ?? "Stop run",

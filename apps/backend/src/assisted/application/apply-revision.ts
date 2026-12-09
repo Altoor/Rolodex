@@ -218,6 +218,7 @@ export async function applyStepRevision(
     const ids = await enqueueSteps([
       {
         taskId: target,
+        subflowInstanceId: step.subflowInstanceId ?? null,
         state: step.state,
         toolState: step.toolState,
         depth: step.depth + 1,

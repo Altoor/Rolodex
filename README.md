@@ -181,6 +181,27 @@ Administrators can promote or demote other accounts from the `/admin` page.
 The last administrator cannot be demoted, so installation access is never
 locked out. The Admin nav item and the `/settings` form are admin-only.
 
+## Standard flows
+
+Standard flows are versioned, installation-wide building blocks. They live as
+JSON files in `standard-flows/`, one file per flow, using the same format as a
+subflow export. On startup the backend seeds new files and safely updates copies
+that have not been customized; a customized copy is offered in **Task queue →
+Standard flow updates** for review instead of being overwritten.
+
+To publish a change, edit or build the flow in a checkout, use **Admin →
+Standard flows → Publish version**, then commit the generated
+`standard-flows/<key>.json` and ship the image. Users can also export any
+subflow to a file and import it on another installation from the task queue
+toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
+format, versioning rules, and how to remove a standard.
+
+Subflow deletion has two distinct contracts. **Dissolve** keeps the old
+behaviour: it removes the container and placements but returns the member tasks
+to the parent flow. **Delete** is destructive: it removes the template, every
+placement, and all of its member tasks. Seeded standards can only be deleted or
+dissolved by an administrator.
+
 ## Service settings
 
 The `/settings` page stores installation-wide endpoints in the singleton
@@ -490,8 +511,7 @@ or a build toolchain.
 5. **First run on the LAN.** Set `ROLODEX_BIND_ADDR=0.0.0.0`, leave
    `API_PUBLIC_ORIGIN` empty, and keep `API_CORS_ORIGINS=*`. Start the stack and
    open `http://<unraid-host>:3001` from another machine on the LAN. With no
-   configured origin, the web app calls the API on the same hostname at port
-   4000.
+   configured origin, the web app calls the API on the same hostname at port 4000.
 
    > If the page loads but every action shows **"Load failed"** (Safari) or
    > **"Failed to fetch"** (Chrome), the browser is calling an unreachable API
@@ -531,7 +551,6 @@ bundles Postgres + pgvector, the API, and the web UI in one container with two
 ports (3001 web, 4000 API) and two paths (`/config`, `/files`). Ollama and
 Whisper stay external. Install steps and troubleshooting are in
 [`unraid/README.md`](unraid/README.md).
-
 
 The bundled Ollama container is behind the `ollama` Compose profile. The example
 `.env` enables it with `COMPOSE_PROFILES=ollama`; remove that line to skip it and

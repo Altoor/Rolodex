@@ -61,7 +61,7 @@ export function LandingComposer({
                   tasks={tasks.flatMap((task) =>
                     task.id == null
                       ? []
-                      : [{ id: task.id, name: task.name }],
+                      : [{ id: task.id, name: task.name, type: task.type }],
                   )}
                   onChange={field.onChange}
                   placeholder={

@@ -14,6 +14,7 @@ export type ApiRequest = NonNullable<
 export interface TaskOption {
   id: number | null;
   name: string | null;
+  type?: string | null;
 }
 
 export interface RevealedKey {

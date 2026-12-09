@@ -63,6 +63,49 @@ describe("buildTaskPickerGroups", () => {
   it("returns no groups when nothing matches", () => {
     expect(buildTaskPickerGroups([], [])).toEqual([]);
   });
+
+  it("pins input markers first and omits them from subflow groups", () => {
+    const groups = buildTaskPickerGroups(
+      [
+        ...tasks,
+        { id: 4, name: "Start here", type: "input" },
+        { id: 5, name: "Subflow entry", type: "input" },
+      ],
+      [
+        {
+          id: 10,
+          name: "Email flow",
+          definition: { tasks: [{ id: 5 }, { id: 2 }] },
+        },
+      ],
+    );
+
+    expect(groups.map((group) => group.label)).toEqual([
+      "Inputs",
+      "Subflow: Email flow",
+      "Tasks",
+    ]);
+    expect(groups[0]).toMatchObject({ pinned: true });
+    expect(groups[0]?.items.map((item) => item.value)).toEqual(["4", "5"]);
+    expect(groups[0]?.items.every((item) => item.emphasized)).toBe(true);
+    expect(groups[0]?.items[1]?.description).toBe(
+      "Start point in Email flow",
+    );
+    expect(groups[1]?.items.map((item) => item.value)).toEqual(["2"]);
+    expect(groups[2]?.items.map((item) => item.value)).toEqual(["1", "3"]);
+  });
+
+  it("marks non-input groups collapsible", () => {
+    const groups = buildTaskPickerGroups(tasks, [
+      {
+        id: 10,
+        name: "Email flow",
+        definition: { tasks: [{ id: 2 }] },
+      },
+    ]);
+
+    expect(groups.every((group) => group.collapsible)).toBe(true);
+  });
 });
 
 describe("filterPickerGroups", () => {

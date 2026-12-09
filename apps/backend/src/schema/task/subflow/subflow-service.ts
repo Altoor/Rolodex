@@ -1,6 +1,13 @@
 import { eq } from "drizzle-orm";
 import { GraphQLError } from "graphql";
-import { db, subflows } from "@repo/db";
+import { db, standardFlowSuppressions, subflows } from "@repo/db";
+import { contentFromSubflow, flowContentHash } from "../standardFlow/content";
+import {
+  deleteInstancesForTemplate,
+  forkSubflow,
+  reconcileSubflowInstances,
+} from "./subflow-instance-service";
+import { deleteTemplateTasks } from "./template-tasks";
 
 export interface CreateSubflowInput {
   key: string;
@@ -90,30 +97,74 @@ export async function updateSubflow(input: UpdateSubflowInput) {
     });
   }
 
-  const key =
-    input.name != null && input.key != null
-      ? normaliseKey(input.key)
-      : existing.key;
+  const key = input.key != null ? normaliseKey(input.key) : existing.key;
 
   if (input.key != null) {
     await assertKeyUnique(key, input.id);
   }
 
-  const [updated] = await db
-    .update(subflows)
-    .set({
-      name: input.name ?? existing.name,
-      definition: input.definition ?? existing.definition,
-      inputMappings: input.inputMappings ?? existing.inputMappings,
-      outputMappings: input.outputMappings ?? existing.outputMappings,
-      maxDepth: input.maxDepth ?? existing.maxDepth,
-    })
-    .where(eq(subflows.id, input.id))
-    .returning();
-  return updated;
+  const next = {
+    key,
+    name: input.name ?? existing.name,
+    definition: input.definition ?? existing.definition,
+    inputMappings: input.inputMappings ?? existing.inputMappings,
+    outputMappings: input.outputMappings ?? existing.outputMappings,
+    maxDepth: input.maxDepth ?? existing.maxDepth,
+  };
+
+  const nextHash = flowContentHash(next);
+  const previousHash = flowContentHash(contentFromSubflow(existing));
+  const contentChanged = nextHash !== previousHash;
+
+  // A seeded copy stays eligible for automatic standard updates only while it
+  // still matches the content it was seeded from. Any user edit makes the
+  // shared copy customized, so a later sync must never clobber it.
+  let customized = existing.customized;
+  if (existing.sourceKey && contentChanged) {
+    customized =
+      existing.sourceContentHash == null ||
+      nextHash !== existing.sourceContentHash;
+  }
+
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(subflows)
+      .set({
+        key: next.key,
+        name: next.name,
+        definition: next.definition,
+        inputMappings: next.inputMappings,
+        outputMappings: next.outputMappings,
+        maxDepth: next.maxDepth,
+        version: contentChanged ? existing.version + 1 : existing.version,
+        customized,
+        updatedAt: new Date(),
+      })
+      .where(eq(subflows.id, input.id))
+      .returning();
+
+    if (updated && input.definition != null) {
+      await reconcileSubflowInstances(
+        tx,
+        input.id,
+        next.definition,
+        existing.definition,
+      );
+    }
+
+    return updated;
+  });
 }
 
-export async function deleteSubflow(id: number): Promise<string> {
+/**
+ * Deletes the subflow container while leaving user-owned member tasks on the
+ * parent flow. Seeded standards only use negative template ids, so those rows
+ * are removed; manually encapsulated positive tasks are kept.
+ */
+export async function dissolveSubflow(
+  id: number,
+  actorUserId: number,
+): Promise<string> {
   const existing = await loadSubflow(id);
 
   if (!existing) {
@@ -122,7 +173,56 @@ export async function deleteSubflow(id: number): Promise<string> {
     });
   }
 
-  await db.delete(subflows).where(eq(subflows.id, id));
+  await db.transaction(async (tx) => {
+    if (existing.sourceKey) {
+      await tx
+        .insert(standardFlowSuppressions)
+        .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
+        .onConflictDoNothing({
+          target: [standardFlowSuppressions.sourceKey],
+        });
+    }
+
+    await deleteInstancesForTemplate(id, tx);
+    // No definition: remove only the template's reserved negative rows, which
+    // leaves manually captured positive tasks in the parent flow.
+    await deleteTemplateTasks(tx, id);
+    await tx.delete(subflows).where(eq(subflows.id, id));
+  });
+  return "successfully dissolved subflow";
+}
+
+export async function deleteSubflow(
+  id: number,
+  actorUserId: number,
+): Promise<string> {
+  const existing = await loadSubflow(id);
+
+  if (!existing) {
+    throw new GraphQLError("Subflow not found.", {
+      extensions: { code: "NOT_FOUND" },
+    });
+  }
+
+  await db.transaction(async (tx) => {
+    if (existing.sourceKey) {
+      // Remember that the library removed this standard flow so the next
+      // catalog sync does not recreate it behind everyone's back.
+      await tx
+        .insert(standardFlowSuppressions)
+        .values({ ownerId: actorUserId, sourceKey: existing.sourceKey })
+        .onConflictDoNothing({
+          target: [standardFlowSuppressions.sourceKey],
+        });
+    }
+
+    // Remove placements and their boundary rows first, then the template's
+    // member tasks. Deleting a subflow is a real delete: no member task is
+    // left behind on the parent flow.
+    await deleteInstancesForTemplate(id, tx);
+    await deleteTemplateTasks(tx, id, existing.definition);
+    await tx.delete(subflows).where(eq(subflows.id, id));
+  });
   return "successfully deleted subflow";
 }
 
@@ -146,39 +246,21 @@ export async function exportSubflow(id: number) {
 }
 
 /**
- * Clones a shared subflow into a new row owned by the signed-in user.
+ * Clones a shared subflow into an independent row. The copy gets its own task
+ * rows, so editing it never propagates to the source or its instances.
  */
 export async function cloneSubflow(userId: number, sourceId: number) {
-  const source = await getSubflow(sourceId);
-  if (!source) {
-    throw new GraphQLError("Subflow not found.", {
-      extensions: { code: "NOT_FOUND" },
-    });
-  }
-
-  const cloneKey = `${source.key}-copy`;
-  await assertKeyUnique(cloneKey);
-
-  const [created] = await db
-    .insert(subflows)
-    .values({
-      ownerId: userId,
-      key: cloneKey,
-      name: `${source.name} (copy)`,
-      definition: source.definition,
-      inputMappings: source.inputMappings,
-      outputMappings: source.outputMappings,
-      maxDepth: source.maxDepth,
-      version: 1,
-    })
-    .returning();
-  return created;
+  return forkSubflow(userId, sourceId);
 }
 
 /** Validates that no cycles exist among subflow references inside definition. */
 export function validateSubflowDefinition(definition: unknown): string[] {
   const warnings: string[] = [];
-  if (definition == null || typeof definition !== "object" || Array.isArray(definition)) {
+  if (
+    definition == null ||
+    typeof definition !== "object" ||
+    Array.isArray(definition)
+  ) {
     return ["Subflow definition must be a JSON object."];
   }
   const obj = definition as Record<string, unknown>;

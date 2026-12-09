@@ -6,6 +6,7 @@ function row(overrides: Partial<QueuedRow> = {}): QueuedRow {
   return {
     id: 10,
     taskId: 1,
+    subflowInstanceId: null,
     state: "input",
     toolState: [],
     parentQueuedTaskId: null,

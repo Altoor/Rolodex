@@ -7,10 +7,18 @@ import {
   tasks,
   userDecisionOptions,
 } from "@repo/db";
-import type { DecisionType, UserDecisionOptionKind } from "../../task/task-config";
+import type {
+  DecisionType,
+  UserDecisionOptionKind,
+} from "../../task/task-config";
+import { remapSwitchConfig } from "../../task/task-transfer/remap";
 import { assertKeyUnique, normaliseKey } from "../subflow-service";
 import {
   FORMAT,
+  definitionFromFile,
+  subflowRefsFromDefinition,
+  type SubflowDefinitionFile,
+  type SubflowTask,
   VERSION,
 } from "./types";
 
@@ -95,7 +103,15 @@ export async function exportSubflowFile(
       prioritize: task.prioritize as boolean,
       userDecisionType: task.userDecisionType as string,
       userDecisionConfig: task.userDecisionConfig,
-      taskResults: ((task.taskResults as Array<Record<string, unknown>>) ?? []).map((r) => ({
+      ...(typeof task.subflowKey === "string" && task.subflowKey
+        ? { subflowKey: task.subflowKey }
+        : {}),
+      ...(typeof task.subflowVersion === "number"
+        ? { subflowVersion: task.subflowVersion }
+        : {}),
+      taskResults: (
+        (task.taskResults as Array<Record<string, unknown>>) ?? []
+      ).map((r) => ({
         type: r.type as string,
         option: r.option as string | null,
         scoreThreshold: r.scoreThreshold as number | null,
@@ -104,7 +120,9 @@ export async function exportSubflowFile(
         resultTaskId: r.resultTaskId as number | null,
         appendState: r.appendState as boolean,
       })),
-      userDecisionOptions: ((task.userDecisionOptions as Array<Record<string, unknown>>) ?? []).map((o) => ({
+      userDecisionOptions: (
+        (task.userDecisionOptions as Array<Record<string, unknown>>) ?? []
+      ).map((o) => ({
         kind: o.kind as string,
         label: o.label as string | null,
         description: o.description as string | null,
@@ -133,6 +151,15 @@ export async function exportSubflowFile(
     outputMappings: subflow.outputMappings
       ? (subflow.outputMappings as Array<Record<string, unknown>>)
       : [],
+    maxDepth: subflow.maxDepth,
+    ...(typeof definition.entryTaskId === "number"
+      ? { entryTaskId: definition.entryTaskId }
+      : {}),
+    ...(typeof definition.entryName === "string"
+      ? { entryName: definition.entryName }
+      : {}),
+    exits: Array.isArray(definition.exits) ? definition.exits : [],
+    subflowRefs: subflowRefsFromDefinition(def),
   };
 }
 
@@ -146,11 +173,7 @@ export async function importSubflowFile(
   data: unknown,
   _options: { reuseExisting?: boolean } = {},
 ): Promise<{ subflowId: number; taskIds: number[]; warnings: string[] }> {
-  if (
-    typeof data !== "object" ||
-    data == null ||
-    Array.isArray(data)
-  ) {
+  if (typeof data !== "object" || data == null || Array.isArray(data)) {
     throw new Error("Invalid subflow file format");
   }
 
@@ -185,7 +208,8 @@ export async function importSubflowFile(
         model: (task.model as string | null) ?? null,
         decisionModel: (task.decisionModel as string | null) ?? null,
         decisionStateConfig: task.decisionStateConfig,
-        forceUserDecideIfNoMatch: (task.forceUserDecideIfNoMatch as boolean) ?? true,
+        forceUserDecideIfNoMatch:
+          (task.forceUserDecideIfNoMatch as boolean) ?? true,
         canRunInParallel: (task.canRunInParallel as boolean) ?? true,
         prioritize: (task.prioritize as boolean) ?? false,
         userDecisionType: (task.userDecisionType as string) ?? "list",
@@ -220,11 +244,20 @@ export async function importSubflowFile(
           onTrueTaskId: remap(task.onTrueTaskId as number | null),
           onFalseTaskId: remap(task.onFalseTaskId as number | null),
           joinTaskId: remap(task.joinTaskId as number | null),
+          ...(task.toolKey === "switch"
+            ? {
+                toolConfig: remapSwitchConfig(
+                  task.toolConfig,
+                  (oldId) => taskIdMap.get(oldId) ?? null,
+                ),
+              }
+            : {}),
         })
         .where(eq(tasks.id, newId));
 
       // Task results
-      const results = (task.taskResults as Array<Record<string, unknown>>) ?? [];
+      const results =
+        (task.taskResults as Array<Record<string, unknown>>) ?? [];
       if (results.length > 0) {
         await tx.insert(taskResults).values(
           results.map((r) => ({
@@ -241,7 +274,8 @@ export async function importSubflowFile(
       }
 
       // User decision options
-      const options = (task.userDecisionOptions as Array<Record<string, unknown>>) ?? [];
+      const options =
+        (task.userDecisionOptions as Array<Record<string, unknown>>) ?? [];
       if (options.length > 0) {
         await tx.insert(userDecisionOptions).values(
           options.map((o, index) => ({
@@ -262,23 +296,81 @@ export async function importSubflowFile(
       }
     }
 
-    // Create the subflow row
-    const reimportedTasks = taskList.map((task) => ({
-      ...task,
-      id: taskIdMap.get(task.id as number) ?? task.id,
-    }));
+    // Create the subflow row. The stored definition must use the new ids too,
+    // otherwise exporting the imported flow again would emit stale links.
+    const remapImportedId = (value: unknown): number | null =>
+      typeof value === "number" ? (taskIdMap.get(value) ?? null) : null;
+    const reimportedTasks = taskList.map((task) => {
+      const remap = (value: unknown): number | null => remapImportedId(value);
+      return {
+        ...task,
+        id: taskIdMap.get(task.id as number) ?? task.id,
+        fallbackTaskId: remap(task.fallbackTaskId),
+        onTrueTaskId: remap(task.onTrueTaskId),
+        onFalseTaskId: remap(task.onFalseTaskId),
+        joinTaskId: remap(task.joinTaskId),
+        toolConfig:
+          task.toolKey === "switch"
+            ? remapSwitchConfig(
+                task.toolConfig,
+                (oldId) => taskIdMap.get(oldId) ?? null,
+              )
+            : task.toolConfig,
+        taskResults: (
+          (task.taskResults as Array<Record<string, unknown>>) ?? []
+        ).map((result) => ({
+          ...result,
+          resultTaskId: remap(result.resultTaskId),
+        })),
+        userDecisionOptions: (
+          (task.userDecisionOptions as Array<Record<string, unknown>>) ?? []
+        ).map((option) => ({
+          ...option,
+          resultTaskId: remap(option.resultTaskId),
+        })),
+      };
+    });
+    const importedExits = Array.isArray(file.exits)
+      ? (file.exits as Array<Record<string, unknown>>).flatMap((exit) => {
+          if (exit == null || typeof exit !== "object") return [];
+          const sourceTaskId = remapImportedId(exit.sourceTaskId);
+          if (sourceTaskId == null) return [];
+          const id =
+            typeof exit.id === "string" && exit.id.trim()
+              ? exit.id
+              : String(sourceTaskId);
+          return [
+            {
+              id,
+              name:
+                typeof exit.name === "string" && exit.name.trim()
+                  ? exit.name
+                  : id,
+              sourceTaskId,
+              sourceHandle:
+                typeof exit.sourceHandle === "string"
+                  ? exit.sourceHandle
+                  : null,
+            },
+          ];
+        })
+      : undefined;
 
-    const definition = {
-      format: "rolodex-tasks",
-      version: 1,
-      tasks: reimportedTasks,
+    const definition = definitionFromFile({
+      ...(file as unknown as SubflowDefinitionFile),
+      tasks: reimportedTasks as unknown as SubflowTask[],
       decisions: ((file.decisions as Array<Record<string, unknown>>) ?? []).map(
         (d) => ({
           ...d,
           id: taskIdMap.get(d.id as number) ?? (d.id as number),
         }),
-      ),
-    };
+      ) as SubflowDefinitionFile["decisions"],
+      entryTaskId: remapImportedId(file.entryTaskId),
+      ...(typeof file.entryName === "string"
+        ? { entryName: file.entryName }
+        : {}),
+      ...(importedExits != null ? { exits: importedExits } : {}),
+    });
 
     const [subflow] = await tx
       .insert(subflows)
@@ -289,7 +381,10 @@ export async function importSubflowFile(
         definition,
         inputMappings: (file.inputMappings as unknown[]) ?? [],
         outputMappings: (file.outputMappings as unknown[]) ?? [],
-        maxDepth: 5,
+        maxDepth:
+          typeof file.maxDepth === "number" && file.maxDepth > 0
+            ? file.maxDepth
+            : 5,
       })
       .returning({ id: subflows.id });
 

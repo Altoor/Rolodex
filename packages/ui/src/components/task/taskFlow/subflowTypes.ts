@@ -83,10 +83,52 @@ export interface SubflowRow {
   inputMappings: unknown[];
   outputMappings: unknown[];
   maxDepth: number;
+  /** Catalog key when this row is a seeded/published standard. */
+  sourceKey?: string | null;
+  customized?: boolean;
+}
+
+/** One named output of a placed instance, bound to a real boundary task. */
+export interface SubflowInstanceExit {
+  id: string;
+  name: string;
+  sourceTaskId: number | null;
+  sourceHandle: string | null;
+  exitTaskId: number;
+}
+
+/**
+ * A placement of a subflow template on the main flow. Several instances can
+ * reference the same template; they share its task rows.
+ */
+export interface SubflowInstanceRow {
+  id: number;
+  subflowId: number;
+  name: string;
+  positionX: number;
+  positionY: number;
+  entryTaskId: number;
+  entryTemplateTaskId: number;
+  exits: SubflowInstanceExit[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** One entry in the "Add subflow" menu. */
+export interface SubflowChoice {
+  /** Catalog key for standards, or the library key for a custom subflow. */
+  key: string;
+  name: string;
+  /** Existing library row, when one is already available. */
+  subflowId?: number;
+  /** Set when the choice can be restored from the standard catalog. */
+  sourceKey?: string;
 }
 
 export type SubflowNodeData = {
   subflowId: number;
+  /** Set when this node represents one placement of the template. */
+  instanceId?: number;
   name: string;
   key: string;
   version: number;
@@ -98,6 +140,8 @@ export type SubflowNodeData = {
   onOpen?: () => void;
   /** Dissolve the subflow, returning its tasks to the parent flow. */
   onDissolve?: (subflowId: number) => void;
+  /** Remove one placement without touching the shared template. */
+  onRemoveInstance?: (instanceId: number) => void;
 } & Record<string, unknown>;
 
 export type SubflowNode = Node<SubflowNodeData, "subflow">;

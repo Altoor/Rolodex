@@ -6,6 +6,7 @@ export const TASK_TYPES = [
   "textPrompt",
   "tool",
   "userDecision",
+  "input",
 ] as const;
 export const OUTPUT_TYPES = ["normal", "foreach"] as const;
 export const DECISION_TYPES = ["choice", "noul", "score"] as const;

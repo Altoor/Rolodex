@@ -21,6 +21,11 @@ export interface PendingChoiceOption {
   resultTaskId: number | null;
   appendState: boolean;
   source: PendingChoiceOptionSource;
+  /**
+   * The flow-graph source handle this option represents, e.g.
+   * `udo:12` or `String(result.id)`. Used to pick the right subflow exit.
+   */
+  sourceHandle?: string | null;
 }
 
 export interface PendingChoice {
