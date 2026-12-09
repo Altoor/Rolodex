@@ -14,6 +14,8 @@ export interface AppSettingsValues {
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
   warmModelsOnStartup: boolean;
+  /** Installation-wide default starting task; users may override it. */
+  defaultTaskId: number | null;
   /** Installation-wide model defaults; users may override them. */
   defaultModelName: string | null;
   defaultDecisionModelName: string | null;
@@ -31,6 +33,7 @@ export interface UpdateAppSettingsInput {
   ollamaKeepAlive?: string | null;
   preloadModels?: boolean;
   warmModelsOnStartup?: boolean;
+  defaultTaskId?: number | null;
   defaultModelName?: string | null;
   defaultDecisionModelName?: string | null;
   defaultVisionModelName?: string | null;
@@ -63,6 +66,7 @@ function defaults(): AppSettingsValues {
     ollamaKeepAlive: null,
     preloadModels: true,
     warmModelsOnStartup: false,
+    defaultTaskId: null,
     defaultModelName: null,
     defaultDecisionModelName: null,
     defaultVisionModelName: null,
@@ -95,6 +99,7 @@ export async function getAppSettings(): Promise<AppSettingsValues> {
     preloadModels: row.preloadModels ?? fallback.preloadModels,
     warmModelsOnStartup:
       row.warmModelsOnStartup ?? fallback.warmModelsOnStartup,
+    defaultTaskId: row.defaultTaskId ?? null,
     defaultModelName: row.defaultModelName?.trim() || null,
     defaultDecisionModelName: row.defaultDecisionModelName?.trim() || null,
     defaultVisionModelName: row.defaultVisionModelName?.trim() || null,
@@ -142,6 +147,10 @@ export async function updateAppSettings(
       input.warmModelsOnStartup === undefined
         ? current.warmModelsOnStartup
         : input.warmModelsOnStartup,
+    defaultTaskId:
+      input.defaultTaskId === undefined
+        ? current.defaultTaskId
+        : input.defaultTaskId,
     defaultModelName:
       input.defaultModelName === undefined
         ? current.defaultModelName
@@ -187,6 +196,7 @@ export async function updateAppSettings(
     preloadModels: row.preloadModels ?? defaults().preloadModels,
     warmModelsOnStartup:
       row.warmModelsOnStartup ?? defaults().warmModelsOnStartup,
+    defaultTaskId: row.defaultTaskId ?? null,
     defaultModelName: row.defaultModelName?.trim() || null,
     defaultDecisionModelName: row.defaultDecisionModelName?.trim() || null,
     defaultVisionModelName: row.defaultVisionModelName?.trim() || null,

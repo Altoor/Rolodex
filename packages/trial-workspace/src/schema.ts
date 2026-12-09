@@ -4,7 +4,12 @@ import type { Pool } from "pg";
  * Tables a trial clones and may write. Both only hold workspace data; adding
  * a table here means the trial/commit logic covers it too.
  */
-export const TRIAL_TABLES = ["todos", "fileEntries"] as const;
+export const TRIAL_TABLES = [
+  "categories",
+  "todos",
+  "todoCategories",
+  "fileEntries",
+] as const;
 export type TrialTable = (typeof TRIAL_TABLES)[number];
 
 export function trialSchemaName(runId: string, attemptId: number): string {
@@ -52,14 +57,24 @@ export async function createTrialSchemas(
       `INSERT INTO ${quoteIdent(schema)}.${quoteIdent(table)}
        OVERRIDING SYSTEM VALUE SELECT * FROM public.${quoteIdent(table)}`,
     );
-    // Seeded ids do not advance the identity sequence.
-    await admin.query(
-      `SELECT setval(
-         pg_get_serial_sequence('${quoteIdent(schema)}.${quoteIdent(table)}', 'id'),
-         GREATEST(COALESCE((SELECT MAX(id) FROM ${quoteIdent(schema)}.${quoteIdent(table)}), 0), 1),
-         (SELECT COUNT(*) > 0 FROM ${quoteIdent(schema)}.${quoteIdent(table)})
-       )`,
+    // Seeded ids do not advance the identity sequence. Junction tables have
+    // no id column, so only advance tables that have one.
+    const { rowCount } = await admin.query(
+      `SELECT 1
+         FROM information_schema.columns
+        WHERE table_schema = $1 AND table_name = $2 AND column_name = 'id'`,
+      [schema, table],
     );
+
+    if (rowCount !== null && rowCount > 0) {
+      await admin.query(
+        `SELECT setval(
+           pg_get_serial_sequence('${quoteIdent(schema)}.${quoteIdent(table)}', 'id'),
+           GREATEST(COALESCE((SELECT MAX(id) FROM ${quoteIdent(schema)}.${quoteIdent(table)}), 0), 1),
+           (SELECT COUNT(*) > 0 FROM ${quoteIdent(schema)}.${quoteIdent(table)})
+         )`,
+      );
+    }
 
     // The baseline is read-only, so a plain table copy is enough.
     await admin.query(

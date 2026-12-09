@@ -7,6 +7,7 @@ import { extractUser } from "./src/auth-token.ts";
 import { resetStaleRunningTasks, triggerQueue } from "./src/queue/index.ts";
 import { settleIdleStandardRuns } from "./src/queue/run-store.ts";
 import { warmConfiguredModels } from "./src/queue/model-warmup.ts";
+import { syncStandardFlows } from "./src/schema/task/standardFlow/service.ts";
 import { apiRuntime } from "./src/api/runtime.ts";
 import { handleFileUploadRequest } from "./src/schema/file/file-upload.ts";
 import { handleFileViewRequest } from "./src/schema/file/file-view-service.ts";
@@ -67,25 +68,40 @@ process.on("uncaughtException", (err) => {
 
 server.listen(4000, () => {
   console.info("Server is running on http://localhost:4000/graphql");
-  // Re-queue anything that was mid-run when the process last stopped,
-  // then pick up whatever is left in the queue.
-  void resetStaleRunningTasks()
-    .then(() => settleIdleStandardRuns())
-    .then((settled) => {
+  // Startup order matters: settle interrupted work and reconcile the standard
+  // catalog before the queue can pick up a step. Otherwise a step can run
+  // against a template whose definition is still mid-resync.
+  void (async () => {
+    try {
+      await resetStaleRunningTasks();
+      const settled = await settleIdleStandardRuns();
       if (settled > 0) {
         console.info(`Queue: settled ${settled} idle standard run(s)`);
       }
-    })
-    .catch((err: unknown) => {
+    } catch (err: unknown) {
       console.error("Idle standard run settlement failed:", err);
-    });
-  triggerQueue();
-  void warmConfiguredModels();
+    }
+
+    // Add newly published standard flows/versions without touching customized
+    // or user-created flows. This makes a container update self-applying.
+    try {
+      const result = await syncStandardFlows();
+      console.info(
+        `Standard flows: ${result.added} added, ${result.updated} updated, ${result.skippedCustomized} customized copies left alone`,
+      );
+    } catch (err: unknown) {
+      console.error(
+        "Standard flow sync failed:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+
+    triggerQueue();
+    void warmConfiguredModels();
+  })();
   // Remove trial schemas/directories left behind by a crashed process.
   void import("./src/assisted/application/cleanup-trials.ts")
-    .then(({ cleanUpOrphanTrialWorkspaces }) =>
-      cleanUpOrphanTrialWorkspaces(),
-    )
+    .then(({ cleanUpOrphanTrialWorkspaces }) => cleanUpOrphanTrialWorkspaces())
     .catch((err: unknown) => {
       console.error("Orphan trial cleanup failed:", err);
     });

@@ -7,7 +7,15 @@ export const EXPORT_TASKS = gql(/* GraphQL */ `
 `);
 
 export const IMPORT_TASKS = gql(/* GraphQL */ `
-  mutation ImportTasks($data: JSON!, $reuseExisting: Boolean) {
-    importTasks(data: $data, reuseExisting: $reuseExisting)
+  mutation ImportTasks(
+    $data: JSON!
+    $reuseExisting: Boolean
+    $subflowId: Int
+  ) {
+    importTasks(
+      data: $data
+      reuseExisting: $reuseExisting
+      subflowId: $subflowId
+    )
   }
 `);

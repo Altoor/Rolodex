@@ -19,15 +19,8 @@ import {
   CardTitle,
 } from "#components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "#components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "#components/ui/select";
 import { Spinner } from "#components/ui/spinner";
+import { TaskPicker } from "#components/picker/taskPicker";
 import { ModelSelectField } from "../settings/molecules/model-select-field";
 
 const NONE = "__none__";
@@ -92,11 +85,21 @@ export function UserSettingsForm({
     initialDefaultOcrModelName ?? NONE,
   );
 
-  const tasks = tasksData?.tasks ?? [];
+  const tasks = (tasksData?.tasks ?? []).flatMap((task) =>
+    task != null && task.id != null
+      ? [{ id: task.id, name: task.name, type: task.type }]
+      : [],
+  );
   const models = (modelsData?.installedModels ?? []).flatMap((model) =>
     model.name ? [{ name: model.name }] : [],
   );
   const appDefaults = appSettingsData?.appSettings;
+  const installationDefaultTaskId = appDefaults?.defaultTaskId ?? null;
+  const installationDefaultTaskName =
+    installationDefaultTaskId != null
+      ? (tasks.find((task) => task.id === installationDefaultTaskId)?.name ??
+        `task ${installationDefaultTaskId}`)
+      : null;
 
   const installationLabel = (
     model: string | null | undefined,
@@ -143,30 +146,28 @@ export function UserSettingsForm({
 
         <Field>
           <FieldLabel htmlFor="default-task">Starting task</FieldLabel>
-          <Select
+          <TaskPicker
+            label="Starting task"
+            triggerId="default-task"
             value={defaultTaskId}
-            onValueChange={(value) => {
+            tasks={tasks}
+            placeholder="Choose a task"
+            noneOption={{
+              value: NONE,
+              label: installationDefaultTaskName
+                ? `Use installation default (${installationDefaultTaskName})`
+                : "No default — choose each run",
+              description: installationDefaultTaskName
+                ? "Inherit the starting task configured by the administrator until you pick your own."
+                : "Ask for a task whenever a run is started without one.",
+            }}
+            onChange={(value) => {
               setDefaultTaskId(value ?? NONE);
               onDirty?.();
             }}
             disabled={tasksLoading || saving}
-          >
-            <SelectTrigger id="default-task" className="w-full">
-              <SelectValue placeholder="Choose a task" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={NONE}>
-                  No default — choose each run
-                </SelectItem>
-                {tasks.map((task) => (
-                  <SelectItem key={task.id} value={String(task.id)}>
-                    {task.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            loading={tasksLoading}
+          />
           <FieldDescription>
             Preselected when you open the main page or queue a run without a
             task.

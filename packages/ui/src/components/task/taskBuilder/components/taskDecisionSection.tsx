@@ -1,7 +1,5 @@
 import DecisionBuilder from "#components/decision/decisionBuilder";
-import DecisionList from "#components/decision/decisionList/decisionList";
-import { Button } from "#components/ui/button";
-import { Pencil } from "lucide-react";
+import { DecisionPicker } from "#components/picker/decisionPicker";
 import type { TaskType } from "@repo/queries/__generated__/graphql";
 
 interface TaskDecisionSectionProps {
@@ -17,30 +15,16 @@ const TaskDecisionSection = ({
 }: TaskDecisionSectionProps) => {
   if (type !== "decision") return null;
 
-  if (selectedDecisionId !== undefined) {
-    return (
-      <>
-        <Button
-          type="button"
-          variant="outline"
-          className="w-fit"
-          onClick={() => onSelectDecision(undefined)}
-        >
-          Select another decision <Pencil />
-        </Button>
-        <DecisionBuilder selectedDecisionId={selectedDecisionId} />
-      </>
-    );
-  }
-
   return (
     <>
-      <DecisionList
-        selectedDecisionId={undefined}
-        setSelectedDecisionId={onSelectDecision}
+      <DecisionPicker
+        label="Decision"
+        selectedDecisionId={selectedDecisionId}
+        onSelect={onSelectDecision}
+        scope="task-decisions"
       />
       <DecisionBuilder
-        selectedDecisionId={undefined}
+        selectedDecisionId={selectedDecisionId}
         onCreated={onSelectDecision}
       />
     </>

@@ -3,14 +3,21 @@
 import { useMutation } from "@apollo/client/react";
 import {
   ARCHIVE_TODO,
+  CREATE_CATEGORY,
   CREATE_TODO,
+  DELETE_CATEGORY,
   DELETE_TODO,
   MARK_TODO_DONE,
   UPDATE_TODO,
 } from "@repo/queries/todos/todo-mutations";
-import { GET_TODOS } from "@repo/queries/todos/todo-queries";
+import { GET_CATEGORIES, GET_TODOS } from "@repo/queries/todos/todo-queries";
 import { useState } from "react";
-import { toTodoItem, type TodoDraft, type TodoItemData } from "./types";
+import {
+  toTodoItem,
+  type TodoCategory,
+  type TodoDraft,
+  type TodoItemData,
+} from "./types";
 
 interface UseTodoActionsOptions {
   onUpdated?: (todo: TodoItemData) => void;
@@ -20,6 +27,17 @@ interface UseTodoActionsOptions {
 
 const refetchOptions = {
   refetchQueries: [GET_TODOS],
+  awaitRefetchQueries: true,
+};
+
+const categoryRefetchOptions = {
+  refetchQueries: [GET_CATEGORIES],
+  awaitRefetchQueries: true,
+};
+
+// Deleting a category also removes it from every todo, so refresh both lists.
+const categoryDeleteRefetchOptions = {
+  refetchQueries: [GET_CATEGORIES, GET_TODOS],
   awaitRefetchQueries: true,
 };
 
@@ -39,6 +57,14 @@ export function useTodoActions({
   onArchived,
 }: UseTodoActionsOptions = {}) {
   const [createMutation] = useMutation(CREATE_TODO, refetchOptions);
+  const [createCategoryMutation] = useMutation(
+    CREATE_CATEGORY,
+    categoryRefetchOptions,
+  );
+  const [deleteCategoryMutation] = useMutation(
+    DELETE_CATEGORY,
+    categoryDeleteRefetchOptions,
+  );
   const [markMutation] = useMutation(MARK_TODO_DONE, refetchOptions);
   const [updateMutation] = useMutation(UPDATE_TODO, refetchOptions);
   const [deleteMutation] = useMutation(DELETE_TODO, refetchOptions);
@@ -66,6 +92,40 @@ export function useTodoActions({
         next.delete(id);
         return next;
       });
+    }
+  };
+
+  const createCategory = async (name: string): Promise<TodoCategory | null> => {
+    setError(null);
+
+    try {
+      const { data, error: mutationError } = await createCategoryMutation({
+        variables: { name },
+      });
+      if (mutationError) throw mutationError;
+
+      const category = data?.createCategory;
+      return category &&
+        typeof category.id === "number" &&
+        typeof category.name === "string"
+        ? { id: category.id, name: category.name }
+        : null;
+    } catch (err) {
+      setError(errorMessage(err));
+      return null;
+    }
+  };
+
+  const deleteCategory = async (id: number): Promise<void> => {
+    setError(null);
+
+    try {
+      const { error: mutationError } = await deleteCategoryMutation({
+        variables: { id },
+      });
+      if (mutationError) throw mutationError;
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
 
@@ -161,6 +221,8 @@ export function useTodoActions({
   };
 
   return {
+    createCategory,
+    deleteCategory,
     createTodo,
     markDone,
     updateTodo,

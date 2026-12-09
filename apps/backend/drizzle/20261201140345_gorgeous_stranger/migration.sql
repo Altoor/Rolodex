@@ -1,0 +1,2 @@
+ALTER TABLE "appSettings" ADD COLUMN "defaultTaskId" integer;--> statement-breakpoint
+ALTER TABLE "appSettings" ADD CONSTRAINT "appSettings_defaultTaskId_tasks_id_fkey" FOREIGN KEY ("defaultTaskId") REFERENCES "tasks"("id") ON DELETE SET NULL;

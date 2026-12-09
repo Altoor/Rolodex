@@ -3,11 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "#components/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "#components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "#components/ui/field";
 import { Input } from "#components/ui/input";
 import {
   Select,
@@ -179,6 +175,7 @@ const SwitchTaskFields = ({ tasks }: SwitchTaskFieldsProps) => {
           id="switch-default"
           value={draft.defaultTaskId}
           tasks={tasks}
+          label="Default task"
           noTargetLabel="No default — stop when nothing matches"
           onChange={(defaultTaskId) => commit({ ...draft, defaultTaskId })}
         />

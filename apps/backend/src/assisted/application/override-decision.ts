@@ -246,6 +246,7 @@ export async function overrideDecision(
   const nextSteps: QueuedStepInsert[] = [
     {
       taskId: result.resultTaskId,
+      subflowInstanceId: step.subflowInstanceId ?? null,
       state: step.state,
       toolState: result.appendState
         ? [...step.toolState, { decision: result.option }]
