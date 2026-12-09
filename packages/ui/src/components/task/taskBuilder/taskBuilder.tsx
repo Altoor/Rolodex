@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ErrorState } from "#components/feedback/error-state";
 import {
   FormProvider,
@@ -64,11 +64,15 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     undefined,
   );
   const [assistantOpen, setAssistantOpen] = useState(false);
+  // Remember what the server currently has, so a save only reloads results
+  // when the decision or task type actually changed.
+  const loadedDecisionIdRef = useRef<number | undefined>(undefined);
+  const loadedTypeRef = useRef<string | undefined>(undefined);
   const taskId = selectedTaskId ?? createdTaskId;
 
   const { data: toolsData } = useQuery(TOOLS);
   const { data: modelsData } = useQuery(MODELS);
-  const { data: tasksData } = useQuery(TASKS);
+  const { data: tasksData, refetch: refetchTasks } = useQuery(TASKS);
 
   const tools = toolsData?.tools ?? [];
   const branchTasks = useMemo(
@@ -81,8 +85,24 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     [tasksData, taskId],
   );
 
-  const [getTask, { error: loadError }] = useLazyQuery(GET_TASK);
+  const [getTask, { error: loadError }] = useLazyQuery(GET_TASK, {
+    // Result branches are synced on the server during saves, so always read
+    // the task back from the API rather than trusting a stale cache entry.
+    fetchPolicy: "network-only",
+  });
   const [getDecision] = useLazyQuery(GET_DECISION);
+
+  /** Pulls the task (and its auto-synced result branches) straight from the API. */
+  const reloadTaskResults = async (id: number) => {
+    const task = (
+      await getTask({ variables: { id } })
+    ).data?.getTask;
+    if (!task) return;
+
+    const values = taskToFormValues(task);
+    setValue("taskResults", values.taskResults);
+    setValue("decision", values.decision);
+  };
 
   useLoadedEntity({
     id: selectedTaskId,
@@ -91,11 +111,15 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
       if (!task) {
         reset(emptyTaskFormValues);
         setSelectedDecisionId(undefined);
+        loadedDecisionIdRef.current = undefined;
+        loadedTypeRef.current = undefined;
         return;
       }
 
       reset(taskToFormValues(task));
       setSelectedDecisionId(task.decision?.id ?? undefined);
+      loadedDecisionIdRef.current = task.decision?.id ?? undefined;
+      loadedTypeRef.current = task.type ?? undefined;
     },
   });
 
@@ -128,11 +152,25 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     toVariables: (values) => buildTaskVariables(values, selectedDecisionId),
     create: (variables) => createTask({ variables }),
     update: (variables) => updateTask({ variables }),
-    onCreated: (data, values) => {
+    onCreated: async (data, values) => {
       const createdId = data?.createTask?.id;
       if (createdId == null) return;
 
       setCreatedTaskId(createdId);
+      loadedDecisionIdRef.current = selectedDecisionId;
+      loadedTypeRef.current = values.type;
+
+      // The backend creates the decision's result branches on save. Reload
+      // them so they show up immediately instead of only after a page refresh.
+      const task = (
+        await getTask({ variables: { id: createdId } })
+      ).data?.getTask;
+
+      if (task) {
+        setValue("taskResults", taskToFormValues(task).taskResults);
+        return;
+      }
+
       setValue(
         "taskResults",
         values.taskResults.map((result) => ({
@@ -140,6 +178,20 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
           taskId: createdId,
         })),
       );
+    },
+    onUpdated: async (_data, values) => {
+      const decisionChanged = selectedDecisionId !== loadedDecisionIdRef.current;
+      const typeChanged = values.type !== loadedTypeRef.current;
+
+      loadedDecisionIdRef.current = selectedDecisionId;
+      loadedTypeRef.current = values.type;
+
+      // Saving unrelated fields must not discard unsaved result edits, so
+      // only reload when the decision or task type changed.
+      if (!decisionChanged && !typeChanged) return;
+      if (taskId === undefined) return;
+
+      await reloadTaskResults(taskId);
     },
     onBuildError: (error) => {
       methods.setError("toolConfigText", {
@@ -215,6 +267,14 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     updateResultError ??
     deleteResultError;
 
+  // Editing the shared decision re-syncs every referencing task on the server;
+  // pull this task's branches and the canvas back into sync.
+  const handleDecisionUpdated = async () => {
+    if (taskId === undefined) return;
+    await reloadTaskResults(taskId);
+    await refetchTasks();
+  };
+
   return (
     <FormProvider {...methods}>
       <div className="flex flex-col gap-2">
@@ -254,6 +314,7 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
           type={type}
           selectedDecisionId={selectedDecisionId}
           onSelectDecision={setSelectedDecisionId}
+          onDecisionUpdated={handleDecisionUpdated}
         />
         {type === "userDecision" ? (
           <UserDecisionSection

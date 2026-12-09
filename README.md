@@ -318,9 +318,17 @@ the decision model. In the task builder, **Decision model context** offers
 `files.0.name`). This only changes the decision model prompt; the run's state
 and tool state passed to later tasks are unchanged.
 
-Generated choice results start with a probability threshold of `0.8`. New result
-rows added in the draft editor use the same default; the threshold remains
-editable per result.
+Decision tasks create their result branches automatically from the selected
+decision. A **choice** decision gets one branch per option, a **score** decision
+gets one branch with an empty score threshold, and a **noul** decision gets one
+branch. New choice branches start with probability `0.8` and confidence `0.5`;
+noul branches use probability `0.8` and confidence `0.5`; score branches use
+confidence `0.5` and leave the score empty. Thresholds stay editable per result.
+
+Saving a task with a different decision, changing its type, or editing the
+shared decision's outputs re-syncs the branches to match: missing outputs are
+added, existing matching branches keep their edits, and branches for removed
+options (or an old decision type) are deleted with their canvas edges.
 
 ### Task flow layout
 

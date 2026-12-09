@@ -1,67 +1,151 @@
 /**
  * Re-exports pure branch-sync logic and adds database operations.
  *
- * This module is imported by task-service.ts during task updates.
+ * The sync is idempotent: matching branches are left untouched, missing
+ * branches are created with the decision's defaults, and branches that no
+ * longer match the decision are deleted. It runs when a decision task is
+ * created or its decision/type changes, and when a shared decision definition
+ * is edited.
  */
 
-export { computeNewOptions } from "./task-result-branch-sync";
+export {
+  DEFAULT_CONFIDENCE_THRESHOLD,
+  DEFAULT_PROBABILITY_THRESHOLD,
+  desiredResultBranches,
+  planResultBranchSync,
+  type DecisionBranchSource,
+  type DesiredResultBranch,
+  type ExistingResultBranch,
+  type ResultBranchSyncPlan,
+  type ResultBranchType,
+} from "./task-result-branch-sync";
 
-import { eq } from "drizzle-orm";
-import { db, decisions, taskResults } from "@repo/db";
-import { createTaskResult } from "../task-result/task-result-service";
+import { and, eq, inArray } from "drizzle-orm";
+import { db, decisions, taskResults, tasks } from "@repo/db";
+import type { TaskResultType } from "../task-result/task-result-service";
+import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
+import {
+  desiredResultBranches,
+  planResultBranchSync,
+  type DecisionBranchSource,
+} from "./task-result-branch-sync";
 
-/** Default thresholds applied to newly-created result branches. */
-export const DEFAULT_PROBABILITY_THRESHOLD = 0.8;
-export const DEFAULT_CONFIDENCE_THRESHOLD = 0.4;
+export interface SyncResultBranchesResult {
+  created: Array<typeof taskResults.$inferSelect>;
+  deletedIds: number[];
+}
 
 /**
- * Ensure the given task has one result branch per option in its referenced
- * choice decision.  Existing branches are left untouched.
+ * Mirrors a decision's outputs onto one task's result branches.
  *
- * Returns the newly created branches (empty array when no new options).
+ * `null` (or a missing decision) removes every branch, which is how a task
+ * that stops being a decision task is cleaned up.
  */
 export async function syncResultBranches(
-  userId: number,
   taskId: number,
-  decisionId: number,
-): Promise<Array<Awaited<ReturnType<typeof createTaskResult>>>> {
+  decision: DecisionBranchSource | null,
+): Promise<SyncResultBranchesResult> {
+  const desired = decision ? desiredResultBranches(decision) : [];
+
+  const existing = await db
+    .select({
+      id: taskResults.id,
+      type: taskResults.type,
+      option: taskResults.option,
+    })
+    .from(taskResults)
+    .where(eq(taskResults.taskId, taskId));
+
+  const { toAdd, toDelete } = planResultBranchSync(desired, existing);
+
+  if (toAdd.length === 0 && toDelete.length === 0) {
+    return { created: [], deletedIds: [] };
+  }
+
+  const deletedIds = toDelete.map((branch) => branch.id);
+
+  if (deletedIds.length > 0) {
+    await db.delete(taskResults).where(inArray(taskResults.id, deletedIds));
+  }
+
+  const created: Array<typeof taskResults.$inferSelect> = [];
+
+  for (const branch of toAdd) {
+    const [row] = await db
+      .insert(taskResults)
+      .values({
+        taskId,
+        type: branch.type as TaskResultType,
+        option: branch.option,
+        scoreThreshold: branch.scoreThreshold,
+        probabilityThreshold: branch.probabilityThreshold,
+        confidenceThreshold: branch.confidenceThreshold,
+        resultTaskId: null,
+      })
+      .returning();
+
+    if (row) created.push(row);
+  }
+
+  await refreshTemplateDefinitionForTask(taskId);
+
+  return { created, deletedIds };
+}
+
+/** Loads the decision (if any) and syncs one task's branches. */
+export async function syncResultBranchesForTask(
+  decisionId: number | null,
+  taskId: number,
+): Promise<SyncResultBranchesResult> {
+  if (decisionId == null) return syncResultBranches(taskId, null);
+
   const decision = await db.query.decisions.findFirst({
     where: { id: decisionId },
   });
 
-  if (!decision || decision.type !== "choice") return [];
+  return syncResultBranches(taskId, decision ?? null);
+}
 
-  const existingOptions = decision.options ?? [];
-  if (existingOptions.length === 0) return [];
+export interface DecisionBranchSyncSummary {
+  taskIds: number[];
+  created: number;
+  deleted: number;
+}
 
-  const existingBranches = await db
-    .select({ option: taskResults.option })
-    .from(taskResults)
-    .where(eq(taskResults.taskId, taskId));
+/**
+ * Re-syncs every decision task that references a shared decision. Called after
+ * the decision definition itself changes so its outputs stay in step without
+ * requiring each task to be opened and saved.
+ */
+export async function syncResultBranchesForDecision(
+  decisionId: number,
+): Promise<DecisionBranchSyncSummary> {
+  const [decision] = await db
+    .select()
+    .from(decisions)
+    .where(eq(decisions.id, decisionId))
+    .limit(1);
 
-  const existingOptionSet = new Set(
-    existingBranches.map((b) => b.option).filter((o): o is string => o != null),
-  );
+  if (!decision) return { taskIds: [], created: 0, deleted: 0 };
 
-  const newOptions = existingOptions.filter(
-    (opt): opt is string => opt != null && !existingOptionSet.has(opt),
-  );
+  const referencing = await db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.type, "decision"), eq(tasks.decisionId, decisionId)));
 
-  if (newOptions.length === 0) return [];
+  const summary: DecisionBranchSyncSummary = {
+    taskIds: [],
+    created: 0,
+    deleted: 0,
+  };
 
-  const results: Awaited<ReturnType<typeof createTaskResult>>[] = [];
-
-  for (const option of newOptions) {
-    const result = await createTaskResult(userId, {
-      taskId,
-      type: "choice",
-      option,
-      probabilityThreshold: DEFAULT_PROBABILITY_THRESHOLD,
-      confidenceThreshold: DEFAULT_CONFIDENCE_THRESHOLD,
-      resultTaskId: null,
-    });
-    results.push(result);
+  for (const task of referencing) {
+    const result = await syncResultBranches(task.id, decision);
+    if (result.created.length === 0 && result.deletedIds.length === 0) continue;
+    summary.taskIds.push(task.id);
+    summary.created += result.created.length;
+    summary.deleted += result.deletedIds.length;
   }
 
-  return results;
+  return summary;
 }

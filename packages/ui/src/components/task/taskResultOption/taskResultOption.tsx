@@ -104,7 +104,6 @@ const TaskResultOption = ({
               step="any"
               {...register(`taskResults.${index}.scoreThreshold`, {
                 setValueAs: parseNullableNumber,
-                required: true,
               })}
             />
           </Field>
