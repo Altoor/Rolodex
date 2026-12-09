@@ -94,35 +94,29 @@ export async function resolveCategoriesInput(
   userId: number,
   input: Record<string, unknown>,
 ): Promise<CategoryRow[] | undefined> {
-  if (input.categories !== undefined) {
-    return resolveRequests(userId, readCategoryList(input.categories));
-  }
-
+  const hasCategories = input.categories !== undefined;
   const explicitId = readNumber(input, "categoryId");
   const category = input.category;
 
-  if (explicitId === undefined && category === undefined) return undefined;
-
-  if (explicitId !== undefined) {
-    const row = await findCategoryById(userId, explicitId);
-    if (!row) {
-      throw new ToolInputError(`category ${explicitId} not found`);
-    }
-    return [row];
+  if (!hasCategories && explicitId === undefined && category === undefined) {
+    return undefined;
   }
 
-  const request = readCategoryRequest(category);
-  if (!request) return [];
+  const requests: CategoryRequest[] = [];
 
-  return resolveRequests(userId, [request]);
-}
+  if (hasCategories) {
+    requests.push(...readCategoryList(input.categories));
+  }
 
-/** Single-category compatibility wrapper for callers that only accept one. */
-export async function resolveCategoryInput(
-  userId: number,
-  input: Record<string, unknown>,
-): Promise<CategoryRow | null | undefined> {
-  const categories = await resolveCategoriesInput(userId, input);
-  if (categories === undefined) return undefined;
-  return categories[0] ?? null;
+  if (explicitId !== undefined) {
+    requests.push({ id: explicitId });
+  }
+
+  if (category !== undefined) {
+    const request = readCategoryRequest(category);
+    if (request) requests.push(request);
+  }
+
+  // Singular inputs are additions to the list; duplicate ids collapse here.
+  return resolveRequests(userId, requests);
 }

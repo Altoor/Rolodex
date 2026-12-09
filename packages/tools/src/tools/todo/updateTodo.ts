@@ -70,12 +70,12 @@ const definition: ToolDefinition = {
       category: {
         type: "string",
         description:
-          "New single category name, created when missing. Omit to keep the current categories; use an empty string to clear them. Prefer `categories`.",
+          "New single category name, created when missing. Added to `categories` when both are supplied. Omit to keep the current categories; use an empty string to clear them.",
       },
       categoryId: {
         type: "number",
         description:
-          "Existing category id owned by the user. Omit to keep the current categories.",
+          "Existing category id owned by the user. Added to `categories` when both are supplied. Omit to keep the current categories.",
       },
       decisionModel: {
         type: "string",

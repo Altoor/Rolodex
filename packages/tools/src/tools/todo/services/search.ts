@@ -142,9 +142,10 @@ function readCategoryReference(value: unknown): CategoryReference | null {
 }
 
 /**
- * Reads the optional category filters. `categories` accepts a list; the older
- * `category`/`categoryId` inputs still work. A find_category result can flow
- * in through tool state, so objects with an id/name are accepted too.
+ * Reads the optional category filters. `categories` accepts a list, and the
+ * singular `category`/`categoryId` inputs are added to it. A find_category
+ * result can flow in through tool state, so objects with an id/name are
+ * accepted too.
  */
 async function readCategoryIds(
   userId: number,

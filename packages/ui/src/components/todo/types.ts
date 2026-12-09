@@ -32,11 +32,6 @@ export interface TodoInput {
     id?: number | null;
     name?: string | null;
   }> | null;
-  /** Single-category shape from older tool outputs. */
-  category?: {
-    id?: number | null;
-    name?: string | null;
-  } | null;
 }
 
 export interface TodoDraft {
@@ -62,11 +57,7 @@ function toCategory(
 }
 
 function toCategories(todo: TodoInput): TodoCategory[] {
-  const values = Array.isArray(todo.categories)
-    ? todo.categories
-    : todo.category
-      ? [todo.category]
-      : [];
+  const values = Array.isArray(todo.categories) ? todo.categories : [];
 
   const byId = new Map<number, TodoCategory>();
 

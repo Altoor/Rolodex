@@ -14,9 +14,6 @@ export interface TodoDto {
   archivedAt: string | null;
   authorId: number;
   actorId: number;
-  /** First category, kept for callers using the original single-category API. */
-  categoryId: number | null;
-  category: { id: number; name: string } | null;
   categories: { id: number; name: string }[];
 }
 
@@ -45,8 +42,6 @@ export function toTodoDto(
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
     authorId: row.authorId,
     actorId: row.actorId,
-    categoryId: categoryList[0]?.id ?? null,
-    category: categoryList[0] ?? null,
     categories: categoryList,
   };
 }

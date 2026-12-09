@@ -59,11 +59,12 @@ const definition: ToolDefinition = {
       category: {
         type: "string",
         description:
-          "Optional single category name. The category is created when it does not exist. Prefer `categories`.",
+          "Optional single category name. Added to `categories` when both are supplied; created when it does not exist.",
       },
       categoryId: {
         type: "number",
-        description: "Optional existing category id owned by the user.",
+        description:
+          "Optional existing category id owned by the user. Added to `categories` when both are supplied.",
       },
     },
     required: ["name"],

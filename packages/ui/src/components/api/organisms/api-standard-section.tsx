@@ -26,8 +26,6 @@ const listResponse = `{
       "archivedAt": null,
       "authorId": 1,
       "actorId": 1,
-      "categoryId": 7,
-      "category": { "id": 7, "name": "Finance" },
       "categories": [
         { "id": 7, "name": "Finance" },
         { "id": 8, "name": "Admin" }
@@ -54,8 +52,6 @@ const updateResponse = `{
     "archivedAt": null,
     "authorId": 1,
     "actorId": 1,
-    "categoryId": 7,
-    "category": { "id": 7, "name": "Finance" },
     "categories": [
       { "id": 7, "name": "Finance" },
       { "id": 8, "name": "Admin" }
@@ -153,7 +149,9 @@ export function ApiStandardSection({
                 <p className="font-medium text-foreground">List todos</p>
                 <p>
                   <code className="font-mono">GET /api/v1/todos</code> returns
-                  todos sorted by due date (undated last), then id.
+                  todos sorted by due date (undated last), then id. Each todo
+                  includes <code className="font-mono">categories</code>, an
+                  array of every category it belongs to.
                 </p>
                 <ul className="list-disc pl-4">
                   <li>

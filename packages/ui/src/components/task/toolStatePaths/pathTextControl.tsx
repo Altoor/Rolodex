@@ -6,29 +6,20 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "#components/ui/accordion";
+import { HueBadge } from "#components/ui/hue-badge";
 import { cn } from "cn";
+import { hueStyle } from "#lib/hue";
 import {
-  toolStatePathColors,
+  toolStatePathHue,
   type ToolStatePathSuggestion,
 } from "#lib/toolStatePaths";
-import {
-  useRef,
-  type CSSProperties,
-  type DragEvent,
-  type ReactNode,
-} from "react";
+import { useRef, type DragEvent, type ReactNode } from "react";
 
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const BADGE_CLASS =
-  "cursor-grab rounded-md border border-[hsl(var(--path-hue)_60%_70%)] bg-[hsl(var(--path-hue)_80%_93%)] px-1.5 py-0.5 font-mono text-xs text-[hsl(var(--path-hue)_65%_30%)] active:cursor-grabbing dark:border-[hsl(var(--path-hue)_55%_45%)] dark:bg-[hsl(var(--path-hue)_45%_20%)] dark:text-[hsl(var(--path-hue)_85%_78%)]";
-
 const HIGHLIGHT_CLASS =
-  "text-[hsl(var(--path-hue)_65%_32%)] dark:text-[hsl(var(--path-hue)_85%_75%)]";
-
-const hueStyle = (hue: number): CSSProperties =>
-  ({ "--path-hue": hue }) as CSSProperties;
+  "text-[hsl(var(--hue)_65%_32%)] dark:text-[hsl(var(--hue)_85%_75%)]";
 
 /** The JSON key immediately before a value string, if any. */
 function jsonStringKey(text: string, openingQuote: number): string | undefined {
@@ -138,12 +129,11 @@ function highlightText(text: string, knownPaths: readonly string[]): ReactNode {
     const path = match[1] ?? match[2];
     if (!path) continue;
 
-    const colors = toolStatePathColors(path);
     nodes.push(
       <span
         key={`${index}:${path}`}
         className={HIGHLIGHT_CLASS}
-        style={hueStyle(colors.hue)}
+        style={hueStyle(toolStatePathHue(path))}
       >
         {token}
       </span>,
@@ -174,26 +164,22 @@ export function PathSuggestionBadges({
       className={cn("flex flex-wrap gap-1.5", className)}
       aria-label="Earlier tool-state values"
     >
-      {suggestions.map((suggestion) => {
-        const { hue } = toolStatePathColors(suggestion.path);
-        return (
-          <button
-            key={suggestion.path}
-            type="button"
-            draggable
-            onClick={() => onInsert(suggestion.path)}
-            onDragStart={(event: DragEvent<HTMLButtonElement>) => {
-              event.dataTransfer.setData("text/plain", suggestion.path);
-              event.dataTransfer.effectAllowed = "copy";
-            }}
-            className={BADGE_CLASS}
-            style={hueStyle(hue)}
-            title={`From ${suggestion.sourceTaskName}. Drag into the field or click to insert.`}
-          >
-            {suggestion.path}
-          </button>
-        );
-      })}
+      {suggestions.map((suggestion) => (
+        <HueBadge
+          key={suggestion.path}
+          hue={toolStatePathHue(suggestion.path)}
+          draggable
+          onClick={() => onInsert(suggestion.path)}
+          onDragStart={(event: DragEvent<HTMLElement>) => {
+            event.dataTransfer.setData("text/plain", suggestion.path);
+            event.dataTransfer.effectAllowed = "copy";
+          }}
+          className="font-mono"
+          title={`From ${suggestion.sourceTaskName}. Drag into the field or click to insert.`}
+        >
+          {suggestion.path}
+        </HueBadge>
+      ))}
     </div>
   );
 }

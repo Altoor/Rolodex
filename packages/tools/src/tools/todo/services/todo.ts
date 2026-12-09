@@ -47,7 +47,5 @@ export function toToolTodo(
     authorId: todo.authorId,
     actorId: todo.actorId,
     categories: toolCategories,
-    // Kept so flows written against the single-category shape keep working.
-    category: toolCategories[0] ?? null,
   };
 }

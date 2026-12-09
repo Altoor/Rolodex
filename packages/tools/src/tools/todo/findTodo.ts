@@ -57,7 +57,7 @@ const definition: ToolDefinition = {
       category: {
         type: "string",
         description:
-          "Only match todos in this category name. Prefer `categories`. `find_category` output is also accepted.",
+          "Only match todos in this category name. Added to `categories` when both are supplied. `find_category` output is also accepted.",
       },
       includeArchived: {
         type: "boolean",
