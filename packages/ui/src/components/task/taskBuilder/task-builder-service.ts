@@ -13,6 +13,7 @@ import {
 export interface BranchTaskOption {
   id: number;
   name: string;
+  type?: string | null;
 }
 
 export const parseBranchTaskId = (value: string): number | null => {
@@ -155,7 +156,7 @@ export function toBranchTaskOptions(
 ): BranchTaskOption[] {
   return (tasks ?? []).flatMap((task) =>
     task?.id != null
-      ? [{ id: task.id, name: task.name ?? "Untitled task" }]
+      ? [{ id: task.id, name: task.name ?? "Untitled task", type: task.type }]
       : [],
   );
 }

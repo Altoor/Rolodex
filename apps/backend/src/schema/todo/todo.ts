@@ -1,5 +1,22 @@
 import { builder } from "../builder";
 
+export const Category = builder.drizzleObject("categories", {
+  name: "Category",
+  fields: (t) => ({
+    id: t.exposeInt("id"),
+    name: t.exposeString("name"),
+    ownerId: t.exposeInt("ownerId"),
+    createdAt: t.field({
+      type: "DateTime",
+      resolve: (parent) => parent.createdAt,
+    }),
+    updatedAt: t.field({
+      type: "DateTime",
+      resolve: (parent) => parent.updatedAt,
+    }),
+  }),
+});
+
 export const Todo = builder.drizzleObject("todos", {
   name: "Todo",
   fields: (t) => ({
@@ -29,5 +46,6 @@ export const Todo = builder.drizzleObject("todos", {
     }),
     authorId: t.exposeInt("authorId"),
     actorId: t.exposeInt("actorId"),
+    categories: t.relation("categories"),
   }),
 });

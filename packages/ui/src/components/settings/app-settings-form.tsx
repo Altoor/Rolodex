@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from "#components/ui/select";
 import { Spinner } from "#components/ui/spinner";
+import TaskPicker from "#components/picker/taskPicker";
+import type { PickerTaskLike } from "../picker/picker-types";
 import {
   ModelSelectField,
   type ModelOption,
@@ -39,6 +41,7 @@ export interface AppSettingsValues {
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
   warmModelsOnStartup: boolean;
+  defaultTaskId: number | null;
   defaultModelName: string | null;
   defaultDecisionModelName: string | null;
   defaultVisionModelName: string | null;
@@ -50,6 +53,8 @@ interface AppSettingsFormProps {
   models: readonly ModelOption[];
   modelsLoading?: boolean;
   modelsError?: unknown;
+  tasks: readonly PickerTaskLike[];
+  tasksLoading?: boolean;
   saving?: boolean;
   saveError?: unknown;
   onSave: (values: AppSettingsValues) => void | Promise<void>;
@@ -66,6 +71,8 @@ export function AppSettingsForm({
   models,
   modelsLoading,
   modelsError,
+  tasks,
+  tasksLoading,
   saving = false,
   saveError,
   onSave,
@@ -87,6 +94,9 @@ export function AppSettingsForm({
   const [preloadModels, setPreloadModels] = useState(initial.preloadModels);
   const [warmModelsOnStartup, setWarmModelsOnStartup] = useState(
     initial.warmModelsOnStartup,
+  );
+  const [defaultTaskId, setDefaultTaskId] = useState(
+    initial.defaultTaskId != null ? String(initial.defaultTaskId) : NONE,
   );
   const [defaultModelName, setDefaultModelName] = useState(
     initial.defaultModelName ?? NONE,
@@ -111,6 +121,7 @@ export function AppSettingsForm({
       ollamaKeepAlive: ollamaKeepAlive.trim() || null,
       preloadModels,
       warmModelsOnStartup,
+      defaultTaskId: defaultTaskId === NONE ? null : Number(defaultTaskId),
       defaultModelName: defaultModelName === NONE ? null : defaultModelName,
       defaultDecisionModelName:
         defaultDecisionModelName === NONE ? null : defaultDecisionModelName,
@@ -168,6 +179,41 @@ export function AppSettingsForm({
             own <code>OLLAMA_KEEP_ALIVE</code> value; the bundled compose files
             set 30m. Use <code>-1</code> to keep models loaded until Ollama
             needs the memory.
+          </FieldDescription>
+        </Field>
+
+        <div className="flex flex-col gap-1 border-t pt-5">
+          <p className="text-sm font-medium">Task defaults</p>
+          <p className="text-xs text-muted-foreground">
+            Installation-wide starting task. Users inherit it until they choose
+            their own on the account page.
+          </p>
+        </div>
+
+        <Field>
+          <FieldLabel htmlFor="app-default-task">Starting task</FieldLabel>
+          <TaskPicker
+            label="Starting task"
+            triggerId="app-default-task"
+            value={defaultTaskId}
+            tasks={[...tasks]}
+            placeholder="Choose a task"
+            noneOption={{
+              value: NONE,
+              label: "No installation default",
+              description:
+                "Users without their own starting task choose one for each run.",
+            }}
+            onChange={(value) => {
+              setDefaultTaskId(value ?? NONE);
+              onDirty?.();
+            }}
+            disabled={tasksLoading || saving}
+            loading={tasksLoading}
+          />
+          <FieldDescription>
+            Used by the landing page and by queued runs that do not specify a
+            task. Users can override it on their account page.
           </FieldDescription>
         </Field>
 

@@ -4,7 +4,7 @@ import type {
 } from "#components/tools/toolDetails";
 
 export type ToolConfigControlKind =
-  "boolean" | "enum" | "number" | "path" | "model";
+  "boolean" | "enum" | "number" | "path" | "model" | "text";
 
 export interface ToolConfigControl {
   key: string;
@@ -14,6 +14,8 @@ export interface ToolConfigControl {
 
 const PATH_KEYS = new Set(["path", "parentPath"]);
 const MODEL_KEYS = new Set(["model", "decisionModel"]);
+/** Free-form strings that are worth a multiline editor. */
+const TEXT_KEYS = new Set(["state"]);
 /** Ids should normally come from toolState, so they stay JSON-only. */
 const ID_KEY_PATTERN = /(^id$|[a-z]Id$)/;
 
@@ -45,6 +47,7 @@ function controlKind(
   if ((property.enum?.length ?? 0) > 0) return "enum";
   if (property.type === "string" && PATH_KEYS.has(key)) return "path";
   if (property.type === "string" && MODEL_KEYS.has(key)) return "model";
+  if (property.type === "string" && TEXT_KEYS.has(key)) return "text";
   if (property.type === "number" && !ID_KEY_PATTERN.test(key)) return "number";
   return null;
 }
@@ -90,6 +93,15 @@ export function stringConfigValue(
 ): string | undefined {
   const value = config[key];
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** Raw string value for text controls, preserving whitespace and newlines. */
+export function textConfigValue(
+  config: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = config[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 export function numberConfigValue(

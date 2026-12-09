@@ -6,6 +6,7 @@ export const TASK_TYPES = [
   "textPrompt",
   "tool",
   "userDecision",
+  "input",
 ] as const;
 export const OUTPUT_TYPES = ["normal", "foreach"] as const;
 export const DECISION_TYPES = ["choice", "noul", "score"] as const;
@@ -98,6 +99,12 @@ export interface ImportTasksOptions {
    * outside the file. Used for copying tasks inside the same workspace.
    */
   reuseExisting?: boolean;
+  /**
+   * When set, the imported tasks also join this subflow's definition, so
+   * pasting while a subflow is open adds the tasks there instead of at the
+   * top level.
+   */
+  subflowId?: number | null;
 }
 
 export function asRecord(

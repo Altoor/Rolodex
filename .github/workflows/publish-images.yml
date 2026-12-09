@@ -49,6 +49,15 @@ jobs:
           push: false
           cache-from: type=gha,scope=rolodex-validate
 
+      - name: Build all-in-one image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: all-in-one
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=rolodex-validate
+
   # Pull requests also run the unit tests, type checker and linter. The publish
   # job already does this for main/tags, but PRs used to build images without
   # validating behaviour.
@@ -82,34 +91,37 @@ jobs:
 
       - name: Verify schema matches migrations
         run: |
-          # Generate migrations from schema.ts into a temp directory.
-          # Compare against the committed baseline migration to ensure no
-          # schema drift. If the schema has changed, this will fail and you
-          # should run 'pnpm --filter backend generate' after changing
-          # schema.ts.
-          mkdir -p /tmp/drizzle-check
+          # drizzle-kit compares schema.ts against the latest committed
+          # snapshot. It writes a new migration only when the schema has
+          # changes without a migration, so a clean drizzle/ tree means the
+          # two are in sync. Comparing against one baseline file is wrong now
+          # that several migrations exist.
           cd apps/backend
-          npx drizzle-kit generate \
-            --schema=../../packages/db/src/schema.ts \
-            --out=/tmp/drizzle-check \
-            --dialect=postgresql 2>&1 || { echo "generate failed — check schema.ts syntax"; exit 1; }
-
-          # Compare the generated SQL with our committed baseline.
-          GENERATED=$(ls /tmp/drizzle-check/*/migration.sql | head -1)
-          COMMITTED="drizzle/20261130120554_chief_cardiac/migration.sql"
-          if ! diff -q "$GENERATED" "$COMMITTED" >/dev/null 2>&1; then
-            echo "schema drift detected:"
-            diff "$COMMITTED" "$GENERATED" || true
-            echo "Run 'pnpm --filter backend generate' after changing schema.ts"
+          if ! pnpm exec drizzle-kit generate; then
+            echo "::error::drizzle-kit generate failed — resolve the schema/migration hints above."
             exit 1
           fi
+
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            echo "::error::schema drift detected — schema changes are missing a committed migration."
+            git status --short drizzle
+            echo "--- new migration SQL"
+            git ls-files --others --exclude-standard 'drizzle/*/migration.sql' | while read -r file; do
+              echo "### $file"
+              cat "$file"
+            done
+            echo "Run 'pnpm --filter backend generate' and commit the new migration."
+            exit 1
+          fi
+
           # Drizzle 1.0-rc5 uses per-folder migrations (migration.sql +
-          # snapshot.json) with no meta/_journal.json. Ensure the baseline
-          # snapshot is present.
-          test -f drizzle/20261130120554_chief_cardiac/snapshot.json || {
-            echo "missing baseline snapshot drizzle/20261130120554_chief_cardiac/snapshot.json";
-            exit 1;
-          }
+          # snapshot.json) with no meta/_journal.json.
+          for folder in drizzle/*/; do
+            test -f "$folder/snapshot.json" || {
+              echo "::error::missing migration snapshot $folder/snapshot.json";
+              exit 1;
+            }
+          done
 
   publish:
     if: github.event_name != 'pull_request'
@@ -196,5 +208,28 @@ jobs:
           push: true
           tags: ${{ steps.meta-web.outputs.tags }}
           labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha,scope=rolodex
+          cache-to: type=gha,mode=max,scope=rolodex
+
+      - name: All-in-one image metadata
+        id: meta-all-in-one
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.vars.outputs.owner }}/rolodex
+          tags: |
+            type=sha,format=short
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push all-in-one
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: all-in-one
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta-all-in-one.outputs.tags }}
+          labels: ${{ steps.meta-all-in-one.outputs.labels }}
           cache-from: type=gha,scope=rolodex
           cache-to: type=gha,mode=max,scope=rolodex

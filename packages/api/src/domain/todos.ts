@@ -6,6 +6,8 @@ export type TodoDoneFilter = "all" | boolean;
 export interface TodoListQuery {
   done: TodoDoneFilter;
   includeArchived: boolean;
+  /** Optional category name filter, matched ignoring case. */
+  category: string | null;
   limit: number;
   offset: number;
 }
@@ -53,6 +55,14 @@ function readIntegerParam(
   return parsed;
 }
 
+function readCategoryFilter(params: URLSearchParams): string | null {
+  const value = params.get("category");
+  if (value == null) return null;
+
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
 function readDoneFilter(params: URLSearchParams): TodoDoneFilter {
   const value = params.get("done");
   if (value == null || value.trim() === "") return "all";
@@ -86,6 +96,7 @@ export function parseTodoListQuery(params: URLSearchParams): TodoListQuery {
   return {
     done: readDoneFilter(params),
     includeArchived: readBooleanParam(params, "includeArchived", false),
+    category: readCategoryFilter(params),
     limit: readIntegerParam(params, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT),
     offset: readIntegerParam(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER),
   };

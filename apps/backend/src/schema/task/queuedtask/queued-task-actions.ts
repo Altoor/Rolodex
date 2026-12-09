@@ -173,6 +173,7 @@ export async function retryQueuedTask(userId: number, queuedTaskId: number) {
     .insert(queuedTasks)
     .values({
       taskId: queuedTask.taskId,
+      subflowInstanceId: queuedTask.subflowInstanceId,
       state: queuedTask.state,
       toolState: queuedTask.toolState,
       parentQueuedTaskId: queuedTask.parentQueuedTaskId,

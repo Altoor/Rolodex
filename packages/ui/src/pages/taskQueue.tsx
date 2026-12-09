@@ -10,6 +10,7 @@ import { PageHeader } from "#components/layout/page-header";
 import TaskBuilder from "#components/task/taskBuilder/taskBuilder";
 import TaskFlow from "#components/task/taskFlow/taskFlow";
 import TaskList from "#components/task/taskList/taskList";
+import { StandardFlowUpdates } from "#components/task/standardFlows/standard-flow-updates";
 import { getQueryParam, setQueryParam } from "#lib/queryParams";
 
 const TASK_QUERY_PARAM = "taskId";
@@ -67,6 +68,9 @@ function TaskQueuePageContent() {
         title="Task queue"
         description="Design tasks, wire their results, and inspect the flow."
       />
+      <div className="mb-4">
+        <StandardFlowUpdates />
+      </div>
 
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
         {/* Canvas and its run controls stay in one column so the graph gets
