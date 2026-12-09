@@ -2,6 +2,10 @@ import { eq } from "drizzle-orm";
 import { db, todos } from "@repo/db";
 import { todoEmbeddingText, tryEmbedText } from "@repo/ai";
 import type { ToolRunContext } from "../../../model";
+import {
+  toToolCategory,
+  type CategoryRow,
+} from "../../category/services/category";
 import { findTodoMatches, type TodoCandidate } from "./search";
 
 export async function resolveTodoId(
@@ -26,7 +30,12 @@ export async function saveTodoWithEmbedding(todo: {
     .where(eq(todos.id, todo.id));
 }
 
-export function toToolTodo(todo: typeof todos.$inferSelect) {
+export function toToolTodo(
+  todo: typeof todos.$inferSelect,
+  categories: readonly CategoryRow[] = [],
+) {
+  const toolCategories = categories.map(toToolCategory);
+
   return {
     id: todo.id,
     name: todo.name,
@@ -37,5 +46,6 @@ export function toToolTodo(todo: typeof todos.$inferSelect) {
     archivedAt: todo.archivedAt?.toISOString() ?? null,
     authorId: todo.authorId,
     actorId: todo.actorId,
+    categories: toolCategories,
   };
 }

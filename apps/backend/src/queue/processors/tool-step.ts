@@ -1,5 +1,5 @@
 import { getDecisionModelForUser, getModelForUser } from "@repo/ai";
-import type { ToolStateEntry } from "@repo/tools";
+import type { ToolExecution, ToolStateEntry } from "@repo/tools";
 import { MAX_CHAIN_DEPTH } from "../constants";
 import { loadJoinBranches } from "../joins";
 import { enqueueSteps, finishStep } from "../step-store";
@@ -13,6 +13,7 @@ import {
 import { planNormalNext } from "./tool-step/enqueue-normal";
 import { resolveToolBranch } from "./tool-step/resolve-tool-branch";
 import { validateToolStep } from "./tool-step/validate-tool";
+import { resolveNextTarget } from "../subflow-boundary";
 
 export interface ToolAttemptOutcome {
   result: Record<string, unknown>;
@@ -25,6 +26,30 @@ export interface ToolAttemptOutcome {
 export type ToolAttemptExecution =
   | { ok: true; toolKey: string; outcome: ToolAttemptOutcome }
   | { ok: false; toolKey: string | null; note: string };
+
+/**
+ * The flow-graph source handle a tool step fired. Subflow exits are matched
+ * against these exact ids, so a switch must report its matched case rather
+ * than a human-readable branch label.
+ */
+function subflowExitHandle(task: TaskRow, execution: ToolExecution): string {
+  if (task.toolKey === "switch") {
+    const output = execution.output;
+    const matchedCaseId =
+      output != null && typeof output === "object" && !Array.isArray(output)
+        ? (output as Record<string, unknown>).matchedCaseId
+        : null;
+    return typeof matchedCaseId === "string"
+      ? `switch:case:${encodeURIComponent(matchedCaseId)}`
+      : "switch:default";
+  }
+
+  if (execution.branch === "true" || execution.branch === "false") {
+    return execution.branch;
+  }
+
+  return "fallback";
+}
 
 /**
  * Executes a tool and plans its next steps without completing the step or
@@ -89,16 +114,28 @@ export async function executeToolAttempt(
     let joinTaskId: number | undefined;
 
     if (outputType === "normal") {
-      if (nextTaskId != null) {
-        if (row.depth >= MAX_CHAIN_DEPTH) {
-          nextTaskId = null;
-          note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
-        } else {
+      if (endFlow) {
+        nextTaskId = null;
+      } else if (row.depth >= MAX_CHAIN_DEPTH) {
+        nextTaskId = null;
+        note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+      } else {
+        // A task with no internal successor may leave through an instance
+        // exit; otherwise it simply ends the chain.
+        const target = await resolveNextTarget(
+          row,
+          task.id,
+          nextTaskId,
+          subflowExitHandle(task, execution),
+        );
+        nextTaskId = target?.taskId ?? null;
+        if (target) {
           nextSteps = [
             planNormalNext({
               row,
               execution,
-              nextTaskId,
+              nextTaskId: target.taskId,
+              subflowInstanceId: target.subflowInstanceId,
               nextState,
               nextToolState,
             }),
