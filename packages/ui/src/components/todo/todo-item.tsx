@@ -13,12 +13,15 @@ import {
 } from "#components/ui/item";
 import { Archive, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { CategoryBadge } from "./category-badge";
 import { TodoDueBadge } from "./todo-due-badge";
 import { TodoForm } from "./todo-form";
-import type { TodoDraft, TodoItemData } from "./types";
+import type { TodoCategory, TodoDraft, TodoItemData } from "./types";
 
 interface TodoItemProps {
   todo: TodoItemData;
+  /** All categories, so the edit form can offer more than the todo's own. */
+  categories?: readonly TodoCategory[];
   editable?: boolean;
   /** Current user id; only the author gets edit/archive/delete controls. */
   viewerId?: number | null;
@@ -34,6 +37,7 @@ interface TodoItemProps {
 
 export function TodoItem({
   todo,
+  categories,
   editable = false,
   viewerId,
   pending = false,
@@ -45,8 +49,7 @@ export function TodoItem({
   const [editing, setEditing] = useState(false);
   const canToggle = editable && todo.id != null && !pending;
   // Actors may mark done, but only the author may edit, archive, or delete.
-  const canManage =
-    canToggle && viewerId != null && todo.authorId === viewerId;
+  const canManage = canToggle && viewerId != null && todo.authorId === viewerId;
   const archived = todo.archivedAt != null;
 
   if (editing && onSave) {
@@ -55,6 +58,7 @@ export function TodoItem({
         <ItemContent>
           <TodoForm
             initialTodo={todo}
+            categories={categories}
             onSubmit={async (draft) => {
               const result = await onSave(todo, draft);
               if (result !== null) setEditing(false);
@@ -91,8 +95,11 @@ export function TodoItem({
         {todo.description ? (
           <ItemDescription>{todo.description}</ItemDescription>
         ) : null}
-        <div className="pt-1">
+        <div className="flex flex-wrap gap-1 pt-1">
           <TodoDueBadge todo={todo} />
+          {todo.categories.map((category) => (
+            <CategoryBadge key={category.id} category={category} />
+          ))}
         </div>
       </ItemContent>
 
@@ -114,9 +121,7 @@ export function TodoItem({
               type="button"
               variant="ghost"
               size="icon-sm"
-              title={
-                archived ? `Restore ${todo.name}` : `Archive ${todo.name}`
-              }
+              title={archived ? `Restore ${todo.name}` : `Archive ${todo.name}`}
               aria-label={
                 archived ? `Restore ${todo.name}` : `Archive ${todo.name}`
               }

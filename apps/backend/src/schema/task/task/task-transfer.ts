@@ -24,11 +24,13 @@ builder.mutationType({
       args: {
         data: t.arg({ type: "JSON", required: true }),
         reuseExisting: t.arg.boolean({ required: false }),
+        subflowId: t.arg.int({ required: false }),
       },
-      resolve: async (_root, { data, reuseExisting }, ctx) => {
+      resolve: async (_root, { data, reuseExisting, subflowId }, ctx) => {
         const userId = requireUserId(ctx);
         return importTasksFile(userId, data, {
           reuseExisting: reuseExisting ?? false,
+          subflowId: subflowId ?? null,
         });
       },
     }),

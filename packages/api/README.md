@@ -13,7 +13,7 @@ Each API link stores:
 - a SHA-256 hashed API key (shown once when created or rotated)
 - an optional `stateField` used to pick the task state from a JSON/form body
 
-Create and manage links from the `/api` page. The backend wires the package to
+Create and manage links from the `/api-console` page. The backend wires the package to
 the existing standard queue through `ApiRuntime`.
 
 ## Health
@@ -171,7 +171,7 @@ selection is rendered as a block in the landing run view.
 ## Standard API
 
 `/api/v1` exposes user-scoped REST resources. Create or rotate a dedicated
-standard key from the Standard API card on `/api`. Endpoint keys are intentionally
+standard key from the Standard API card on `/api-console`. Endpoint keys are intentionally
 rejected here: they are scoped to a single hook and must not grant account-wide
 access. The key's owning user scopes every response. Send it with
 `Authorization: Bearer ak_…` or `X-API-Key: ak_…` (query-string keys are not
@@ -239,10 +239,10 @@ curl -X PATCH 'http://localhost:4000/api/v1/todos/42' \
 
 ## Configuration
 
-| Variable            | Effect                                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Variable            | Effect                                                                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `API_PUBLIC_ORIGIN` | Base URL used in `statusUrl` / `websocketUrl`. Set this in production so a spoofed `Host` cannot change returned links. Without it the request's protocol/host is used as a local fallback. |
-| `API_CORS_ORIGINS`  | Comma-separated browser origins allowed to call the API. `*` explicitly allows any origin. With no allowlist the API stays same-origin. |
+| `API_CORS_ORIGINS`  | Comma-separated browser origins allowed to call the API. `*` explicitly allows any origin. With no allowlist the API stays same-origin.                                                     |
 
 ## Operational notes
 

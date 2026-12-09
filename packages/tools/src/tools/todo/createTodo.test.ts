@@ -19,6 +19,9 @@ const dbMocks = vi.hoisted(() => {
   const where = vi.fn(() => ({ limit }));
   const from = vi.fn(() => ({ orderBy, where }));
   const select = vi.fn(() => ({ from }));
+  const transaction = vi.fn(async (fn: (tx: unknown) => unknown) =>
+    fn({ insert, select }),
+  );
 
   return {
     state,
@@ -30,13 +33,19 @@ const dbMocks = vi.hoisted(() => {
     where,
     from,
     select,
+    transaction,
   };
 });
 
 vi.mock("@repo/db", () => ({
-  db: { select: dbMocks.select, insert: dbMocks.insert },
+  db: {
+    select: dbMocks.select,
+    insert: dbMocks.insert,
+    transaction: dbMocks.transaction,
+  },
   users: { id: { name: "id" }, name: { name: "name" } },
   todos: {},
+  todoCategories: {},
 }));
 
 vi.mock("@repo/ai", () => ({

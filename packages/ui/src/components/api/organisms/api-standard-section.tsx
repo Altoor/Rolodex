@@ -25,7 +25,11 @@ const listResponse = `{
       "createdAt": "2026-11-24T11:41:00.000Z",
       "archivedAt": null,
       "authorId": 1,
-      "actorId": 1
+      "actorId": 1,
+      "categories": [
+        { "id": 7, "name": "Finance" },
+        { "id": 8, "name": "Admin" }
+      ]
     }
   ],
   "pagination": {
@@ -47,7 +51,11 @@ const updateResponse = `{
     "createdAt": "2026-11-24T11:41:00.000Z",
     "archivedAt": null,
     "authorId": 1,
-    "actorId": 1
+    "actorId": 1,
+    "categories": [
+      { "id": 7, "name": "Finance" },
+      { "id": 8, "name": "Admin" }
+    ]
   }
 }`;
 
@@ -141,7 +149,9 @@ export function ApiStandardSection({
                 <p className="font-medium text-foreground">List todos</p>
                 <p>
                   <code className="font-mono">GET /api/v1/todos</code> returns
-                  todos sorted by due date (undated last), then id.
+                  todos sorted by due date (undated last), then id. Each todo
+                  includes <code className="font-mono">categories</code>, an
+                  array of every category it belongs to.
                 </p>
                 <ul className="list-disc pl-4">
                   <li>
@@ -158,6 +168,10 @@ export function ApiStandardSection({
                   <li>
                     <code className="font-mono">includeArchived=true</code> to
                     include archived todos
+                  </li>
+                  <li>
+                    <code className="font-mono">category=Work</code> to only
+                    return todos in that category (case-insensitive)
                   </li>
                 </ul>
                 <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-[11px] leading-relaxed">

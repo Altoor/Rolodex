@@ -5,8 +5,13 @@ import { cn } from "#lib/utils";
 import type { TaskFlowNode } from "./taskFlowTypes";
 import TaskFlowNodeHandles from "./components/taskFlowNodeHandles";
 import TaskFlowNodeHeader from "./components/taskFlowNodeHeader";
+import InputNodeView from "./components/InputNodeView";
 
 const TaskFlowNode = ({ data, selected }: NodeProps<TaskFlowNode>) => {
+  if (data.type === "input") {
+    return <InputNodeView data={data} selected={selected} />;
+  }
+
   return (
     <div
       className={cn(

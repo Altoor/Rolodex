@@ -1,8 +1,11 @@
 "use client";
 
+import { useQuery } from "@apollo/client/react";
+import { GET_CATEGORIES } from "@repo/queries/todos/todo-queries";
 import { Button } from "#components/ui/button";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -11,9 +14,10 @@ import { Input } from "#components/ui/input";
 import { Spinner } from "#components/ui/spinner";
 import { Textarea } from "#components/ui/textarea";
 import { fromDateTimeLocal, toDateTimeLocal } from "#lib/todo-date";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useMemo, useState, type DragEvent } from "react";
 import { useForm } from "react-hook-form";
-import type { TodoDraft, TodoItemData } from "./types";
+import { CategoryBadge, CATEGORY_DRAG_TYPE } from "./category-badge";
+import type { TodoCategory, TodoDraft, TodoItemData } from "./types";
 
 interface TodoFormInputs {
   name: string;
@@ -23,13 +27,20 @@ interface TodoFormInputs {
 
 interface TodoFormProps {
   initialTodo?: TodoItemData;
+  /** Categories available to pick from. Loaded from the API when omitted. */
+  categories?: readonly TodoCategory[];
   submitLabel?: string;
   onSubmit: (draft: TodoDraft) => Promise<void> | void;
   onCancel?: () => void;
 }
 
+function initialCategoryIds(todo: TodoItemData | undefined): number[] {
+  return todo?.categories.map((category) => category.id) ?? [];
+}
+
 export function TodoForm({
   initialTodo,
+  categories,
   submitLabel = initialTodo ? "Save" : "Create todo",
   onSubmit,
   onCancel,
@@ -49,7 +60,51 @@ export function TodoForm({
     },
   });
 
+  const { data: categoryData } = useQuery(GET_CATEGORIES, {
+    skip: categories !== undefined,
+  });
+  const todoKey = initialTodo?.id ?? null;
+  const [selection, setSelection] = useState(() => ({
+    key: todoKey,
+    ids: initialCategoryIds(initialTodo),
+  }));
+
+  // Derive the selection instead of resetting it in an effect: if the form is
+  // reused for another todo, its own categories win until the user changes it.
+  const selectedIds =
+    selection.key === todoKey ? selection.ids : initialCategoryIds(initialTodo);
+
   const fieldId = useId();
+
+  const allCategories = useMemo(() => {
+    const byId = new Map<number, TodoCategory>();
+
+    for (const category of categories ?? categoryData?.getCategories ?? []) {
+      if (typeof category.id === "number" && category.name) {
+        byId.set(category.id, { id: category.id, name: category.name });
+      }
+    }
+    for (const category of initialTodo?.categories ?? []) {
+      byId.set(category.id, category);
+    }
+
+    return [...byId.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+  }, [categories, categoryData, initialTodo]);
+
+  const selectedCategories = useMemo(
+    () =>
+      selectedIds.flatMap((id) => {
+        const category = allCategories.find((item) => item.id === id);
+        return category ? [category] : [];
+      }),
+    [allCategories, selectedIds],
+  );
+
+  const availableCategories = allCategories.filter(
+    (category) => !selectedIds.includes(category.id),
+  );
 
   useEffect(() => {
     reset({
@@ -59,12 +114,53 @@ export function TodoForm({
     });
   }, [initialTodo, reset]);
 
+  const updateSelection = (update: (current: number[]) => number[]) => {
+    setSelection((current) => {
+      const currentIds =
+        current.key === todoKey ? current.ids : initialCategoryIds(initialTodo);
+
+      return { key: todoKey, ids: update(currentIds) };
+    });
+  };
+
+  const addCategory = (id: number) => {
+    updateSelection((current) =>
+      current.includes(id) ? current : [...current, id],
+    );
+  };
+
+  const removeCategory = (id: number) => {
+    updateSelection((current) => current.filter((value) => value !== id));
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+
+    const rawId = event.dataTransfer.getData(CATEGORY_DRAG_TYPE);
+    const id = Number(rawId);
+    if (rawId && Number.isInteger(id)) {
+      if (allCategories.some((category) => category.id === id)) {
+        addCategory(id);
+      }
+      return;
+    }
+
+    const name = event.dataTransfer.getData("text/plain").trim();
+    if (!name) return;
+
+    const category = allCategories.find(
+      (item) => item.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (category) addCategory(category.id);
+  };
+
   const submit = handleSubmit(async (values) => {
     try {
       await onSubmit({
         name: values.name.trim(),
         description: values.description.trim(),
         doByDate: fromDateTimeLocal(values.doByDate),
+        categories: selectedCategories.map((category) => category.name),
       });
     } catch (err) {
       setError("root", {
@@ -106,6 +202,58 @@ export function TodoForm({
             type="datetime-local"
             {...register("doByDate")}
           />
+        </Field>
+
+        <Field>
+          <FieldLabel>Categories</FieldLabel>
+          <div
+            onDrop={onDrop}
+            onDragOver={(event) => {
+              if (
+                !event.dataTransfer.types.includes(CATEGORY_DRAG_TYPE) &&
+                !event.dataTransfer.types.includes("text/plain")
+              ) {
+                return;
+              }
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+            }}
+            className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-input p-2"
+          >
+            {selectedCategories.length > 0 ? (
+              selectedCategories.map((category) => (
+                <CategoryBadge
+                  key={category.id}
+                  category={category}
+                  selected
+                  onRemove={() => removeCategory(category.id)}
+                />
+              ))
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                Drag category badges here, or click one below.
+              </span>
+            )}
+          </div>
+
+          {availableCategories.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {availableCategories.map((category) => (
+                <CategoryBadge
+                  key={category.id}
+                  category={category}
+                  draggable
+                  onClick={() => addCategory(category.id)}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          <FieldDescription>
+            {allCategories.length === 0
+              ? "Create a category first, then pick it here."
+              : "Drag badges into the dashed area or click to add them. Use a badge's × to remove it."}
+          </FieldDescription>
         </Field>
 
         <FieldError errors={[errors.root]} />

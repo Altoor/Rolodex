@@ -191,6 +191,7 @@ async function wireTarget(
   const ids = await enqueueSteps([
     {
       taskId: targetTaskId,
+      subflowInstanceId: context.step.subflowInstanceId ?? null,
       state: context.step.state,
       toolState: nextToolState,
       depth: context.step.depth + 1,

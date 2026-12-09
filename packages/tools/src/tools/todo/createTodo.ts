@@ -1,4 +1,4 @@
-import { db, todos } from "@repo/db";
+import { db, todoCategories, todos } from "@repo/db";
 import {
   mergeToolInput,
   readBoolean,
@@ -6,6 +6,7 @@ import {
   requireNonEmptyString,
 } from "../../utils";
 import type { Tool, ToolDefinition } from "../../model";
+import { resolveCategoriesInput } from "../category/services/resolve";
 import { parseTodoDateTimeLenient, todoDateWarning } from "./services/date";
 import { resolveTodoActor } from "./services/actor";
 import { saveTodoWithEmbedding, toToolTodo } from "./services/todo";
@@ -57,16 +58,36 @@ const definition: ToolDefinition = {
         description:
           "Optional assignee display name, resolved case-insensitively. Use `actorId` instead when display names repeat; ambiguous or unknown names fail instead of falling back to the caller.",
       },
+      categories: {
+        type: "array",
+        items: {
+          type: "string",
+          description: "Category name or find_category result.",
+        },
+        description:
+          "Optional list of category names. Missing categories are created. `find_category` output is also accepted.",
+      },
+      category: {
+        type: "string",
+        description:
+          "Optional single category name. Added to `categories` when both are supplied; created when it does not exist.",
+      },
+      categoryId: {
+        type: "number",
+        description:
+          "Optional existing category id owned by the user. Added to `categories` when both are supplied.",
+      },
     },
     required: ["name"],
   },
   outputDescription:
-    "The created todo. Set `appendState` to append it as `todo` for later tasks.",
+    "The created todo, including its categories. Set `appendState` to append it as `todo` for later tasks.",
   exampleConfig: {
     name: "Review tax documents",
     description: "Check the receipts and file the return.",
     doByDate: "2026-11-20T17:00:00+01:00",
     done: false,
+    categories: ["Finance", "Admin"],
   },
 };
 
@@ -85,6 +106,8 @@ export const createTodoTool: Tool = {
     const dateInput = readDateInput(input);
     const parsedDate = parseTodoDateTimeLenient(dateInput);
     const doByDate = parsedDate.date;
+    const categories =
+      (await resolveCategoriesInput(context.userId, input)) ?? [];
 
     const warnings: string[] = [];
     if (parsedDate.invalid && dateInput !== undefined) {
@@ -99,27 +122,40 @@ export const createTodoTool: Tool = {
     // The caller is always the author; only the actor (assignee) may differ.
     const actor = await resolveTodoActor(input, context.userId);
 
-    const [todo] = await db
-      .insert(todos)
-      .values({
-        name,
-        description,
-        doByDate,
-        done,
-        authorId: context.userId,
-        actorId: actor.id,
-      })
-      .returning();
+    const todo = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(todos)
+        .values({
+          name,
+          description,
+          doByDate,
+          done,
+          authorId: context.userId,
+          actorId: actor.id,
+        })
+        .returning();
 
-    if (!todo) {
-      throw new Error("failed to create todo");
-    }
+      if (!created) {
+        throw new Error("failed to create todo");
+      }
+
+      if (categories.length > 0) {
+        await tx.insert(todoCategories).values(
+          categories.map((category) => ({
+            todoId: created.id,
+            categoryId: category.id,
+          })),
+        );
+      }
+
+      return created;
+    });
 
     await saveTodoWithEmbedding(todo);
 
     return {
       output: {
-        todo: await toToolTodo(todo, actor.name),
+        todo: await toToolTodo(todo, { categories, actorName: actor.name }),
         ...(warnings.length > 0 ? { warnings } : {}),
       },
       summary: doByDate

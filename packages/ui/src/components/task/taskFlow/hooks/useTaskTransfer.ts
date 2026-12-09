@@ -1,6 +1,7 @@
 import { useLazyQuery, useMutation } from "@apollo/client/react";
 import { EXPORT_TASKS, IMPORT_TASKS } from "@repo/queries/tasks/task-transfer";
 import { TASKS } from "@repo/queries/tasks/task-queries";
+import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import type { XYPosition } from "@xyflow/react";
 import { useCallback, useRef, useState } from "react";
 import { downloadTasksFile, parseTasksFile } from "../services/taskTransfer";
@@ -14,6 +15,8 @@ interface ImportedTasksResult {
 
 interface UseTaskTransferArgs {
   onTasksImported?: (taskIds: number[], position?: XYPosition) => void;
+  /** When set, pasted tasks join this subflow instead of the parent flow. */
+  subflowId?: number | null;
 }
 
 function messageFrom(error: unknown): string {
@@ -31,7 +34,10 @@ async function readSystemClipboard(): Promise<string | null> {
 }
 
 /** Copies, exports and pastes tasks through the existing import/export API. */
-export function useTaskTransfer({ onTasksImported }: UseTaskTransferArgs) {
+export function useTaskTransfer({
+  onTasksImported,
+  subflowId,
+}: UseTaskTransferArgs) {
   const memoryClipboard = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +46,7 @@ export function useTaskTransfer({ onTasksImported }: UseTaskTransferArgs) {
     fetchPolicy: "network-only",
   });
   const [importTasks, { loading: importing }] = useMutation(IMPORT_TASKS, {
-    refetchQueries: [TASKS],
+    refetchQueries: [TASKS, SUBFLOWS],
   });
 
   const fetchExport = useCallback(
@@ -147,7 +153,11 @@ export function useTaskTransfer({ onTasksImported }: UseTaskTransferArgs) {
         }
 
         const { data } = await importTasks({
-          variables: { data: parsed, reuseExisting: true },
+          variables: {
+            data: parsed,
+            reuseExisting: true,
+            subflowId: subflowId ?? undefined,
+          },
         });
         const result = (data?.importTasks ?? null) as ImportedTasksResult | null;
         const taskIds = result?.taskIds ?? [];
@@ -166,7 +176,7 @@ export function useTaskTransfer({ onTasksImported }: UseTaskTransferArgs) {
         setError(messageFrom(err));
       }
     },
-    [importTasks, onTasksImported],
+    [importTasks, onTasksImported, subflowId],
   );
 
   return {

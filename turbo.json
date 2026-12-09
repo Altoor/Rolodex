@@ -6,6 +6,9 @@
     "TOKEN_SECRET",
     "EMBEDDING_MODEL",
     "FILES_ROOT",
+    "NODE_ENV",
+    "STANDARD_FLOWS_DIR",
+    "STANDARD_FLOWS_WRITABLE",
     "OLLAMA_BASE_URL",
     "WHISPER_API_URL",
     "WHISPER_BACKEND",
@@ -20,7 +23,12 @@
     "SMOKE_DECISION_MODEL",
     "API_CORS_ORIGINS"
   ],
-  "globalPassThroughEnv": ["API_PUBLIC_ORIGIN"],
+  "globalPassThroughEnv": [
+    "API_PUBLIC_ORIGIN",
+    "BIND_HOST",
+    "INTERNAL_API_ORIGIN",
+    "PORT"
+  ],
   "tasks": {
     "codegen": {
       "dependsOn": ["^codegen"],

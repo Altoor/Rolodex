@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, todos } from "@repo/db";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
+import { loadCategoriesForTodo } from "../category/services/category";
 import { canManageTodo } from "./services/permissions";
 import { resolveTodoId, toToolTodo } from "./services/todo";
 
@@ -59,8 +60,10 @@ export const archiveTodoTool: Tool = {
       throw new ToolInputError(`todo ${todo.id} not found`);
     }
 
+    const categories = await loadCategoriesForTodo(updated.id);
+
     return {
-      output: { todo: await toToolTodo(updated) },
+      output: { todo: await toToolTodo(updated, { categories }) },
       summary: archived
         ? `Archived todo "${updated.name}"`
         : `Restored todo "${updated.name}"`,

@@ -13,6 +13,7 @@ import {
 import { ErrorState } from "#components/feedback/error-state";
 import { Field, FieldLabel } from "#components/ui/field";
 import { Spinner } from "#components/ui/spinner";
+import TaskPicker from "#components/picker/taskPicker";
 import { StateComposer } from "./state-composer";
 import type { LandingComposerProps } from "./landing-model";
 
@@ -53,22 +54,21 @@ export function LandingComposer({
               control={control}
               rules={{ required: "Choose a starting task" }}
               render={({ field }) => (
-                <select
-                  id="landing-task"
-                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                  value={field.value}
+                <TaskPicker
+                  label="Starting task"
+                  triggerId="landing-task"
+                  value={field.value || undefined}
+                  tasks={tasks.flatMap((task) =>
+                    task.id == null
+                      ? []
+                      : [{ id: task.id, name: task.name, type: task.type }],
+                  )}
+                  onChange={field.onChange}
+                  placeholder={
+                    tasks.length === 0 ? "No tasks yet" : "Choose a task"
+                  }
                   disabled={isSubmitting || tasks.length === 0}
-                  onChange={(event) => field.onChange(event.target.value)}
-                >
-                  {tasks.length === 0 ? (
-                    <option value="">No tasks yet</option>
-                  ) : null}
-                  {tasks.map((task) => (
-                    <option key={task.id} value={String(task.id)}>
-                      {task.name}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
             />
           </Field>

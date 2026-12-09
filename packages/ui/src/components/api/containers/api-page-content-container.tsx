@@ -20,7 +20,7 @@ export function ApiPageContentContainer() {
   );
   const tasks: TaskOption[] = (tasksQuery.data?.tasks ?? []).flatMap((task) =>
     task && task.id != null && task.name != null
-      ? [{ id: task.id, name: task.name }]
+      ? [{ id: task.id, name: task.name, type: task.type }]
       : [],
   );
 
