@@ -27,11 +27,14 @@ interface DecisionBuilderProps {
   selectedDecisionId: number | undefined;
   /** Called with the new id when a decision is created, so a parent can select it. */
   onCreated?: (decisionId: number) => void;
+  /** Called after an existing decision is saved, so a parent can refresh. */
+  onUpdated?: () => void;
 }
 
 const DecisionBuilder = ({
   selectedDecisionId,
   onCreated,
+  onUpdated,
 }: DecisionBuilderProps) => {
   const methods = useForm<DecisionFormValues>({
     defaultValues: emptyDecisionFormValues,
@@ -70,6 +73,9 @@ const DecisionBuilder = ({
     onCreated: (data) => {
       const createdId = data?.createDecision?.id;
       if (createdId != null) onCreated?.(createdId);
+    },
+    onUpdated: (data) => {
+      if (data?.updateDecision != null) onUpdated?.();
     },
   });
 
