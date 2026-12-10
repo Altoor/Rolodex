@@ -94,25 +94,30 @@ export async function resolveCategoriesInput(
   userId: number,
   input: Record<string, unknown>,
 ): Promise<CategoryRow[] | undefined> {
-  const hasCategories = input.categories !== undefined;
+  // `null` means "not supplied": optional find_category steps append
+  // `{ category: null }` when they find nothing, and that must leave the
+  // todo's categories untouched. An explicit empty string/list still clears.
+  const categories = input.categories;
+  const hasCategories = categories !== undefined && categories !== null;
   const explicitId = readNumber(input, "categoryId");
   const category = input.category;
+  const hasCategory = category !== undefined && category !== null;
 
-  if (!hasCategories && explicitId === undefined && category === undefined) {
+  if (!hasCategories && explicitId === undefined && !hasCategory) {
     return undefined;
   }
 
   const requests: CategoryRequest[] = [];
 
   if (hasCategories) {
-    requests.push(...readCategoryList(input.categories));
+    requests.push(...readCategoryList(categories));
   }
 
   if (explicitId !== undefined) {
     requests.push({ id: explicitId });
   }
 
-  if (category !== undefined) {
+  if (hasCategory) {
     const request = readCategoryRequest(category);
     if (request) requests.push(request);
   }

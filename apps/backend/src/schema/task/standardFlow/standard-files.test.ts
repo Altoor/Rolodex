@@ -150,9 +150,9 @@ describe("shipped standard flows", () => {
         }
 
         expect(chain).toEqual([
-          "find categories",
           "find_todo",
           "Write todo details",
+          "find categories",
           "update_todo_details",
           "display_todo",
         ]);

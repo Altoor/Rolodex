@@ -45,7 +45,7 @@
           "scoreThreshold": null,
           "probabilityThreshold": 0.8,
           "confidenceThreshold": 0.4,
-          "resultTaskId": "find-categories-for-update",
+          "resultTaskId": "find-todo-for-update",
           "appendState": false
         },
         {
@@ -294,7 +294,7 @@
       "name": "Write todo details",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "update-todo-details",
+      "fallbackTaskId": "find-categories-for-update",
       "onTrueTaskId": null,
       "onFalseTaskId": null,
       "joinTaskId": null,
@@ -439,7 +439,7 @@
       "name": "find categories",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "find-todo-for-update",
+      "fallbackTaskId": "update-todo-details",
       "onTrueTaskId": null,
       "onFalseTaskId": null,
       "joinTaskId": null,
@@ -493,5 +493,5 @@
   "subflowRefs": [],
   "description": "",
   "kind": "subflow",
-  "notes": "Portable v2 keys; fixed Update Task Details wiring; removed unused tasks."
+  "notes": "Portable v2 keys; fixed Update Task Details wiring (find todo, write details, then optional category); removed unused tasks."
 }

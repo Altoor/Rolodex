@@ -12,7 +12,13 @@ export async function resolveTodoId(
   context: ToolRunContext,
   options: { includeArchived?: boolean } = {},
 ): Promise<TodoCandidate> {
-  const { todo } = await findTodoMatches(context, options);
+  const { todo } = await findTodoMatches(context, {
+    ...options,
+    // Mutation tools treat `category`/`categories` as values to write, not as
+    // a filter on which todo to change. A category chosen by an earlier
+    // find_category step must not hide the todo the user asked to update.
+    ignoreCategoryFilter: true,
+  });
   return todo;
 }
 

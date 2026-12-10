@@ -141,32 +141,48 @@ function readCategoryReference(value: unknown): CategoryReference | null {
   );
 }
 
+interface CategoryFilter {
+  /** Category ids to match; empty when no meaningful filter was supplied. */
+  ids: number[];
+  /**
+   * True when a non-empty reference was supplied. A requested filter that
+   * resolves to no ids can never match. `null`/blank values are not requests:
+   * an optional `find_category` step with `allowEmpty` appends
+   * `{ category: null }`, which must not turn into an empty filter.
+   */
+  requested: boolean;
+}
+
 /**
  * Reads the optional category filters. `categories` accepts a list, and the
  * singular `category`/`categoryId` inputs are added to it. A find_category
  * result can flow in through tool state, so objects with an id/name are
  * accepted too.
  */
-async function readCategoryIds(
+async function readCategoryFilter(
   userId: number,
   input: Record<string, unknown>,
-): Promise<number[] | undefined> {
+): Promise<CategoryFilter> {
   const values: unknown[] = [];
 
-  if (input.categories !== undefined) {
+  if (input.categories !== undefined && input.categories !== null) {
     if (Array.isArray(input.categories)) values.push(...input.categories);
     else values.push(input.categories);
   }
-  if (input.category !== undefined) values.push(input.category);
-  if (input.categoryId !== undefined) values.push({ id: input.categoryId });
-
-  if (values.length === 0) return undefined;
+  if (input.category !== undefined && input.category !== null) {
+    values.push(input.category);
+  }
+  if (input.categoryId !== undefined && input.categoryId !== null) {
+    values.push({ id: input.categoryId });
+  }
 
   const ids = new Set<number>();
+  let requested = false;
 
   for (const value of values) {
     const reference = readCategoryReference(value);
     if (!reference) continue;
+    requested = true;
 
     if (reference.id !== undefined) {
       ids.add(reference.id);
@@ -179,7 +195,7 @@ async function readCategoryIds(
     }
   }
 
-  return [...ids];
+  return { ids: [...ids], requested };
 }
 
 async function attachCategories(
@@ -220,21 +236,21 @@ async function loadUserTodo(userId: number, id: number): Promise<TodoRow> {
  */
 export async function findTodoMatches(
   context: ToolRunContext,
-  options: { includeArchived?: boolean } = {},
+  options: { includeArchived?: boolean; ignoreCategoryFilter?: boolean } = {},
 ): Promise<TodoMatches> {
   const input = mergeToolInput(context);
   const includeArchived =
     options.includeArchived ?? readBoolean(input, "includeArchived") ?? false;
 
-  const categoryFilterIds = await readCategoryIds(context.userId, input);
+  const categoryFilter = options.ignoreCategoryFilter
+    ? { ids: [], requested: false }
+    : await readCategoryFilter(context.userId, input);
+  const categoryFilterIds = categoryFilter.requested
+    ? categoryFilter.ids
+    : undefined;
 
   // A requested category that does not exist can never match a todo.
-  if (
-    (input.categories !== undefined ||
-      input.category !== undefined ||
-      input.categoryId !== undefined) &&
-    (categoryFilterIds === undefined || categoryFilterIds.length === 0)
-  ) {
+  if (categoryFilter.requested && categoryFilter.ids.length === 0) {
     throw new ToolNoMatchError("no matching todo found");
   }
 
