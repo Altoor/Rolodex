@@ -20,9 +20,6 @@ const TaskCard = ({
   save,
   saving = false,
   canEditResults,
-  onAddResult,
-  onSaveResult,
-  onDeleteResult,
   pathSuggestions,
   onAssist,
   assistOpen = false,
@@ -133,9 +130,6 @@ const TaskCard = ({
               resultFields={resultFields}
               options={decision?.options ?? []}
               canEditResults={canEditResults}
-              onAddResult={onAddResult}
-              onSaveResult={onSaveResult}
-              onDeleteResult={onDeleteResult}
             />
           </>
         ) : null}

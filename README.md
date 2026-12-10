@@ -323,7 +323,9 @@ decision. A **choice** decision gets one branch per option, a **score** decision
 gets one branch with an empty score threshold, and a **noul** decision gets one
 branch. New choice branches start with probability `0.8` and confidence `0.5`;
 noul branches use probability `0.8` and confidence `0.5`; score branches use
-confidence `0.5` and leave the score empty. Thresholds stay editable per result.
+confidence `0.5` and leave the score empty. Thresholds stay editable per result
+and are saved with the task's main **Save** button. Branches cannot be added or
+removed by hand; the decision controls which branches exist.
 
 Saving a task with a different decision, changing its type, or editing the
 shared decision's outputs re-syncs the branches to match: missing outputs are

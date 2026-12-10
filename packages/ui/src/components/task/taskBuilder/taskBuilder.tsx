@@ -13,9 +13,7 @@ import { MODELS } from "@repo/queries/model/model-queries";
 import { TASKS, GET_TASK } from "@repo/queries/tasks/task-queries";
 import { TOOLS } from "@repo/queries/tools/tool-queries";
 import {
-  CREATE_TASKRESULT,
   CREATE_TASK,
-  DELETE_TASKRESULT,
   UPDATE_TASKRESULT,
   UPDATE_TASK,
 } from "@repo/queries/tasks/task-mutations";
@@ -33,6 +31,8 @@ import {
 import {
   buildTaskResultVariables,
   buildTaskVariables,
+  mirrorResultsToDecision,
+  sameResultBranch,
   toBranchTaskOptions,
   toModelNames,
 } from "./task-builder-service";
@@ -52,7 +52,7 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
   });
   const { control, getValues, reset, setValue } = methods;
   const type = useWatch({ control, name: "type" });
-  const { fields, append, remove } = useFieldArray({
+  const { fields } = useFieldArray({
     control,
     name: "taskResults",
   });
@@ -64,10 +64,9 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     undefined,
   );
   const [assistantOpen, setAssistantOpen] = useState(false);
-  // Remember what the server currently has, so a save only reloads results
-  // when the decision or task type actually changed.
+  // Remember the decision the server has, so selecting a different one can
+  // preview its result branches before the task is saved.
   const loadedDecisionIdRef = useRef<number | undefined>(undefined);
-  const loadedTypeRef = useRef<string | undefined>(undefined);
   const taskId = selectedTaskId ?? createdTaskId;
 
   const { data: toolsData } = useQuery(TOOLS);
@@ -94,9 +93,7 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
 
   /** Pulls the task (and its auto-synced result branches) straight from the API. */
   const reloadTaskResults = async (id: number) => {
-    const task = (
-      await getTask({ variables: { id } })
-    ).data?.getTask;
+    const task = (await getTask({ variables: { id } })).data?.getTask;
     if (!task) return;
 
     const values = taskToFormValues(task);
@@ -112,14 +109,12 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
         reset(emptyTaskFormValues);
         setSelectedDecisionId(undefined);
         loadedDecisionIdRef.current = undefined;
-        loadedTypeRef.current = undefined;
         return;
       }
 
       reset(taskToFormValues(task));
       setSelectedDecisionId(task.decision?.id ?? undefined);
       loadedDecisionIdRef.current = task.decision?.id ?? undefined;
-      loadedTypeRef.current = task.type ?? undefined;
     },
   });
 
@@ -130,14 +125,34 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     onLoaded: (decision) => {
       if (!decision) {
         setValue("decision", null);
+        // Clearing the picker removes the branches immediately. A task loaded
+        // without a decision keeps its (empty) server results as-is.
+        if (selectedDecisionId !== loadedDecisionIdRef.current) {
+          setValue("taskResults", []);
+        }
         return;
       }
 
-      setValue("decision", {
+      const selectedDecision = {
         id: decision.id ?? selectedDecisionId ?? 0,
         type: (decision.type as DecisionType | null) ?? "noul",
         options: decision.options ?? [],
-      });
+      };
+
+      setValue("decision", selectedDecision);
+
+      // Selecting a different decision previews its result branches right
+      // away; the server performs the same sync when the task is saved.
+      if (selectedDecisionId !== loadedDecisionIdRef.current) {
+        setValue(
+          "taskResults",
+          mirrorResultsToDecision(
+            selectedDecision,
+            getValues("taskResults"),
+            taskId ?? null,
+          ),
+        );
+      }
     },
   });
 
@@ -145,6 +160,56 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     useMutation(CREATE_TASK, { refetchQueries: [TASKS] });
   const [updateTask, { error: updateError, loading: updatingTask }] =
     useMutation(UPDATE_TASK, { refetchQueries: [TASKS] });
+  const [updateTaskResult, { error: updateResultError }] = useMutation(
+    UPDATE_TASKRESULT,
+    { refetchQueries: [TASKS] },
+  );
+
+  /**
+   * Persists threshold edits for the result branches the server just synced.
+   *
+   * Branches are matched by id while it is still present, then by type/option
+   * because the server may have replaced or created them while applying a
+   * decision change. The result-task wiring stays whatever the canvas stored.
+   */
+  const persistResultEdits = async (id: number, values: TaskFormValues) => {
+    const task = (await getTask({ variables: { id } })).data?.getTask;
+    if (!task) return;
+
+    const serverResults = taskToFormValues(task).taskResults;
+
+    for (const serverResult of serverResults) {
+      if (serverResult.id == null) continue;
+
+      // Prefer the id while it still exists on the server; fall back to the
+      // type/option identity when the sync replaced the branch.
+      const formResult =
+        values.taskResults.find((result) => result.id === serverResult.id) ??
+        values.taskResults.find((result) =>
+          sameResultBranch(result, serverResult),
+        );
+      if (!formResult) continue;
+
+      const changed =
+        formResult.type !== serverResult.type ||
+        (formResult.option ?? null) !== (serverResult.option ?? null) ||
+        formResult.scoreThreshold !== serverResult.scoreThreshold ||
+        formResult.probabilityThreshold !== serverResult.probabilityThreshold ||
+        formResult.confidenceThreshold !== serverResult.confidenceThreshold;
+
+      if (!changed) continue;
+
+      await updateTaskResult({
+        variables: {
+          ...buildTaskResultVariables(formResult, id),
+          id: serverResult.id,
+          resultTaskId: serverResult.resultTaskId,
+        },
+      });
+    }
+
+    await reloadTaskResults(id);
+  };
 
   const saveTask = useSaveEntity({
     form: methods,
@@ -158,40 +223,17 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
 
       setCreatedTaskId(createdId);
       loadedDecisionIdRef.current = selectedDecisionId;
-      loadedTypeRef.current = values.type;
 
-      // The backend creates the decision's result branches on save. Reload
-      // them so they show up immediately instead of only after a page refresh.
-      const task = (
-        await getTask({ variables: { id: createdId } })
-      ).data?.getTask;
-
-      if (task) {
-        setValue("taskResults", taskToFormValues(task).taskResults);
-        return;
-      }
-
-      setValue(
-        "taskResults",
-        values.taskResults.map((result) => ({
-          ...result,
-          taskId: createdId,
-        })),
-      );
+      // The backend creates the decision's result branches on save. Apply any
+      // form edits, then reload them so they show up in the builder.
+      await persistResultEdits(createdId, values);
     },
     onUpdated: async (_data, values) => {
-      const decisionChanged = selectedDecisionId !== loadedDecisionIdRef.current;
-      const typeChanged = values.type !== loadedTypeRef.current;
-
       loadedDecisionIdRef.current = selectedDecisionId;
-      loadedTypeRef.current = values.type;
 
-      // Saving unrelated fields must not discard unsaved result edits, so
-      // only reload when the decision or task type changed.
-      if (!decisionChanged && !typeChanged) return;
       if (taskId === undefined) return;
 
-      await reloadTaskResults(taskId);
+      await persistResultEdits(taskId, values);
     },
     onBuildError: (error) => {
       methods.setError("toolConfigText", {
@@ -200,72 +242,7 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
     },
   });
 
-  const [createTaskResult, { error: createResultError }] = useMutation(
-    CREATE_TASKRESULT,
-    { refetchQueries: [TASKS] },
-  );
-  const [updateTaskResult, { error: updateResultError }] = useMutation(
-    UPDATE_TASKRESULT,
-    { refetchQueries: [TASKS] },
-  );
-  const [deleteTaskResult, { error: deleteResultError }] = useMutation(
-    DELETE_TASKRESULT,
-    { refetchQueries: [TASKS] },
-  );
-
-  const addTaskResult = () => {
-    const decision = getValues("decision");
-
-    append({
-      id: null,
-      type: decision?.type ?? "noul",
-      taskId: taskId ?? null,
-      scoreThreshold: null,
-      resultTaskId: null,
-      confidenceThreshold: null,
-      option: decision?.options[0] ?? null,
-      probabilityThreshold: null,
-    });
-  };
-
-  const saveTaskResult = async (index: number) => {
-    if (taskId === undefined) return;
-
-    const result = getValues(`taskResults.${index}`);
-    const variables = buildTaskResultVariables(result, taskId);
-
-    if (result.id != null) {
-      await updateTaskResult({
-        variables: { ...variables, id: result.id },
-      });
-      return;
-    }
-
-    const { data } = await createTaskResult({ variables });
-    const createdId = data?.createTaskResult?.id;
-
-    if (createdId != null) {
-      setValue(`taskResults.${index}.id`, createdId);
-    }
-  };
-
-  const deleteTaskResultAt = async (index: number) => {
-    const result = getValues(`taskResults.${index}`);
-
-    if (result.id != null) {
-      await deleteTaskResult({ variables: { id: result.id } });
-    }
-
-    remove(index);
-  };
-
-  const error =
-    loadError ??
-    createError ??
-    updateError ??
-    createResultError ??
-    updateResultError ??
-    deleteResultError;
+  const error = loadError ?? createError ?? updateError ?? updateResultError;
 
   // Editing the shared decision re-syncs every referencing task on the server;
   // pull this task's branches and the canvas back into sync.
@@ -303,9 +280,6 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
           save={saveTask}
           saving={creatingTask || updatingTask}
           canEditResults={taskId !== undefined}
-          onAddResult={addTaskResult}
-          onSaveResult={saveTaskResult}
-          onDeleteResult={deleteTaskResultAt}
           pathSuggestions={pathSuggestions}
           onAssist={() => setAssistantOpen((open) => !open)}
           assistOpen={assistantOpen}

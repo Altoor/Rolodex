@@ -3,7 +3,7 @@
 import { Button } from "#components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "#components/ui/field";
 import { Input } from "#components/ui/input";
-import { Item, ItemActions, ItemContent } from "#components/ui/item";
+import { Item } from "#components/ui/item";
 import {
   Select,
   SelectContent,
@@ -13,25 +13,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#components/ui/select";
-import { ConfirmButton } from "#components/feedback/confirm-button";
 import { parseNullableNumber } from "#lib/numbers";
-import { Save, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useFormContext, useWatch } from "react-hook-form";
 import type { TaskFormValues } from "../task-form";
 
 interface TaskResultOptionProps {
   index: number;
   options: string[];
-  onDelete: () => void;
-  onSave: () => void;
 }
 
-const TaskResultOption = ({
-  index,
-  options,
-  onDelete,
-  onSave,
-}: TaskResultOptionProps) => {
+const TaskResultOption = ({ index, options }: TaskResultOptionProps) => {
   const { register, control, setValue } = useFormContext<TaskFormValues>();
   const type = useWatch({ control, name: `taskResults.${index}.type` });
   const confidenceValue = useWatch({
@@ -42,26 +34,7 @@ const TaskResultOption = ({
     confidenceValue != null && String(confidenceValue).trim() !== "";
 
   return (
-    <Item variant="outline" className="relative w-full max-w-60">
-      <ConfirmButton
-        title="Delete result"
-        className="absolute right-2 top-2"
-        onConfirm={onDelete}
-      >
-        <X className="size-4" />
-      </ConfirmButton>
-      <ItemContent>
-        <ItemActions>
-          <Button
-            type="button"
-            onClick={onSave}
-            title="Save result"
-            aria-label="Save result"
-          >
-            <Save />
-          </Button>
-        </ItemActions>
-      </ItemContent>
+    <Item variant="outline" className="w-full max-w-60">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor={`task-result-${index}-confidence`}>
