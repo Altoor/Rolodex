@@ -3,7 +3,7 @@
   "version": 1,
   "name": "Todo flow",
   "key": "todo-flow",
-  "definitionVersion": 2,
+  "definitionVersion": 3,
   "tasks": [
     {
       "id": 27,
@@ -40,6 +40,15 @@
         },
         {
           "type": "choice",
+          "option": "Update Task Details",
+          "scoreThreshold": null,
+          "probabilityThreshold": 0.8,
+          "confidenceThreshold": 0.4,
+          "resultTaskId": 335,
+          "appendState": false
+        },
+        {
+          "type": "choice",
           "option": "Archive Todo",
           "scoreThreshold": null,
           "probabilityThreshold": 0.8,
@@ -63,15 +72,6 @@
           "probabilityThreshold": 0.8,
           "confidenceThreshold": 0.4,
           "resultTaskId": 315,
-          "appendState": false
-        },
-        {
-          "type": "choice",
-          "option": "Update Task Details",
-          "scoreThreshold": null,
-          "probabilityThreshold": 0.8,
-          "confidenceThreshold": 0.4,
-          "resultTaskId": 324,
           "appendState": false
         }
       ],
@@ -464,6 +464,31 @@
       "userDecisionConfig": null,
       "taskResults": [],
       "userDecisionOptions": []
+    },
+    {
+      "id": 335,
+      "name": "find categories",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": 324,
+      "toolKey": "find_category",
+      "toolConfig": {
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": false,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": []
     }
   ],
   "decisions": [
@@ -498,5 +523,5 @@
   "subflowRefs": [],
   "description": "",
   "kind": "subflow",
-  "notes": "Added proper category support"
+  "notes": "Updated to categories into account"
 }
