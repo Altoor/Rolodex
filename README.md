@@ -193,8 +193,11 @@ To publish a change, edit or build the flow in a checkout, use **Admin →
 Standard flows → Publish version**, then commit the generated
 `standard-flows/<key>.json` and ship the image. Users can also export any
 subflow to a file and import it on another installation from the task queue
-toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
-format, versioning rules, and how to remove a standard.
+toolbar. Exports use a portable format where tasks and decisions are referenced
+by stable string keys (never database ids), and imports allocate fresh ids and
+recreate embedded decisions, so a file is safe to move between installations.
+See [`standard-flows/README.md`](standard-flows/README.md) for the file format,
+versioning rules, and how to remove a standard.
 
 Subflow deletion has two distinct contracts. **Dissolve** keeps the old
 behaviour: it removes the container and placements but returns the member tasks

@@ -34,7 +34,9 @@ export function mergeTasksIntoSubflowDefinition(
       .map((task) => (typeof task?.id === "number" ? task.id : null))
       .filter((id): id is number => id != null),
   );
-  const additions = tasks.filter((task) => !existingIds.has(task.id));
+  const additions = tasks.filter(
+    (task) => typeof task.id === "number" && !existingIds.has(task.id),
+  );
 
   if (additions.length === 0) return null;
 
