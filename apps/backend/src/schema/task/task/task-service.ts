@@ -15,6 +15,7 @@ import {
   loadVisibleTask,
   taskNotFound,
 } from "./task-visibility";
+import { syncResultBranchesForTask } from "./task-result-branch-sync-db";
 import { refreshTemplateDefinitionForTask } from "../subflow/template-tasks";
 
 /** Returns the provided value when defined, otherwise the stored fallback. */
@@ -85,6 +86,13 @@ export async function createTask(userId: number, input: CreateTaskInput) {
   );
 
   const [created] = await db.insert(tasks).values(task).returning();
+
+  // A decision task starts with one result branch per decision output, so the
+  // user can wire the branches on the canvas instead of adding them by hand.
+  if (created?.type === "decision" && created.decisionId != null) {
+    await syncResultBranchesForTask(created.decisionId, created.id);
+  }
+
   return created;
 }
 
@@ -185,6 +193,23 @@ export async function updateTask(userId: number, input: UpdateTaskInput) {
     .set(taskDto)
     .where(eq(tasks.id, input.id))
     .returning();
+
+  if (!updated) {
+    throw taskNotFound();
+  }
+
+  // Mirror the decision's outputs onto the task's result branches. This adds
+  // new options, removes branches for deleted options, and swaps the branch
+  // when the decision type changes. Leaving decision-task mode clears them.
+  const wasDecisionTask = task.type === "decision" && task.decisionId != null;
+  const isDecisionTask =
+    updated.type === "decision" && updated.decisionId != null;
+
+  if (isDecisionTask) {
+    await syncResultBranchesForTask(updated.decisionId, updated.id);
+  } else if (wasDecisionTask) {
+    await syncResultBranchesForTask(null, updated.id);
+  }
 
   // A task inside a reusable template is shared by every instance. Keep the
   // template snapshot in sync and mark a standard copy customized so the
