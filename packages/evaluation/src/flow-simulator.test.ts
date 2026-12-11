@@ -176,6 +176,14 @@ describe("interpolateEvalTemplate", () => {
     expect(interpolateEvalTemplate("{{input}}", "hello", [])).toBe("hello");
   });
 
+  it("resolves a todo override from initial tool state", () => {
+    expect(
+      interpolateEvalTemplate("{{todos.0.name}}", "hello", [
+        { todos: [{ name: "Buy milk" }] },
+      ]),
+    ).toBe("Buy milk");
+  });
+
   it("leaves missing paths visible", () => {
     expect(interpolateEvalTemplate("{{missing}}", "hello", [])).toBe(
       "{{missing}}",

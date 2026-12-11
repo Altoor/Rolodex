@@ -265,6 +265,17 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.evaluations.id,
       to: r.evalRuns.evaluationId,
     }),
+    attachments: r.many.evaluationAttachments({
+      from: r.evaluations.id,
+      to: r.evaluationAttachments.evaluationId,
+    }),
+  },
+
+  evaluationAttachments: {
+    evaluation: r.one.evaluations({
+      from: r.evaluationAttachments.evaluationId,
+      to: r.evaluations.id,
+    }),
   },
 
   evalRuns: {

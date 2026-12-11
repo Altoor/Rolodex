@@ -10,21 +10,40 @@ import {
 } from "@repo/queries/evaluations/evaluation-queries";
 import {
   CREATE_EVALUATION,
+  CREATE_EVALUATION_ATTACHMENT,
   DELETE_EVALUATION,
+  DELETE_EVALUATION_ATTACHMENT,
   RUN_ALL_EVALUATIONS,
   RUN_EVALUATION,
   SET_EVALUATION_AUTO_RUN,
   UPDATE_EVALUATION,
 } from "@repo/queries/evaluations/evaluation-mutations";
-import { Clock, Pencil, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import {
+  Clock,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
+import { cn } from "cn";
 import { AuthGate } from "../components/auth/auth-gate";
+import { useFileDrop } from "../components/files/use-file-drop";
 import { EmptyState } from "#components/feedback/empty-state";
 import { ErrorState } from "#components/feedback/error-state";
 import { LoadingState } from "#components/feedback/loading-state";
 import { PageContainer } from "#components/layout/page-container";
 import { PageHeader } from "#components/layout/page-header";
 import { ModelSelectField } from "#components/settings/molecules/model-select-field";
+import {
+  Accordion,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "#components/ui/accordion";
 import { Badge } from "#components/ui/badge";
 import { Button } from "#components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#components/ui/card";
@@ -57,6 +76,22 @@ import { Textarea } from "#components/ui/textarea";
 type TargetKind = "prompt" | "decision" | "flow";
 type AutoRunFrequency = "hourly" | "daily" | "weekly";
 
+interface AttachmentDraft {
+  id?: number;
+  name: string;
+  contentType: string;
+  size: number;
+  /** Present only until a new evaluation has been saved. */
+  content?: string;
+}
+
+interface TodoDraft {
+  name: string;
+  description: string;
+  done: boolean;
+  doByDate: string;
+}
+
 interface EvaluationFormState {
   id?: number;
   name: string;
@@ -67,6 +102,8 @@ interface EvaluationFormState {
   state: string;
   toolConfig: string;
   fileIds: number[];
+  attachments: AttachmentDraft[];
+  todos: TodoDraft[];
   expectedOutput: string;
   expectedContains: string;
   expectedFacts: string;
@@ -89,6 +126,8 @@ const EMPTY_FORM: EvaluationFormState = {
   state: "",
   toolConfig: "",
   fileIds: [],
+  attachments: [],
+  todos: [],
   expectedOutput: "",
   expectedContains: "",
   expectedFacts: "",
@@ -103,6 +142,7 @@ const EMPTY_FORM: EvaluationFormState = {
 };
 
 const NONE_MODEL = "__default__";
+const MAX_EVALUATION_FILE_BYTES = 1_000_000;
 
 const TARGET_KIND_LABEL: Record<TargetKind, string> = {
   prompt: "Prompt task",
@@ -172,6 +212,12 @@ function formatDateTime(value: unknown): string {
   return "—";
 }
 
+function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function buildExpected(form: EvaluationFormState): Record<string, unknown> {
   if (form.targetKind === "prompt") {
     const contains = lines(form.expectedContains);
@@ -226,6 +272,13 @@ function formFromEvaluation(evaluation: {
   state: string | null;
   toolConfig: unknown;
   fileIds: number[] | null;
+  todos?: unknown;
+  attachments?: Array<{
+    id: number | null;
+    name: string | null;
+    contentType: string | null;
+    size: number | null;
+  }> | null;
   expected: unknown;
   generationModel: string | null;
   decisionModel: string | null;
@@ -246,6 +299,39 @@ function formFromEvaluation(evaluation: {
     evaluation.targetKind === "prompt" || evaluation.targetKind === "decision"
       ? evaluation.targetKind
       : "flow";
+  const todos: TodoDraft[] = Array.isArray(evaluation.todos)
+    ? evaluation.todos.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const record = item as Record<string, unknown>;
+        const name = typeof record.name === "string" ? record.name : "";
+        if (!name.trim()) return [];
+        return [
+          {
+            name,
+            description:
+              typeof record.description === "string" ? record.description : "",
+            done: record.done === true,
+            doByDate:
+              typeof record.doByDate === "string"
+                ? record.doByDate.slice(0, 16)
+                : "",
+          },
+        ];
+      })
+    : [];
+  const attachments: AttachmentDraft[] = (evaluation.attachments ?? []).flatMap(
+    (attachment) =>
+      attachment?.name
+        ? [
+            {
+              id: attachment.id ?? undefined,
+              name: attachment.name,
+              contentType: attachment.contentType ?? "text/plain",
+              size: attachment.size ?? 0,
+            },
+          ]
+        : [],
+  );
 
   return {
     id: evaluation.id ?? undefined,
@@ -259,6 +345,8 @@ function formFromEvaluation(evaluation: {
       ? JSON.stringify(evaluation.toolConfig, null, 2)
       : "",
     fileIds: evaluation.fileIds ?? [],
+    attachments,
+    todos,
     expectedOutput: typeof expected.output === "string" ? expected.output : "",
     expectedContains: stringArray(expected.contains),
     expectedFacts: stringArray(expected.facts),
@@ -286,6 +374,7 @@ function EvaluationsPageContent() {
     data: evaluationsData,
     loading: evaluationsLoading,
     error: evaluationsError,
+    refetch: refetchEvaluations,
   } = useQuery(EVALUATIONS);
   const { data: targetsData } = useQuery(EVALUATION_TARGETS);
   const { data: filesData } = useQuery(EVALUATION_FILES);
@@ -303,6 +392,8 @@ function EvaluationsPageContent() {
   const [deleteEvaluation] = useMutation(DELETE_EVALUATION, {
     refetchQueries: [EVALUATIONS, EVALUATION_STATS],
   });
+  const [createAttachment] = useMutation(CREATE_EVALUATION_ATTACHMENT);
+  const [deleteAttachment] = useMutation(DELETE_EVALUATION_ATTACHMENT);
   const [setAutoRun] = useMutation(SET_EVALUATION_AUTO_RUN, {
     refetchQueries: [EVALUATIONS, EVALUATION_STATS],
   });
@@ -336,6 +427,7 @@ function EvaluationsPageContent() {
     }>;
   } | null>(null);
   const [batchErrors, setBatchErrors] = useState<string[]>([]);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
 
   const evaluations = evaluationsData?.evaluations ?? [];
   const targets = (targetsData?.evaluationTargets ?? []).flatMap((target) =>
@@ -427,6 +519,14 @@ function EvaluationsPageContent() {
       state: form.state,
       toolConfig: parsedConfig.value,
       fileIds: form.fileIds,
+      todos: form.todos
+        .filter((todo) => todo.name.trim())
+        .map((todo) => ({
+          name: todo.name.trim(),
+          description: todo.description.trim(),
+          done: todo.done,
+          doByDate: todo.doByDate.trim() || null,
+        })),
       expected,
       generationModel: form.generationModel.trim() || null,
       decisionModel: form.decisionModel.trim() || null,
@@ -435,11 +535,48 @@ function EvaluationsPageContent() {
     };
 
     try {
+      let evaluationId = form.id ?? null;
       if (form.id) {
         await updateEvaluation({ variables: { ...variables, id: form.id } });
       } else {
-        await createEvaluation({ variables });
+        const created = await createEvaluation({ variables });
+        evaluationId = created.data?.createEvaluation?.id ?? null;
       }
+
+      if (evaluationId != null) {
+        if (form.id == null) {
+          // Keep the id so a failed attachment can be retried as an edit
+          // instead of creating a duplicate evaluation.
+          setForm((current) => ({ ...current, id: evaluationId }));
+        }
+        for (const attachment of form.attachments) {
+          if (attachment.id != null || attachment.content == null) continue;
+          const createdResult = await createAttachment({
+            variables: {
+              evaluationId,
+              name: attachment.name,
+              content: attachment.content,
+              contentType: attachment.contentType,
+            },
+          });
+          const created = createdResult.data?.createEvaluationAttachment;
+          setForm((current) => ({
+            ...current,
+            attachments: current.attachments.map((item) =>
+              item === attachment
+                ? {
+                    id: created?.id ?? undefined,
+                    name: created?.name ?? attachment.name,
+                    contentType: created?.contentType ?? attachment.contentType,
+                    size: created?.size ?? attachment.size,
+                  }
+                : item,
+            ),
+          }));
+        }
+      }
+
+      await refetchEvaluations();
       setForm({ ...EMPTY_FORM });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -451,6 +588,96 @@ function EvaluationsPageContent() {
     try {
       await deleteEvaluation({ variables: { id } });
       if (form.id === id) setForm({ ...EMPTY_FORM });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function addFiles(selected: File[]) {
+    if (selected.length === 0) return;
+    setAttachmentBusy(true);
+    setActionError(null);
+    try {
+      for (const file of selected) {
+        if (file.size > MAX_EVALUATION_FILE_BYTES) {
+          throw new Error(
+            `"${file.name}" is larger than ${formatBytes(MAX_EVALUATION_FILE_BYTES)}.`,
+          );
+        }
+        const content = await file.text();
+        if (content.includes("\u0000")) {
+          throw new Error(`"${file.name}" is not a text file.`);
+        }
+        const contentType = file.type || "text/plain";
+
+        if (form.id != null) {
+          const result = await createAttachment({
+            variables: {
+              evaluationId: form.id,
+              name: file.name,
+              content,
+              contentType,
+            },
+          });
+          const created = result.data?.createEvaluationAttachment;
+          if (!created?.name) {
+            throw new Error("The server returned an incomplete attachment.");
+          }
+          setForm((current) => ({
+            ...current,
+            attachments: [
+              ...current.attachments,
+              {
+                id: created.id ?? undefined,
+                name: created.name ?? file.name,
+                contentType: created.contentType ?? contentType,
+                size: created.size ?? file.size,
+              },
+            ],
+          }));
+        } else {
+          setForm((current) => ({
+            ...current,
+            attachments: [
+              ...current.attachments,
+              {
+                name: file.name,
+                contentType,
+                size: file.size,
+                content,
+              },
+            ],
+          }));
+        }
+      }
+
+      if (form.id != null) await refetchEvaluations();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAttachmentBusy(false);
+    }
+  }
+
+  async function removeAttachment(attachment: AttachmentDraft) {
+    setActionError(null);
+    if (attachment.id == null) {
+      setForm((current) => ({
+        ...current,
+        attachments: current.attachments.filter((item) => item !== attachment),
+      }));
+      return;
+    }
+
+    try {
+      await deleteAttachment({ variables: { id: attachment.id } });
+      setForm((current) => ({
+        ...current,
+        attachments: current.attachments.filter(
+          (item) => item.id !== attachment.id,
+        ),
+      }));
+      await refetchEvaluations();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     }
@@ -693,8 +920,11 @@ function EvaluationsPageContent() {
             modelNames={modelNames}
             selectedTargetOptions={selectedTarget?.options ?? null}
             saving={creating || updating}
+            attachmentBusy={attachmentBusy}
             error={formError}
             onChange={update}
+            onAddFiles={addFiles}
+            onRemoveAttachment={removeAttachment}
             onSubmit={save}
             onCancel={() => setForm({ ...EMPTY_FORM })}
           />
@@ -934,8 +1164,11 @@ function EvaluationForm({
   modelNames,
   selectedTargetOptions,
   saving,
+  attachmentBusy,
   error,
   onChange,
+  onAddFiles,
+  onRemoveAttachment,
   onSubmit,
   onCancel,
 }: {
@@ -956,15 +1189,32 @@ function EvaluationForm({
   modelNames: string[];
   selectedTargetOptions: string[] | null;
   saving: boolean;
+  attachmentBusy: boolean;
   error: string | null;
   onChange: <K extends keyof EvaluationFormState>(
     key: K,
     value: EvaluationFormState[K],
   ) => void;
+  onAddFiles: (files: File[]) => void;
+  onRemoveAttachment: (attachment: AttachmentDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
 }) {
   const modelOptions = modelNames.map((name) => ({ name }));
+  const { dragging, dropProps } = useFileDrop({
+    disabled: attachmentBusy,
+    onFiles: onAddFiles,
+    onDirectory: () => undefined,
+  });
+
+  function updateTodo(index: number, patch: Partial<TodoDraft>) {
+    onChange(
+      "todos",
+      form.todos.map((todo, todoIndex) =>
+        todoIndex === index ? { ...todo, ...patch } : todo,
+      ),
+    );
+  }
 
   return (
     <Card>
@@ -1068,57 +1318,268 @@ function EvaluationForm({
             />
           </Field>
 
-          <Field>
-            <FieldLabel htmlFor="evaluation-tool-config">
-              Tool config override (JSON)
-            </FieldLabel>
-            <Textarea
-              id="evaluation-tool-config"
-              value={form.toolConfig}
-              onChange={(event) => onChange("toolConfig", event.target.value)}
-              placeholder={'{"system": "Be concise."}'}
-              rows={3}
-              className="font-mono text-xs"
-            />
-            <FieldDescription>
-              Prompt targets merge this into the prompt tool config. Flow
-              targets merge it into the first task.
-            </FieldDescription>
-          </Field>
+          <Accordion>
+            <AccordionItem value="files">
+              <AccordionTrigger>
+                <span className="flex items-center gap-2">
+                  Files added to tool state
+                  <Badge variant="secondary">
+                    {form.attachments.length + form.fileIds.length}
+                  </Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionPanel className="flex flex-col gap-3 pb-3">
+                <div
+                  {...dropProps}
+                  className={cn(
+                    "flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-4 text-center transition-colors",
+                    dragging && "border-primary bg-primary/5",
+                    attachmentBusy && "opacity-60",
+                  )}
+                >
+                  {attachmentBusy ? (
+                    <Spinner />
+                  ) : (
+                    <Upload className="size-5 text-muted-foreground" />
+                  )}
+                  <p className="text-sm font-medium">
+                    {attachmentBusy
+                      ? "Uploading…"
+                      : dragging
+                        ? "Drop to attach"
+                        : "Drop text files here"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Stored with this evaluation, not in the shared Files tree.
+                    They are removed with the evaluation.
+                  </p>
+                  <label className="cursor-pointer text-xs font-medium underline underline-offset-4">
+                    Choose files
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(event) => {
+                        const selected = Array.from(event.target.files ?? []);
+                        event.target.value = "";
+                        onAddFiles(selected);
+                      }}
+                    />
+                  </label>
+                </div>
 
-          <Field>
-            <FieldLabel>Files added to tool state</FieldLabel>
-            {files.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No readable files available. Add a plaintext file in Files
-                first.
-              </p>
-            ) : (
-              <div className="grid max-h-40 gap-2 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
-                {files.map((file) => (
-                  <CheckboxField
-                    key={file.id}
-                    label={file.name}
-                    description={file.path}
-                    checked={form.fileIds.includes(file.id)}
-                    onCheckedChange={(checked) =>
-                      onChange(
-                        "fileIds",
-                        checked
-                          ? [...form.fileIds, file.id]
-                          : form.fileIds.filter((id) => id !== file.id),
-                      )
-                    }
-                  />
+                {form.attachments.length > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    {form.attachments.map((attachment, index) => (
+                      <div
+                        key={
+                          attachment.id ?? `pending-${index}-${attachment.name}`
+                        }
+                        className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm">{attachment.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {attachment.id == null ? "New" : "Saved"} ·{" "}
+                            {formatBytes(attachment.size)}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onRemoveAttachment(attachment)}
+                          aria-label={`Remove ${attachment.name}`}
+                        >
+                          <X />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Or select an existing Files entry
+                  </p>
+                  {files.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No readable text files are available.
+                    </p>
+                  ) : (
+                    <div className="grid max-h-40 gap-2 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
+                      {files.map((file) => (
+                        <CheckboxField
+                          key={file.id}
+                          label={file.name}
+                          description={file.path}
+                          checked={form.fileIds.includes(file.id)}
+                          onCheckedChange={(checked) =>
+                            onChange(
+                              "fileIds",
+                              checked
+                                ? [...form.fileIds, file.id]
+                                : form.fileIds.filter((id) => id !== file.id),
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <FieldDescription>
+                  Files are exposed to templates as{" "}
+                  <code>{"{{files.0.text}}"}</code> and{" "}
+                  <code>{"{{files.0.name}}"}</code>.
+                </FieldDescription>
+              </AccordionPanel>
+            </AccordionItem>
+
+            <AccordionItem value="tool-config">
+              <AccordionTrigger>
+                <span className="flex items-center gap-2">
+                  Tool config override
+                  <Badge variant="secondary">
+                    {form.toolConfig.trim() ? "custom" : "none"}
+                  </Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionPanel className="flex flex-col gap-2 pb-3">
+                <Textarea
+                  id="evaluation-tool-config"
+                  value={form.toolConfig}
+                  onChange={(event) =>
+                    onChange("toolConfig", event.target.value)
+                  }
+                  placeholder={'{"system": "Be concise."}'}
+                  rows={3}
+                  className="font-mono text-xs"
+                />
+                <FieldDescription>
+                  Prompt targets merge this into the prompt tool config. Flow
+                  targets merge it into the first task.
+                </FieldDescription>
+              </AccordionPanel>
+            </AccordionItem>
+
+            <AccordionItem value="todos">
+              <AccordionTrigger>
+                <span className="flex items-center gap-2">
+                  Todo override
+                  <Badge variant="secondary">{form.todos.length}</Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionPanel className="flex flex-col gap-3 pb-3">
+                <p className="text-xs text-muted-foreground">
+                  These todos are added to the initial state as{" "}
+                  <code>{"{{todos}}"}</code>. Use{" "}
+                  <code>{"{{todos.0.name}}"}</code> in a template.
+                </p>
+                {form.todos.map((todo, index) => (
+                  <div
+                    key={index}
+                    className="flex flex-col gap-2 rounded-md border p-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={todo.name}
+                        onChange={(event) =>
+                          updateTodo(index, { name: event.target.value })
+                        }
+                        placeholder="Todo name"
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          onChange(
+                            "todos",
+                            form.todos.filter(
+                              (_item, todoIndex) => todoIndex !== index,
+                            ),
+                          )
+                        }
+                        aria-label="Remove todo"
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                    <Input
+                      value={todo.description}
+                      onChange={(event) =>
+                        updateTodo(index, {
+                          description: event.target.value,
+                        })
+                      }
+                      placeholder="Description (optional)"
+                    />
+                    <div className="flex flex-wrap items-center gap-3">
+                      <CheckboxField
+                        label="Done"
+                        checked={todo.done}
+                        onCheckedChange={(done) => updateTodo(index, { done })}
+                      />
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        Due
+                        <Input
+                          type="datetime-local"
+                          value={todo.doByDate}
+                          onChange={(event) =>
+                            updateTodo(index, { doByDate: event.target.value })
+                          }
+                          className="w-auto"
+                        />
+                      </label>
+                    </div>
+                  </div>
                 ))}
-              </div>
-            )}
-            <FieldDescription>
-              Files are exposed to templates as{" "}
-              <code>{"{{files.0.text}}"}</code> and{" "}
-              <code>{"{{files.0.name}}"}</code>.
-            </FieldDescription>
-          </Field>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    onChange("todos", [
+                      ...form.todos,
+                      {
+                        name: "",
+                        description: "",
+                        done: false,
+                        doByDate: "",
+                      },
+                    ])
+                  }
+                >
+                  <Plus />
+                  Add todo
+                </Button>
+              </AccordionPanel>
+            </AccordionItem>
+
+            {form.targetKind === "flow" ? (
+              <AccordionItem value="expected-tool-calls">
+                <AccordionTrigger>
+                  <span className="flex items-center gap-2">
+                    Expected tool calls, in order
+                    <Badge variant="secondary">
+                      {commaList(form.expectedToolCalls).length}
+                    </Badge>
+                  </span>
+                </AccordionTrigger>
+                <AccordionPanel className="flex flex-col gap-2 pb-3">
+                  <Textarea
+                    id="expected-tool-calls"
+                    value={form.expectedToolCalls}
+                    onChange={(event) =>
+                      onChange("expectedToolCalls", event.target.value)
+                    }
+                    placeholder="One per line, e.g. prompt"
+                    rows={2}
+                  />
+                  <FieldDescription>
+                    Leave empty if call order is not part of the check.
+                  </FieldDescription>
+                </AccordionPanel>
+              </AccordionItem>
+            ) : null}
+          </Accordion>
 
           {form.targetKind === "prompt" ? (
             <div className="grid gap-3">
@@ -1193,20 +1654,6 @@ function EvaluationForm({
 
           {form.targetKind === "flow" ? (
             <div className="grid gap-3">
-              <Field>
-                <FieldLabel htmlFor="expected-tool-calls">
-                  Expected tool calls, in order
-                </FieldLabel>
-                <Textarea
-                  id="expected-tool-calls"
-                  value={form.expectedToolCalls}
-                  onChange={(event) =>
-                    onChange("expectedToolCalls", event.target.value)
-                  }
-                  placeholder="One per line, e.g. prompt"
-                  rows={2}
-                />
-              </Field>
               <Field>
                 <FieldLabel htmlFor="expected-goal">
                   Goal for the judge

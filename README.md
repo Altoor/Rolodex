@@ -214,7 +214,10 @@ Advanced > Evaluations lists saved checks and creates new ones from **existing**
 prompt tasks, decisions, or standard flows. A saved evaluation stores:
 
 - the target key (and flow version, when relevant),
-- an input state, optional tool-config overrides, and selected files,
+- an input state, optional tool-config overrides, selected files, and a todo
+  override,
+- drag-and-drop text files stored with the evaluation (not in the shared Files
+  tree) and removed with it,
 - the expected output/option/tool calls/goal,
 - generation, decision, and dedicated judge models,
 - an optional pass threshold.
@@ -223,7 +226,8 @@ prompt tasks, decisions, or standard flows. A saved evaluation stores:
 **Dry run** uses deterministic fixtures and the heuristic judge. The page also
 shows run statistics and recent results. Auto-run is opt-in per evaluation and
 defaults to off, so no machine starts a nightly model workload on its own. Files
-are exposed to templates as `{{files.0.text}}` and `{{files.0.name}}`.
+are exposed to templates as `{{files.0.text}}` and `{{files.0.name}}`. Todos are
+exposed as `{{todos}}` and `{{todos.0.name}}`.
 
 ## Parallel task execution
 

@@ -11,6 +11,7 @@ export const CREATE_EVALUATION = gql(/* GraphQL */ `
     $state: String
     $toolConfig: JSON
     $fileIds: [Int!]
+    $todos: JSON
     $expected: JSON
     $generationModel: String
     $decisionModel: String
@@ -31,6 +32,7 @@ export const CREATE_EVALUATION = gql(/* GraphQL */ `
       state: $state
       toolConfig: $toolConfig
       fileIds: $fileIds
+      todos: $todos
       expected: $expected
       generationModel: $generationModel
       decisionModel: $decisionModel
@@ -58,6 +60,7 @@ export const UPDATE_EVALUATION = gql(/* GraphQL */ `
     $state: String
     $toolConfig: JSON
     $fileIds: [Int!]
+    $todos: JSON
     $expected: JSON
     $generationModel: String
     $decisionModel: String
@@ -79,6 +82,7 @@ export const UPDATE_EVALUATION = gql(/* GraphQL */ `
       state: $state
       toolConfig: $toolConfig
       fileIds: $fileIds
+      todos: $todos
       expected: $expected
       generationModel: $generationModel
       decisionModel: $decisionModel
@@ -97,6 +101,34 @@ export const UPDATE_EVALUATION = gql(/* GraphQL */ `
 export const DELETE_EVALUATION = gql(/* GraphQL */ `
   mutation DeleteEvaluation($id: Int!) {
     deleteEvaluation(id: $id)
+  }
+`);
+
+export const CREATE_EVALUATION_ATTACHMENT = gql(/* GraphQL */ `
+  mutation CreateEvaluationAttachment(
+    $evaluationId: Int!
+    $name: String!
+    $content: String!
+    $contentType: String
+  ) {
+    createEvaluationAttachment(
+      evaluationId: $evaluationId
+      name: $name
+      content: $content
+      contentType: $contentType
+    ) {
+      id
+      name
+      contentType
+      size
+      createdAt
+    }
+  }
+`);
+
+export const DELETE_EVALUATION_ATTACHMENT = gql(/* GraphQL */ `
+  mutation DeleteEvaluationAttachment($id: Int!) {
+    deleteEvaluationAttachment(id: $id)
   }
 `);
 

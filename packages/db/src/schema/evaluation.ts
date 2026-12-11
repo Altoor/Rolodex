@@ -72,6 +72,10 @@ export const evaluations = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::integer[]`),
+    /** Inline todos materialized as `{ todos: [...] }` for the evaluation. */
+    todos: json("todos")
+      .notNull()
+      .default(sql`'[]'::json`),
     /** Expected output: PromptExpected, DecisionExpected, or FlowExpected. */
     expected: json("expected")
       .notNull()
@@ -107,6 +111,34 @@ export const evaluations = pgTable(
     index("evaluations_due_idx")
       .on(table.autoRunNextAt)
       .where(sql`"autoRunEnabled" = true`),
+  ],
+);
+
+/**
+ * A text file owned by one saved evaluation. Attachments live with the
+ * evaluation instead of the shared Files tree, so dropping a file onto the
+ * evaluations page never pollutes `files/`. Deleting the evaluation cascades.
+ */
+export const evaluationAttachments = pgTable(
+  "evaluationAttachments",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    evaluationId: integer("evaluationId")
+      .notNull()
+      .references(() => evaluations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    contentType: text("contentType").notNull().default("text/plain"),
+    size: integer("size").notNull().default(0),
+    content: text("content").notNull(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("evaluation_attachments_evaluation_idx").on(
+      table.evaluationId,
+      table.createdAt,
+    ),
   ],
 );
 

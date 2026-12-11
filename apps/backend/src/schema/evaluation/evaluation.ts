@@ -1,9 +1,11 @@
 import { builder } from "../builder";
 import {
   getRunById,
+  listEvaluationAttachmentSummaries,
   listEvaluationRunCases,
   type EvalCaseResultRow,
   type EvalRunRow,
+  type EvaluationAttachmentSummary,
   type EvaluationFileOption,
   type EvaluationRow,
   type EvaluationStats,
@@ -107,6 +109,20 @@ export const EvaluationRunRef = builder
     }),
   });
 
+export const EvaluationAttachmentRef = builder
+  .objectRef<EvaluationAttachmentSummary>("EvaluationAttachment")
+  .implement({
+    description:
+      "A text file stored with one evaluation instead of the shared Files tree.",
+    fields: (t) => ({
+      id: t.exposeInt("id"),
+      name: t.exposeString("name"),
+      contentType: t.exposeString("contentType"),
+      size: t.exposeInt("size"),
+      createdAt: t.expose("createdAt", { type: "DateTime" }),
+    }),
+  });
+
 export const EvaluationRef = builder
   .objectRef<EvaluationRow>("Evaluation")
   .implement({
@@ -127,6 +143,15 @@ export const EvaluationRef = builder
         resolve: (row) => row.toolConfig ?? null,
       }),
       fileIds: t.exposeIntList("fileIds"),
+      todos: t.field({
+        type: "JSON",
+        nullable: false,
+        resolve: (row) => row.todos ?? [],
+      }),
+      attachments: t.field({
+        type: [EvaluationAttachmentRef],
+        resolve: (row) => listEvaluationAttachmentSummaries(row.id),
+      }),
       expected: t.field({
         type: "JSON",
         nullable: false,

@@ -2,7 +2,9 @@ import { builder } from "../builder";
 import { requireUserId } from "../auth";
 import {
   createEvaluation,
+  createEvaluationAttachment,
   deleteEvaluation,
+  deleteEvaluationAttachment,
   getEvaluation,
   listEvaluations,
   setEvaluationAutoRun,
@@ -11,6 +13,7 @@ import {
 } from "./evaluation-service";
 import { executeEvaluation, type EvaluationRunMode } from "./evaluation-runner";
 import {
+  EvaluationAttachmentRef,
   EvaluationBatchRunRef,
   EvaluationRef,
   EvaluationRunRef,
@@ -34,6 +37,7 @@ builder.mutationType({
         state: t.arg.string(),
         toolConfig: t.arg({ type: "JSON" }),
         fileIds: t.arg.intList(),
+        todos: t.arg({ type: "JSON" }),
         expected: t.arg({ type: "JSON" }),
         generationModel: t.arg.string(),
         decisionModel: t.arg.string(),
@@ -63,6 +67,7 @@ builder.mutationType({
         state: t.arg.string(),
         toolConfig: t.arg({ type: "JSON" }),
         fileIds: t.arg.intList(),
+        todos: t.arg({ type: "JSON" }),
         expected: t.arg({ type: "JSON" }),
         generationModel: t.arg.string(),
         decisionModel: t.arg.string(),
@@ -85,6 +90,33 @@ builder.mutationType({
       resolve: async (_root, { id }, ctx) => {
         const userId = requireUserId(ctx);
         return deleteEvaluation(userId, id);
+      },
+    }),
+
+    createEvaluationAttachment: t.field({
+      type: EvaluationAttachmentRef,
+      args: {
+        evaluationId: t.arg.int({ required: true }),
+        name: t.arg.string({ required: true }),
+        content: t.arg.string({ required: true }),
+        contentType: t.arg.string(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return createEvaluationAttachment(userId, args.evaluationId, {
+          name: args.name,
+          content: args.content,
+          contentType: args.contentType,
+        });
+      },
+    }),
+
+    deleteEvaluationAttachment: t.field({
+      type: "Boolean",
+      args: { id: t.arg.int({ required: true }) },
+      resolve: async (_root, { id }, ctx) => {
+        const userId = requireUserId(ctx);
+        return deleteEvaluationAttachment(userId, id);
       },
     }),
 

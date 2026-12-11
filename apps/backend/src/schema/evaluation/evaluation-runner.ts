@@ -32,6 +32,7 @@ import {
   type FlowDefinition,
 } from "@repo/evaluation";
 import type { EvaluationRow, EvalRunRow } from "./evaluation-service";
+import { listEvaluationAttachments } from "./evaluation-service";
 import {
   getFileEntryForApi,
   getFileTextForApi,
@@ -147,9 +148,8 @@ async function loadPromptTarget(
 async function loadFileToolState(
   userId: number,
   fileIds: number[],
+  evaluationId: number,
 ): Promise<Record<string, unknown>[]> {
-  if (fileIds.length === 0) return [];
-
   const files: Record<string, unknown>[] = [];
   for (const id of fileIds) {
     const row = await getFileEntryForApi(id, userId);
@@ -165,7 +165,28 @@ async function loadFileToolState(
       text,
     });
   }
-  return [{ files }];
+
+  // Evaluation-owned uploads live in `evaluationAttachments`, not `files/`.
+  const attachments = await listEvaluationAttachments(evaluationId);
+  for (const attachment of attachments) {
+    files.push({
+      id: `evaluation-${evaluationId}-${attachment.id}`,
+      name: attachment.name,
+      path: `evaluations/${evaluationId}/${attachment.name}`,
+      fileType: "plaintext",
+      text: attachment.content,
+    });
+  }
+
+  return files.length > 0 ? [{ files }] : [];
+}
+
+/** The todo override is exposed as `{ todos: [...] }` in the initial state. */
+function todoToolState(
+  evaluation: EvaluationRow,
+): Record<string, unknown> | null {
+  const todos = Array.isArray(evaluation.todos) ? evaluation.todos : [];
+  return todos.length > 0 ? { todos } : null;
 }
 
 function applyToolConfigToFlow(
@@ -336,10 +357,16 @@ export async function executeEvaluation(
             asRecord(evaluation.toolConfig),
           )
         : null;
-    const toolState = await loadFileToolState(
+    const fileState = await loadFileToolState(
       evaluation.authorId,
       evaluation.fileIds ?? [],
+      evaluation.id,
     );
+    const todoState = todoToolState(evaluation);
+    const toolState =
+      fileState.length > 0 || todoState
+        ? [{ ...(fileState[0] ?? {}), ...(todoState ?? {}) }]
+        : [];
     const dataset = buildDataset(evaluation, prompt);
     const executor = await buildExecutor({
       evaluation,

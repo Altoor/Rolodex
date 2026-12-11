@@ -5,6 +5,7 @@ import {
   decisions as decisionsTable,
   evalCaseResults,
   evalRuns,
+  evaluationAttachments,
   evaluations,
   standardFlows,
   standardFlowVersions,
@@ -16,6 +17,11 @@ import { getCatalogFlows } from "../task/standardFlow/catalog-store";
 export type EvaluationRow = typeof evaluations.$inferSelect;
 export type EvalRunRow = typeof evalRuns.$inferSelect;
 export type EvalCaseResultRow = typeof evalCaseResults.$inferSelect;
+export type EvaluationAttachmentRow = typeof evaluationAttachments.$inferSelect;
+export type EvaluationAttachmentSummary = Omit<
+  EvaluationAttachmentRow,
+  "content"
+>;
 
 export type EvaluationTargetKind = "prompt" | "decision" | "flow";
 export type EvaluationAutoRunFrequency = "hourly" | "daily" | "weekly";
@@ -30,6 +36,7 @@ export interface EvaluationInput {
   state?: string | null;
   toolConfig?: unknown;
   fileIds?: number[] | null;
+  todos?: unknown;
   expected?: unknown;
   generationModel?: string | null;
   decisionModel?: string | null;
@@ -202,6 +209,34 @@ function normalizeFileIds(value: number[] | null | undefined): number[] {
   ];
 }
 
+const MAX_TODO_OVERRIDES = 100;
+
+function normalizeTodos(value: unknown): Record<string, unknown>[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) badInput("todos must be a list");
+
+  return value.slice(0, MAX_TODO_OVERRIDES).flatMap((item) => {
+    const record = asRecord(item);
+    if (!record) return [];
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    if (!name) return [];
+    const description =
+      typeof record.description === "string" ? record.description.trim() : "";
+    const doByDate =
+      typeof record.doByDate === "string" && record.doByDate.trim()
+        ? record.doByDate.trim()
+        : null;
+    return [
+      {
+        name,
+        description,
+        done: record.done === true,
+        doByDate,
+      },
+    ];
+  });
+}
+
 function computeAutoRunNextAt(input: {
   enabled: boolean;
   frequency: EvaluationAutoRunFrequency;
@@ -252,6 +287,7 @@ function buildValues(
     state: input.state ?? "",
     toolConfig: input.toolConfig ?? null,
     fileIds: normalizeFileIds(input.fileIds),
+    todos: normalizeTodos(input.todos),
     expected: input.expected ?? {},
     generationModel: input.generationModel?.trim() ?? "",
     decisionModel: input.decisionModel?.trim() ?? "",
@@ -331,6 +367,7 @@ export async function updateEvaluation(
       autoRunFrequency: input.autoRunFrequency ?? existing.autoRunFrequency,
       autoRunHour: input.autoRunHour ?? existing.autoRunHour,
       autoRunWeekday: input.autoRunWeekday ?? existing.autoRunWeekday,
+      todos: input.todos ?? existing.todos,
     },
     resolved,
   );
@@ -353,6 +390,98 @@ export async function deleteEvaluation(
     .delete(evaluations)
     .where(and(eq(evaluations.id, id), eq(evaluations.authorId, userId)))
     .returning({ id: evaluations.id });
+  return Boolean(deleted);
+}
+
+const MAX_ATTACHMENT_BYTES = 1_000_000;
+const MAX_ATTACHMENTS_PER_EVALUATION = 20;
+
+/** Text files owned by an evaluation, separate from the shared Files tree. */
+export async function listEvaluationAttachments(
+  evaluationId: number,
+): Promise<EvaluationAttachmentRow[]> {
+  return db
+    .select()
+    .from(evaluationAttachments)
+    .where(eq(evaluationAttachments.evaluationId, evaluationId))
+    .orderBy(evaluationAttachments.createdAt, evaluationAttachments.id);
+}
+
+/** Metadata for list/detail views; never loads file contents. */
+export async function listEvaluationAttachmentSummaries(
+  evaluationId: number,
+): Promise<EvaluationAttachmentSummary[]> {
+  return db
+    .select({
+      id: evaluationAttachments.id,
+      evaluationId: evaluationAttachments.evaluationId,
+      name: evaluationAttachments.name,
+      contentType: evaluationAttachments.contentType,
+      size: evaluationAttachments.size,
+      createdAt: evaluationAttachments.createdAt,
+    })
+    .from(evaluationAttachments)
+    .where(eq(evaluationAttachments.evaluationId, evaluationId))
+    .orderBy(evaluationAttachments.createdAt, evaluationAttachments.id);
+}
+
+export async function createEvaluationAttachment(
+  userId: number,
+  evaluationId: number,
+  input: { name: string; content: string; contentType?: string | null },
+): Promise<EvaluationAttachmentRow> {
+  const evaluation = await getEvaluation(userId, evaluationId);
+  if (!evaluation) badInput("evaluation not found");
+
+  const name = requiredText(input.name, "name");
+  const content = input.content ?? "";
+  const size = Buffer.byteLength(content, "utf8");
+  if (size > MAX_ATTACHMENT_BYTES) {
+    badInput(
+      `"${name}" is ${size} bytes; evaluation files are limited to ${MAX_ATTACHMENT_BYTES}`,
+    );
+  }
+
+  const [existing] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(evaluationAttachments)
+    .where(eq(evaluationAttachments.evaluationId, evaluationId));
+  if (Number(existing?.count ?? 0) >= MAX_ATTACHMENTS_PER_EVALUATION) {
+    badInput(
+      `an evaluation can hold at most ${MAX_ATTACHMENTS_PER_EVALUATION} files`,
+    );
+  }
+
+  const contentType = input.contentType?.trim() || "text/plain";
+  const [row] = await db
+    .insert(evaluationAttachments)
+    .values({ evaluationId, name, content, contentType, size })
+    .returning();
+  if (!row) throw new Error("failed to create evaluation attachment");
+  return row;
+}
+
+export async function deleteEvaluationAttachment(
+  userId: number,
+  id: number,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: evaluationAttachments.id })
+    .from(evaluationAttachments)
+    .innerJoin(
+      evaluations,
+      eq(evaluationAttachments.evaluationId, evaluations.id),
+    )
+    .where(
+      and(eq(evaluationAttachments.id, id), eq(evaluations.authorId, userId)),
+    )
+    .limit(1);
+  if (!row) return false;
+
+  const [deleted] = await db
+    .delete(evaluationAttachments)
+    .where(eq(evaluationAttachments.id, id))
+    .returning({ id: evaluationAttachments.id });
   return Boolean(deleted);
 }
 

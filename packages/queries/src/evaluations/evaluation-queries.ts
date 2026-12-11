@@ -12,6 +12,14 @@ export const EVALUATION_FIELDS = gql(/* GraphQL */ `
     state
     toolConfig
     fileIds
+    todos
+    attachments {
+      id
+      name
+      contentType
+      size
+      createdAt
+    }
     expected
     generationModel
     decisionModel
