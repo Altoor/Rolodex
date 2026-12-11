@@ -95,12 +95,20 @@ export function standardFileToContent(
   const maxDepth =
     typeof file.maxDepth === "number" && file.maxDepth > 0 ? file.maxDepth : 5;
 
+  // Read mappings from the normalized definition so portable key references
+  // become the numeric slots the runtime stores and executes.
+  const definition = definitionFromFile(file);
+
   return {
     key: contentKey,
     name: file.name?.trim() || contentKey,
-    definition: definitionFromFile(file),
-    inputMappings: file.inputMappings ?? [],
-    outputMappings: file.outputMappings ?? [],
+    definition,
+    inputMappings: Array.isArray(definition.inputMappings)
+      ? definition.inputMappings
+      : [],
+    outputMappings: Array.isArray(definition.outputMappings)
+      ? definition.outputMappings
+      : [],
     maxDepth,
   };
 }

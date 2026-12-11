@@ -150,6 +150,26 @@ describe("standard flow files", () => {
     }
   });
 
+  it("normalizes key-based mappings to internal slots", () => {
+    const baseTask = sampleFile().tasks[0] as unknown as Record<
+      string,
+      unknown
+    >;
+    const { id: _id, ...rest } = baseTask;
+    const file = sampleFile({
+      version: 2,
+      tasks: [
+        { ...rest, key: "start", slot: 7 },
+      ] as unknown as SubflowDefinitionFile["tasks"],
+      inputMappings: [{ subflowTaskId: "start" }],
+      outputMappings: [{ subflowTaskId: "start" }],
+    });
+
+    const content = standardFileToContent(file);
+    expect(content.inputMappings).toEqual([{ subflowTaskId: 7 }]);
+    expect(content.outputMappings).toEqual([{ subflowTaskId: 7 }]);
+  });
+
   it("keeps entry and exit metadata when reading a file", async () => {
     const file = sampleFile({
       entryTaskId: 1,

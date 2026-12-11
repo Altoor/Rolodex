@@ -1,5 +1,7 @@
+import { normalizeFileDefinition } from "./normalize";
+
 export const FORMAT = "rolodex-subflow";
-export const VERSION = 1;
+export const VERSION = 2;
 
 /** Stable reference to another subflow by catalog key, never by database id. */
 export interface SubflowReference {
@@ -13,6 +15,9 @@ export interface SubflowReference {
  * optional fields are only meaningful for standard files; user exports leave
  * them out.
  */
+/** A reference in a portable file: a v2 key, a legacy id, or a slot. */
+export type SubflowRef = number | string | null;
+
 export interface SubflowDefinitionFile {
   format: typeof FORMAT;
   version: number;
@@ -34,7 +39,12 @@ export interface SubflowDefinitionFile {
   tasks: SubflowTask[];
   /** Optional decisions referenced by the nested tasks. */
   decisions?: Array<{
-    id: number;
+    /** Portable identity (v2). */
+    key?: string;
+    /** Local template slot (v2). Never a database id. */
+    slot?: number;
+    /** Legacy identity (v1). */
+    id?: number;
     name: string;
     type: string;
     decisionPremise: string;
@@ -44,14 +54,14 @@ export interface SubflowDefinitionFile {
   }>;
   /** Input mappings: which parent task connects to which subflow task. */
   inputMappings?: Array<{
-    subflowTaskId: number;
+    subflowTaskId: SubflowRef;
     sourceTaskId?: number;
     sourceKind?: string;
     sourceHandle?: string;
   }>;
   /** Output mappings: which subflow task connects to which parent task. */
   outputMappings?: Array<{
-    subflowTaskId: number;
+    subflowTaskId: SubflowRef;
     targetTaskId?: number;
     targetField?: string;
     targetHandle?: string;
@@ -59,7 +69,7 @@ export interface SubflowDefinitionFile {
   /** Maximum nesting depth when this flow is used as a subflow. */
   maxDepth?: number;
   /** Explicit entry task for the subflow, when one is configured. */
-  entryTaskId?: number | null;
+  entryTaskId?: SubflowRef;
   /** Optional label for the entry point. */
   entryName?: string;
   /** Named exit points, including the template task each one follows. */
@@ -72,23 +82,28 @@ export interface SubflowExitDefinition {
   id: string;
   name: string;
   /** Task inside the definition whose output feeds this exit. */
-  sourceTaskId: number;
+  sourceTaskId: SubflowRef;
   sourceHandle?: string | null;
 }
 
 /** A task as it appears inside a subflow definition. */
 export interface SubflowTask {
-  id: number;
+  /** Portable identity (v2). */
+  key?: string;
+  /** Local template slot (v2). Never a database id. */
+  slot?: number;
+  /** Legacy identity (v1). Omitted from v2 exports. */
+  id?: number;
   name: string;
   type: string;
-  decisionId: number | null;
-  fallbackTaskId: number | null;
+  decisionId: SubflowRef;
+  fallbackTaskId: SubflowRef;
   toolKey: string | null;
   toolConfig: unknown;
   toolOutputType: string;
-  onTrueTaskId: number | null;
-  onFalseTaskId: number | null;
-  joinTaskId: number | null;
+  onTrueTaskId: SubflowRef;
+  onFalseTaskId: SubflowRef;
+  joinTaskId: SubflowRef;
   model: string | null;
   decisionModel: string | null;
   decisionStateConfig: unknown;
@@ -106,7 +121,7 @@ export interface SubflowTask {
     scoreThreshold: number | null;
     probabilityThreshold: number | null;
     confidenceThreshold: number | null;
-    resultTaskId: number | null;
+    resultTaskId: SubflowRef;
     appendState: boolean;
   }>;
   userDecisionOptions: Array<{
@@ -118,7 +133,7 @@ export interface SubflowTask {
     labelPath: string | null;
     descriptionPath: string | null;
     valuePath: string | null;
-    resultTaskId: number | null;
+    resultTaskId: SubflowRef;
     appendState: boolean;
     sortOrder: number;
   }>;
@@ -160,28 +175,7 @@ export function isSubflowDefinition(data: unknown): boolean {
 export function definitionFromFile(
   file: SubflowDefinitionFile,
 ): Record<string, unknown> {
-  const definition: Record<string, unknown> = {
-    format: "rolodex-tasks",
-    version: 1,
-    tasks: file.tasks ?? [],
-    decisions: file.decisions ?? [],
-  };
-
-  if (Array.isArray(file.subflowRefs) && file.subflowRefs.length > 0) {
-    definition.subflowRefs = file.subflowRefs;
-  }
-
-  if (typeof file.entryTaskId === "number") {
-    definition.entryTaskId = file.entryTaskId;
-  }
-  if (typeof file.entryName === "string" && file.entryName.trim()) {
-    definition.entryName = file.entryName.trim();
-  }
-  if (Array.isArray(file.exits) && file.exits.length > 0) {
-    definition.exits = file.exits;
-  }
-
-  return definition;
+  return normalizeFileDefinition(file).definition;
 }
 
 /** Extracts standard references from a stored definition. */
