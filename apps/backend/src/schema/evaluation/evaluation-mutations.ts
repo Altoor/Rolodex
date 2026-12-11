@@ -1,0 +1,153 @@
+import { builder } from "../builder";
+import { requireUserId } from "../auth";
+import {
+  createEvaluation,
+  deleteEvaluation,
+  getEvaluation,
+  listEvaluations,
+  setEvaluationAutoRun,
+  updateEvaluation,
+  type EvaluationInput,
+} from "./evaluation-service";
+import { executeEvaluation, type EvaluationRunMode } from "./evaluation-runner";
+import {
+  EvaluationBatchRunRef,
+  EvaluationRef,
+  EvaluationRunRef,
+} from "./evaluation";
+
+function parseMode(value: string | null | undefined): EvaluationRunMode {
+  return value === "offline" ? "offline" : "live";
+}
+
+builder.mutationType({
+  fields: (t) => ({
+    createEvaluation: t.field({
+      type: EvaluationRef,
+      args: {
+        name: t.arg.string({ required: true }),
+        description: t.arg.string(),
+        targetKind: t.arg.string({ required: true }),
+        targetKey: t.arg.string({ required: true }),
+        targetName: t.arg.string(),
+        targetVersion: t.arg.int(),
+        state: t.arg.string(),
+        toolConfig: t.arg({ type: "JSON" }),
+        fileIds: t.arg.intList(),
+        expected: t.arg({ type: "JSON" }),
+        generationModel: t.arg.string(),
+        decisionModel: t.arg.string(),
+        judgeModel: t.arg.string(),
+        passThreshold: t.arg.float(),
+        autoRunEnabled: t.arg.boolean(),
+        autoRunFrequency: t.arg.string(),
+        autoRunHour: t.arg.int(),
+        autoRunWeekday: t.arg.int(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return createEvaluation(userId, args as EvaluationInput);
+      },
+    }),
+
+    updateEvaluation: t.field({
+      type: EvaluationRef,
+      args: {
+        id: t.arg.int({ required: true }),
+        name: t.arg.string({ required: true }),
+        description: t.arg.string(),
+        targetKind: t.arg.string({ required: true }),
+        targetKey: t.arg.string({ required: true }),
+        targetName: t.arg.string(),
+        targetVersion: t.arg.int(),
+        state: t.arg.string(),
+        toolConfig: t.arg({ type: "JSON" }),
+        fileIds: t.arg.intList(),
+        expected: t.arg({ type: "JSON" }),
+        generationModel: t.arg.string(),
+        decisionModel: t.arg.string(),
+        judgeModel: t.arg.string(),
+        passThreshold: t.arg.float(),
+        autoRunEnabled: t.arg.boolean(),
+        autoRunFrequency: t.arg.string(),
+        autoRunHour: t.arg.int(),
+        autoRunWeekday: t.arg.int(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return updateEvaluation(userId, args.id, args as EvaluationInput);
+      },
+    }),
+
+    deleteEvaluation: t.field({
+      type: "Boolean",
+      args: { id: t.arg.int({ required: true }) },
+      resolve: async (_root, { id }, ctx) => {
+        const userId = requireUserId(ctx);
+        return deleteEvaluation(userId, id);
+      },
+    }),
+
+    setEvaluationAutoRun: t.field({
+      type: EvaluationRef,
+      args: {
+        id: t.arg.int({ required: true }),
+        enabled: t.arg.boolean({ required: true }),
+        frequency: t.arg.string(),
+        hour: t.arg.int(),
+        weekday: t.arg.int(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return setEvaluationAutoRun(userId, args.id, {
+          enabled: args.enabled,
+          frequency: args.frequency,
+          hour: args.hour,
+          weekday: args.weekday,
+        });
+      },
+    }),
+
+    /** Runs one saved evaluation in the isolated simulator (never the queue). */
+    runEvaluation: t.field({
+      type: EvaluationRunRef,
+      args: {
+        id: t.arg.int({ required: true }),
+        mode: t.arg.string(),
+      },
+      resolve: async (_root, { id, mode }, ctx) => {
+        const userId = requireUserId(ctx);
+        const evaluation = await getEvaluation(userId, id);
+        if (!evaluation) throw new Error("evaluation not found");
+        return executeEvaluation(evaluation, parseMode(mode));
+      },
+    }),
+
+    /**
+     * Runs every evaluation the caller owns. Individual failures are returned
+     * in `errors` so one bad target cannot hide the other results.
+     */
+    runAllEvaluations: t.field({
+      type: EvaluationBatchRunRef,
+      args: { mode: t.arg.string() },
+      resolve: async (_root, { mode }, ctx) => {
+        const userId = requireUserId(ctx);
+        const rows = await listEvaluations(userId);
+        const runs = [];
+        const errors: string[] = [];
+
+        for (const evaluation of rows) {
+          try {
+            runs.push(await executeEvaluation(evaluation, parseMode(mode)));
+          } catch (err) {
+            errors.push(
+              `${evaluation.name}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+
+        return { runs, errors };
+      },
+    }),
+  }),
+});

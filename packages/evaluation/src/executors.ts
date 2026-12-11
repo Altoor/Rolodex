@@ -4,7 +4,7 @@ import {
   type FlowAgent,
   type TextGenerator,
 } from "./flow-agent";
-import { simulateFlow } from "./flow-simulator";
+import { interpolateEvalTemplate, simulateFlow } from "./flow-simulator";
 import type {
   CaseActual,
   DecisionDefinition,
@@ -17,16 +17,34 @@ export interface CaseExecutor {
   run(testCase: EvalCase): Promise<CaseActual>;
 }
 
-const INPUT_PATTERN = /\{\{\s*(?:input|state)\s*\}\}/g;
+export interface PromptExecutorOptions {
+  /** Initial tool state available to `{{path}}` placeholders. */
+  toolState?: Record<string, unknown>[];
+  /** Optional system prompt from the target's tool config. */
+  system?: string;
+  /** Optional generation model override from the target's tool config. */
+  model?: string;
+}
 
 /** Prompt-target executor using a model under test. */
-export function createPromptExecutor(generator: TextGenerator): CaseExecutor {
+export function createPromptExecutor(
+  generator: TextGenerator,
+  options: PromptExecutorOptions = {},
+): CaseExecutor {
   return {
     async run(testCase) {
       const template = testCase.prompt ?? "{{input}}";
-      const prompt = template.replace(INPUT_PATTERN, testCase.input);
+      const prompt = interpolateEvalTemplate(
+        template,
+        testCase.input,
+        options.toolState ?? [],
+      );
       const started = Date.now();
-      const output = await generator.generate({ prompt });
+      const output = await generator.generate({
+        prompt,
+        system: options.system,
+        model: options.model,
+      });
       return { output, latencyMs: Date.now() - started };
     },
   };
@@ -60,6 +78,8 @@ export interface FlowExecutorOptions {
   /** Force the deterministic scripted agent, ignoring any live model. */
   offline?: boolean;
   maxSteps?: number;
+  /** Initial tool state, for example files materialized by the UI. */
+  toolState?: Record<string, unknown>[];
 }
 
 /**
@@ -83,6 +103,7 @@ export function createFlowExecutor(options: FlowExecutorOptions): CaseExecutor {
         input: testCase.input,
         agent,
         maxSteps: options.maxSteps,
+        toolState: options.toolState,
         userDecisionAnswers: testCase.script?.userDecisions,
       });
 

@@ -20,6 +20,8 @@ export interface SimulateFlowOptions {
   maxSteps?: number;
   /** Deterministic user-decision answers keyed by task name. */
   userDecisionAnswers?: Record<string, string>;
+  /** Initial tool state, for example files materialized by the UI. */
+  toolState?: Record<string, unknown>[];
 }
 
 export interface SimulatedFlow {
@@ -53,7 +55,13 @@ export function interpolateEvalTemplate(
   state: string,
   toolState: Record<string, unknown>[],
 ): string {
-  const merged: Record<string, unknown> = { state, text: state };
+  // Keep both names in sync: datasets historically used `{{input}}` while
+  // flow configs use `{{state}}`.
+  const merged: Record<string, unknown> = {
+    input: state,
+    state,
+    text: state,
+  };
   for (const entry of toolState) Object.assign(merged, entry);
   const lastText = [...toolState]
     .reverse()
@@ -137,7 +145,7 @@ export async function simulateFlow(
   const start = options.startTaskId ?? definition.tasks[0]?.id;
 
   let state = options.input;
-  let toolState: Record<string, unknown>[] = [];
+  let toolState: Record<string, unknown>[] = [...(options.toolState ?? [])];
   let currentId: number | null = start ?? null;
   const toolCalls: string[] = [];
   const decisionAnswers: Record<string, string> = {};

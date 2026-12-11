@@ -1,10 +1,46 @@
 {
   "name": "quick-summary",
-  "description": "Agent metrics for the v2 quick-summary standard flow, compared with v1 by the CLI.",
+  "description": "Agent metrics for the v2 quick-summary flow, compared with v1 by the CLI. The inline definition keeps the fixture runnable without a seeded catalog.",
   "target": {
     "kind": "flow",
     "key": "standard-quick-summary",
-    "version": 2
+    "version": 2,
+    "flow": {
+      "format": "rolodex-tasks",
+      "version": 1,
+      "tasks": [
+        {
+          "id": 1,
+          "name": "Summarise the text",
+          "type": "tool",
+          "toolKey": "prompt",
+          "toolConfig": {
+            "prompt": "{{input}}"
+          },
+          "fallbackTaskId": 2
+        },
+        {
+          "id": 2,
+          "name": "Check for missing details",
+          "type": "tool",
+          "toolKey": "prompt",
+          "toolConfig": {
+            "prompt": "{{text}}"
+          },
+          "fallbackTaskId": 3
+        },
+        {
+          "id": 3,
+          "name": "Polish the summary",
+          "type": "tool",
+          "toolKey": "prompt",
+          "toolConfig": {
+            "prompt": "{{text}}"
+          },
+          "fallbackTaskId": null
+        }
+      ]
+    }
   },
   "cases": [
     {

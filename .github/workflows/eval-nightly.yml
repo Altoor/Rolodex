@@ -1,10 +1,12 @@
-name: Evaluation nightly
+name: Evaluation smoke
 
 # Optional, non-blocking comparison of the standard-flow catalog and prompts
 # against golden datasets. This is intentionally not a required PR gate.
+#
+# This workflow is manual-only. Evaluations never run on a schedule by default:
+# per-evaluation auto-run is opt-in in the Advanced > Evaluations page, and no
+# installation starts a nightly model workload on its own.
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       dataset:
@@ -68,7 +70,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Ensure database schema
-        run: pnpm --filter backend exec tsx src/scripts/ensure-schema.ts
+        run: pnpm --filter backend migrate
 
       - name: Seed standard flow catalog
         run: pnpm --filter backend eval:seed-catalog

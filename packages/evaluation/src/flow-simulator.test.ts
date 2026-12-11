@@ -118,6 +118,32 @@ describe("simulateFlow", () => {
     expect(result.output).toBe(result.state);
   });
 
+  it("starts with caller-provided tool state", async () => {
+    const definition: FlowDefinition = {
+      tasks: [
+        {
+          id: 1,
+          name: "First",
+          type: "tool",
+          toolKey: "prompt",
+          toolConfig: { prompt: "{{files.0.text}}" },
+        },
+      ],
+    };
+
+    const result = await simulateFlow({
+      definition,
+      input: "input",
+      agent,
+      toolState: [{ files: [{ text: "from a file" }] }],
+    });
+
+    expect(result.toolCalls).toEqual(["prompt"]);
+    expect(result.toolState[0]).toEqual({
+      files: [{ text: "from a file" }],
+    });
+  });
+
   it("stops when a task id is missing", async () => {
     const definition: FlowDefinition = {
       tasks: [
@@ -144,6 +170,10 @@ describe("interpolateEvalTemplate", () => {
         { text: "last" },
       ]),
     ).toBe("hello / last / buy milk");
+  });
+
+  it("keeps the historical input alias", () => {
+    expect(interpolateEvalTemplate("{{input}}", "hello", [])).toBe("hello");
   });
 
   it("leaves missing paths visible", () => {

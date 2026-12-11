@@ -16,6 +16,8 @@ export interface StoredEvalRun {
 
 export interface SaveEvalRunOptions {
   run: EvalRunResult;
+  /** Saved evaluation definition that produced this run, when applicable. */
+  evaluationId?: number;
   status?: "completed" | "failed";
   error?: string;
   startedAt?: Date;
@@ -36,6 +38,7 @@ export async function saveEvalRun(
     const [inserted] = await tx
       .insert(evalRuns)
       .values({
+        evaluationId: options.evaluationId ?? null,
         dataset: run.dataset,
         targetKind: run.targetKind,
         targetKey: run.targetKey,

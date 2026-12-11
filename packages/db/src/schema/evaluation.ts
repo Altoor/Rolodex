@@ -11,6 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { users } from "./users";
 
 /**
  * Offline evaluation harness. Prompt, decision, and standard-flow versions are
@@ -30,10 +31,93 @@ export const evalRunStatus = pgEnum("evalRunStatus", [
   "failed",
 ]);
 
+/**
+ * How often a saved evaluation may run on its own. Auto-run is opt-in for each
+ * evaluation, so a fresh installation never starts a nightly model workload.
+ */
+export const evaluationAutoRunFrequency = pgEnum("evaluationAutoRunFrequency", [
+  "hourly",
+  "daily",
+  "weekly",
+]);
+
+/**
+ * A saved evaluation definition. It references an existing prompt task,
+ * decision, or standard flow by its stable key; it never creates or edits the
+ * thing it measures. The optional files are materialized into the initial
+ * tool state so a prompt or flow can read them with `{{files.0.text}}`.
+ */
+export const evaluations = pgTable(
+  "evaluations",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    authorId: integer("authorId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    targetKind: evalTargetKind("targetKind").notNull(),
+    /** Prompt task id, decision id, or standard-flow catalog key. */
+    targetKey: text("targetKey").notNull(),
+    /** Human-readable target label snapshotted when the evaluation is saved. */
+    targetName: text("targetName").notNull().default(""),
+    /** Optional standard-flow version; null means "latest at run time". */
+    targetVersion: integer("targetVersion"),
+    /** Initial run state (the input text/state). */
+    state: text("state").notNull().default(""),
+    /** Optional per-evaluation tool config merged into the target. */
+    toolConfig: json("toolConfig"),
+    /** File entry ids materialized into the initial tool state. */
+    fileIds: integer("fileIds")
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    /** Expected output: PromptExpected, DecisionExpected, or FlowExpected. */
+    expected: json("expected")
+      .notNull()
+      .default(sql`'{}'::json`),
+    /** Generation model under test. Empty means "resolve from env/default". */
+    generationModel: text("generationModel").notNull().default(""),
+    /** Decision model used by flow decision tasks. */
+    decisionModel: text("decisionModel").notNull().default(""),
+    /** Independent judge model; never silently equals the generation model. */
+    judgeModel: text("judgeModel").notNull().default(""),
+    passThreshold: real("passThreshold").notNull().default(0.5),
+    /** Off by default. The scheduler only considers enabled evaluations. */
+    autoRunEnabled: boolean("autoRunEnabled").notNull().default(false),
+    autoRunFrequency: evaluationAutoRunFrequency("autoRunFrequency")
+      .notNull()
+      .default("daily"),
+    /** Local server hour (0-23) for daily/weekly schedules. */
+    autoRunHour: integer("autoRunHour").notNull().default(3),
+    /** Local server weekday (0=Sunday) for weekly schedules. */
+    autoRunWeekday: integer("autoRunWeekday").notNull().default(1),
+    autoRunNextAt: timestamp("autoRunNextAt", { withTimezone: true }),
+    lastRunId: integer("lastRunId"),
+    lastRunAt: timestamp("lastRunAt", { withTimezone: true }),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("evaluations_author_idx").on(table.authorId, table.updatedAt),
+    index("evaluations_due_idx")
+      .on(table.autoRunNextAt)
+      .where(sql`"autoRunEnabled" = true`),
+  ],
+);
+
 export const evalRuns = pgTable(
   "evalRuns",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    /** Saved evaluation that produced this run, when it came from the UI. */
+    evaluationId: integer("evaluationId").references(() => evaluations.id, {
+      onDelete: "set null",
+    }),
     /** Dataset identifier, usually the fixture file's `name`. */
     dataset: text("dataset").notNull(),
     targetKind: evalTargetKind("targetKind").notNull(),
@@ -62,6 +146,7 @@ export const evalRuns = pgTable(
       table.startedAt,
     ),
     index("eval_runs_dataset_idx").on(table.dataset),
+    index("eval_runs_evaluation_idx").on(table.evaluationId, table.startedAt),
   ],
 );
 

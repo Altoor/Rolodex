@@ -5,6 +5,7 @@ import "./todo/index";
 import "./ai/index";
 import "./task/index";
 import "./tool/index";
+import "./evaluation/index";
 import "./llmModel/index";
 import "./file/index";
 import "./appSettings/index";
