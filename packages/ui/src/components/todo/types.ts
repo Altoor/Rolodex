@@ -3,6 +3,12 @@ export interface TodoCategory {
   name: string;
 }
 
+/** An account a todo can be assigned to. Only id and display name are needed. */
+export interface TodoUser {
+  id: number;
+  name: string;
+}
+
 export interface TodoItemData {
   id: number | null;
   name: string;
@@ -14,6 +20,8 @@ export interface TodoItemData {
   score?: number | null;
   authorId: number | null;
   actorId: number | null;
+  /** Present on tool output; otherwise resolved from the known-user list. */
+  actorName?: string | null;
   categories: TodoCategory[];
 }
 
@@ -28,6 +36,7 @@ export interface TodoInput {
   score?: number | null;
   authorId?: number | null;
   actorId?: number | null;
+  actorName?: string | null;
   categories?: Array<{
     id?: number | null;
     name?: string | null;
@@ -38,6 +47,8 @@ export interface TodoDraft {
   name: string;
   description: string;
   doByDate: string | null;
+  /** Assignee account id; null leaves the create default (the caller). */
+  actorId: number | null;
   categories: string[];
 }
 
@@ -88,6 +99,9 @@ export function toTodoItem(todo: TodoInput): TodoItemData | null {
     ...(typeof todo.score === "number" ? { score: todo.score } : {}),
     authorId: typeof todo.authorId === "number" ? todo.authorId : null,
     actorId: typeof todo.actorId === "number" ? todo.actorId : null,
+    ...(typeof todo.actorName === "string" && todo.actorName.trim()
+      ? { actorName: todo.actorName.trim() }
+      : {}),
     categories: toCategories(todo),
   };
 }

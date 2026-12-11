@@ -90,7 +90,11 @@ subscription drops.
   checks reject symlink escapes. Unexpected errors are logged server-side and
   returned without absolute paths.
 - Browser auth tokens expire after 7 days by default
-  (`AUTH_TOKEN_TTL_SECONDS`).
+  (`AUTH_TOKEN_TTL_SECONDS`). Tokens carry only the account id and purpose;
+  they never embed the user row, email, or password hashes.
+- Password hashes are never exposed by any GraphQL field. The assignable-user
+  query (`users`) exposes only id and display name; the tool user directory and
+  todo assignment paths use the same two fields.
 - Private folders and their descendants are filtered from GraphQL, search,
   scans, downloads, uploads, and live updates for every other user.
 
@@ -236,8 +240,11 @@ To publish a change, edit or build the flow in a checkout, use **Admin →
 Standard flows → Publish version**, then commit the generated
 `standard-flows/<key>.json` and ship the image. Users can also export any
 subflow to a file and import it on another installation from the task queue
-toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
-format, versioning rules, and how to remove a standard.
+toolbar. Exports use a portable format where tasks and decisions are referenced
+by stable string keys (never database ids), and imports allocate fresh ids and
+recreate embedded decisions, so a file is safe to move between installations.
+See [`standard-flows/README.md`](standard-flows/README.md) for the file format,
+versioning rules, and how to remove a standard.
 
 Subflow deletion has two distinct contracts. **Dissolve** keeps the old
 behaviour: it removes the container and placements but returns the member tasks
@@ -361,9 +368,19 @@ the decision model. In the task builder, **Decision model context** offers
 `files.0.name`). This only changes the decision model prompt; the run's state
 and tool state passed to later tasks are unchanged.
 
-Generated choice results start with a probability threshold of `0.8`. New result
-rows added in the draft editor use the same default; the threshold remains
-editable per result.
+Decision tasks create their result branches automatically from the selected
+decision. A **choice** decision gets one branch per option, a **score** decision
+gets one branch with an empty score threshold, and a **noul** decision gets one
+branch. New choice branches start with probability `0.8` and confidence `0.5`;
+noul branches use probability `0.8` and confidence `0.5`; score branches use
+confidence `0.5` and leave the score empty. Thresholds stay editable per result
+and are saved with the task's main **Save** button. Branches cannot be added or
+removed by hand; the decision controls which branches exist.
+
+Saving a task with a different decision, changing its type, or editing the
+shared decision's outputs re-syncs the branches to match: missing outputs are
+added, existing matching branches keep their edits, and branches for removed
+options (or an old decision type) are deleted with their canvas edges.
 
 ### Task flow layout
 

@@ -56,7 +56,7 @@ export const markTodoDoneTool: Tool = {
     const categories = await loadCategoriesForTodo(updated.id);
 
     return {
-      output: { todo: toToolTodo(updated, categories) },
+      output: { todo: await toToolTodo(updated, { categories }) },
       summary: done
         ? `Marked todo "${updated.name}" as done`
         : `Marked todo "${updated.name}" as not done`,

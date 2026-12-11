@@ -11,15 +11,27 @@ file can be produced by exporting a subflow or by publishing it from the
 ```json
 {
   "format": "rolodex-subflow",
-  "version": 1,
+  "version": 2,
   "name": "Inbox triage",
   "key": "inbox-triage",
   "definitionVersion": 1,
   "description": "Ask whether a message is urgent, then reply or follow up.",
   "kind": "subflow",
   "notes": "Initial version.",
-  "tasks": [ ... ],
-  "decisions": [],
+  "tasks": [
+    {
+      "key": "classify",
+      "slot": 27,
+      "name": "Classify message",
+      "type": "decision",
+      "decisionId": "urgency",
+      "fallbackTaskId": "reply",
+      "taskResults": [
+        { "type": "choice", "option": "urgent", "resultTaskId": "escalate" }
+      ]
+    }
+  ],
+  "decisions": [{ "key": "urgency", "slot": 1, "name": "Is it urgent?" }],
   "inputMappings": [],
   "outputMappings": [],
   "maxDepth": 5,
@@ -44,8 +56,18 @@ Important rules:
   ignored, because older copies are compared against that exact version.
 - **Keys never change.** Renaming a key is a new standard; existing copies keep
   their old identity. Keep the file name and `key` identical.
-- **IDs are local.** Task and decision IDs inside a file can be any positive
-  numbers; seeding remaps them to collision-free negative IDs.
+- **References use keys, never database ids.** Every task and decision has a
+  stable string `key`; all references (`decisionId`, `fallbackTaskId`,
+  `onTrueTaskId`, `onFalseTaskId`, `joinTaskId`, `resultTaskId`, `entryTaskId`,
+  `exits[].sourceTaskId`, `inputMappings[].subflowTaskId`, switch targets) hold
+  those key strings. Importing the same file into any instance cannot collide
+  with that instance's ids.
+- **`slot` is a local template id, not a database id.** Keep it stable between
+  versions so existing queued steps keep pointing at the same task. It may be
+  omitted; a deterministic slot is then derived from the key. Slots must be
+  unique positive integers below 50000.
+- Version 1 files (numeric `id`s and `*TaskId` references) are still accepted on
+  import, but new exports and shipped standards use version 2.
 - **Reference other standards by key**, not by database id:
   `"subflowRefs": [{ "key": "quick-summary", "version": 1 }]` or a task's
   `"subflowKey": "quick-summary"`. Referenced files are seeded first.

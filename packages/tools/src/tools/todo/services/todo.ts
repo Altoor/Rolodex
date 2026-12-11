@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db, todos } from "@repo/db";
+import { db, todos, users } from "@repo/db";
 import { todoEmbeddingText, tryEmbedText } from "@repo/ai";
 import type { ToolRunContext } from "../../../model";
 import {
@@ -30,11 +30,30 @@ export async function saveTodoWithEmbedding(todo: {
     .where(eq(todos.id, todo.id));
 }
 
-export function toToolTodo(
+/**
+ * Shapes a todo for tool output. Includes its categories and the assignee's
+ * display name so a later task can echo "assigned to Maria" without another
+ * lookup. Pass a resolved `actorName` to skip the lookup.
+ */
+export async function toToolTodo(
   todo: typeof todos.$inferSelect,
-  categories: readonly CategoryRow[] = [],
+  options: {
+    categories?: readonly CategoryRow[];
+    actorName?: string | null;
+  } = {},
 ) {
-  const toolCategories = categories.map(toToolCategory);
+  let name = options.actorName;
+
+  if (name === undefined) {
+    const [actor] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, todo.actorId))
+      .limit(1);
+    name = actor?.name ?? null;
+  }
+
+  const toolCategories = (options.categories ?? []).map(toToolCategory);
 
   return {
     id: todo.id,
@@ -46,6 +65,7 @@ export function toToolTodo(
     archivedAt: todo.archivedAt?.toISOString() ?? null,
     authorId: todo.authorId,
     actorId: todo.actorId,
+    actorName: name,
     categories: toolCategories,
   };
 }
