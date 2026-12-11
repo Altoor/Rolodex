@@ -1,0 +1,39 @@
+{
+  "name": "prompt-summaries",
+  "description": "Basic generation-prompt correctness fixtures for the native metric provider.",
+  "target": {
+    "kind": "prompt",
+    "key": "support-summary"
+  },
+  "cases": [
+    {
+      "id": "summary-keeps-refund-date",
+      "name": "Summary preserves the refund date",
+      "input": "Customer asked for a refund on Friday after the parcel arrived damaged. Support approved it and said the money would return in five working days.",
+      "prompt": "Summarise the support note in one sentence. Keep names, dates, and amounts exactly.\n\n{{input}}",
+      "expected": {
+        "output": "Support approved a refund on Friday after a damaged parcel arrived, with the money returning in five working days.",
+        "contains": ["refund", "Friday", "five working days"]
+      },
+      "script": {
+        "responses": {
+          "output": "Support approved a refund on Friday after a damaged parcel arrived, with the money returning in five working days."
+        }
+      }
+    },
+    {
+      "id": "summary-preserves-facts",
+      "name": "Summary preserves required facts",
+      "input": "The invoice INV-204 was paid on 12 March for 480 EUR.",
+      "prompt": "Summarise the invoice status in one sentence.\n\n{{input}}",
+      "expected": {
+        "facts": ["invoice INV-204", "paid", "12 March", "480 EUR"]
+      },
+      "script": {
+        "responses": {
+          "output": "Invoice INV-204 was paid on 12 March for 480 EUR."
+        }
+      }
+    }
+  ]
+}
