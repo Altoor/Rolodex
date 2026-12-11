@@ -63,7 +63,7 @@ export const archiveTodoTool: Tool = {
     const categories = await loadCategoriesForTodo(updated.id);
 
     return {
-      output: { todo: toToolTodo(updated, categories) },
+      output: { todo: await toToolTodo(updated, { categories }) },
       summary: archived
         ? `Archived todo "${updated.name}"`
         : `Restored todo "${updated.name}"`,

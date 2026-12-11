@@ -90,7 +90,11 @@ subscription drops.
   checks reject symlink escapes. Unexpected errors are logged server-side and
   returned without absolute paths.
 - Browser auth tokens expire after 7 days by default
-  (`AUTH_TOKEN_TTL_SECONDS`).
+  (`AUTH_TOKEN_TTL_SECONDS`). Tokens carry only the account id and purpose;
+  they never embed the user row, email, or password hashes.
+- Password hashes are never exposed by any GraphQL field. The assignable-user
+  query (`users`) exposes only id and display name; the tool user directory and
+  todo assignment paths use the same two fields.
 - Private folders and their descendants are filtered from GraphQL, search,
   scans, downloads, uploads, and live updates for every other user.
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ConfirmButton } from "#components/feedback/confirm-button";
+import { Badge } from "#components/ui/badge";
 import { Button } from "#components/ui/button";
 import { Checkbox } from "#components/ui/checkbox";
 import {
@@ -16,12 +17,14 @@ import { useState } from "react";
 import { CategoryBadge } from "./category-badge";
 import { TodoDueBadge } from "./todo-due-badge";
 import { TodoForm } from "./todo-form";
-import type { TodoCategory, TodoDraft, TodoItemData } from "./types";
+import type { TodoCategory, TodoDraft, TodoItemData, TodoUser } from "./types";
 
 interface TodoItemProps {
   todo: TodoItemData;
   /** All categories, so the edit form can offer more than the todo's own. */
   categories?: readonly TodoCategory[];
+  /** Known accounts, used for the assignee picker and badge. */
+  users?: readonly TodoUser[];
   editable?: boolean;
   /** Current user id; only the author gets edit/archive/delete controls. */
   viewerId?: number | null;
@@ -38,6 +41,7 @@ interface TodoItemProps {
 export function TodoItem({
   todo,
   categories,
+  users,
   editable = false,
   viewerId,
   pending = false,
@@ -51,6 +55,12 @@ export function TodoItem({
   // Actors may mark done, but only the author may edit, archive, or delete.
   const canManage = canToggle && viewerId != null && todo.authorId === viewerId;
   const archived = todo.archivedAt != null;
+  const actorName =
+    todo.actorName ??
+    users?.find((user) => user.id === todo.actorId)?.name ??
+    null;
+  const assignedToOther =
+    todo.actorId != null && todo.actorId !== todo.authorId && actorName;
 
   if (editing && onSave) {
     return (
@@ -59,6 +69,8 @@ export function TodoItem({
           <TodoForm
             initialTodo={todo}
             categories={categories}
+            users={users}
+            viewerId={viewerId}
             onSubmit={async (draft) => {
               const result = await onSave(todo, draft);
               if (result !== null) setEditing(false);
@@ -97,6 +109,9 @@ export function TodoItem({
         ) : null}
         <div className="flex flex-wrap gap-1 pt-1">
           <TodoDueBadge todo={todo} />
+          {assignedToOther ? (
+            <Badge variant="secondary">Assigned to {actorName}</Badge>
+          ) : null}
           {todo.categories.map((category) => (
             <CategoryBadge key={category.id} category={category} />
           ))}

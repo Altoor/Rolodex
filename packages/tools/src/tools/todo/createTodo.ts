@@ -8,6 +8,7 @@ import {
 import type { Tool, ToolDefinition } from "../../model";
 import { resolveCategoriesInput } from "../category/services/resolve";
 import { parseTodoDateTimeLenient, todoDateWarning } from "./services/date";
+import { resolveTodoActor } from "./services/actor";
 import { saveTodoWithEmbedding, toToolTodo } from "./services/todo";
 
 function readDateInput(input: Record<string, unknown>): string | undefined {
@@ -22,7 +23,7 @@ const definition: ToolDefinition = {
   key: "create_todo",
   name: "Create todo",
   description:
-    "Create a todo from explicit name, description, do-by date, and done values. Values can come from toolConfig or from an earlier tool's toolState.",
+    "Create a todo from explicit name, description, do-by date, done, and optional assignee values. Values can come from toolConfig or from an earlier tool's toolState. The caller is always the author.",
   category: "todo",
   usesModel: true,
   modelRoles: ["embedding"],
@@ -46,6 +47,16 @@ const definition: ToolDefinition = {
       done: {
         type: "boolean",
         description: "Whether the todo is already done. Defaults to false.",
+      },
+      actorId: {
+        type: "number",
+        description:
+          "Optional assignee user id. Defaults to the caller. Use a prompt with `includeUsers: true` to discover ids.",
+      },
+      actorName: {
+        type: "string",
+        description:
+          "Optional assignee display name, resolved case-insensitively. Use `actorId` instead when display names repeat; ambiguous or unknown names fail instead of falling back to the caller.",
       },
       categories: {
         type: "array",
@@ -108,6 +119,9 @@ export const createTodoTool: Tool = {
       warnings.push(warning);
     }
 
+    // The caller is always the author; only the actor (assignee) may differ.
+    const actor = await resolveTodoActor(input, context.userId);
+
     const todo = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(todos)
@@ -117,7 +131,7 @@ export const createTodoTool: Tool = {
           doByDate,
           done,
           authorId: context.userId,
-          actorId: context.userId,
+          actorId: actor.id,
         })
         .returning();
 
@@ -141,12 +155,12 @@ export const createTodoTool: Tool = {
 
     return {
       output: {
-        todo: toToolTodo(todo, categories),
+        todo: await toToolTodo(todo, { categories, actorName: actor.name }),
         ...(warnings.length > 0 ? { warnings } : {}),
       },
       summary: doByDate
-        ? `Created todo "${name}" (due ${doByDate.toISOString()})`
-        : `Created todo "${name}"`,
+        ? `Created todo "${name}" for ${actor.name} (due ${doByDate.toISOString()})`
+        : `Created todo "${name}" for ${actor.name}`,
     };
   },
 };
