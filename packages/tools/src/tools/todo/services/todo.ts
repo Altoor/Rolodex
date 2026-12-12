@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { db, todos, users } from "@repo/db";
 import { todoEmbeddingText, tryEmbedText } from "@repo/ai";
-import type { ToolRunContext } from "../../../model";
+import type { ToolRunContext, ToolStateEntry } from "../../../model";
+import { isPlainObject, readNumber } from "../../../utils";
 import {
   toToolCategory,
   type CategoryRow,
@@ -14,6 +15,60 @@ export async function resolveTodoId(
 ): Promise<TodoCandidate> {
   const { todo } = await findTodoMatches(context, options);
   return todo;
+}
+
+/**
+ * Refreshes the todo already present in tool state after a mutation.
+ *
+ * `find_todo` appends `{ todo }` (and `find_todos` appends `{ todos }`) to
+ * tool state. Without replacing that snapshot, a later `display_todo` task
+ * keeps rendering the pre-mutation flags, so a completed todo still looks
+ * incomplete in the run view. Fall back to appending when the tool resolved
+ * the todo from state or an explicit id and no entry exists yet.
+ */
+export function replaceTodoInToolState(
+  toolState: readonly ToolStateEntry[],
+  todo: unknown,
+): ToolStateEntry[] {
+  const todoId = isPlainObject(todo) ? readNumber(todo, "id") : undefined;
+  let replaced = false;
+
+  const next = toolState.map((entry) => {
+    if (!isPlainObject(entry)) return entry;
+
+    const current = entry.todo;
+    if (
+      todoId !== undefined &&
+      isPlainObject(current) &&
+      readNumber(current, "id") === todoId
+    ) {
+      replaced = true;
+      return { ...entry, todo };
+    }
+
+    const list = entry.todos;
+    if (
+      todoId !== undefined &&
+      Array.isArray(list) &&
+      list.some(
+        (item) => isPlainObject(item) && readNumber(item, "id") === todoId,
+      )
+    ) {
+      replaced = true;
+      return {
+        ...entry,
+        todos: list.map((item) =>
+          isPlainObject(item) && readNumber(item, "id") === todoId
+            ? todo
+            : item,
+        ),
+      };
+    }
+
+    return entry;
+  });
+
+  return replaced ? next : [...next, { todo, matched: true }];
 }
 
 export async function saveTodoWithEmbedding(todo: {
