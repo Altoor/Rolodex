@@ -48,11 +48,25 @@ export function resultMatches(
 }
 
 export interface ResultMatchOptions {
-  /**
-   * Assisted runs recognize an option that matches but has no target yet, so
-   * the user can wire one instead of seeing a false "no match".
-   */
+  /** Accept a result whose option matches but has no target yet. */
   allowUnwired?: boolean;
+}
+
+/** Normalizes a SystemOne confidence/score answer to 0..1. */
+export function normalizedConfidence(answer: SystemOneAnswer): number {
+  switch (answer.type) {
+    case "choice":
+      return Math.max(0, Math.min(1, answer.confidence));
+    case "noul":
+      return Math.max(0, Math.min(1, answer.noul));
+    case "score": {
+      const legendSize = Object.keys(answer.legend ?? {}).length;
+      return Math.max(
+        0,
+        Math.min(1, answer.score / Math.max(1, legendSize - 1)),
+      );
+    }
+  }
 }
 
 /** Finds the first result whose option/thresholds match the model answer. */

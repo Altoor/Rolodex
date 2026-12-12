@@ -9,7 +9,6 @@
     "@repo/db": "workspace:*",
     "@repo/evaluation": "workspace:*",
     "@repo/tools": "workspace:*",
-    "@repo/trial-workspace": "workspace:*",
     "@pothos/core": "^4.15.1",
     "@pothos/plugin-drizzle": "^0.20.0",
     "bcrypt": "^6.0.0",
@@ -55,12 +54,7 @@
     "files:backfill-embeddings": "tsx src/scripts/backfillFileEntryEmbeddings.ts",
     "files:index": "tsx src/scripts/indexFiles.ts",
     "files:smoke": "tsx src/scripts/createFileEntrySmoke.ts",
-    "trials:cleanup": "tsx src/scripts/cleanupTrials.ts",
     "eval": "tsx src/scripts/evaluate.ts",
-    "eval:seed-catalog": "tsx src/scripts/seedStandardCatalog.ts",
-    "smoke:assisted-workspace": "tsx src/scripts/assistedWorkspaceSmoke.ts",
-    "smoke:assisted-run": "tsx src/scripts/assistedRunSmoke.ts",
-    "smoke:assisted-revision": "tsx src/scripts/assistedRevisionSmoke.ts",
-    "smoke:assisted-decision": "tsx src/scripts/assistedDecisionSmoke.ts"
+    "eval:seed-catalog": "tsx src/scripts/seedStandardCatalog.ts"
   }
 }

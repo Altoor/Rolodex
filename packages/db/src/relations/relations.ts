@@ -76,8 +76,6 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.tasks.id,
     }),
     steps: r.many.queuedTasks(),
-    attempts: r.many.stepAttempts(),
-    traceEvents: r.many.traceEvents(),
   },
 
   apiEndpoints: {
@@ -123,30 +121,6 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.runs.id,
     }),
 
-    attempts: r.many.stepAttempts(),
-  },
-
-  stepAttempts: {
-    step: r.one.queuedTasks({
-      from: r.stepAttempts.queuedTaskId,
-      to: r.queuedTasks.id,
-    }),
-    run: r.one.runs({
-      from: r.stepAttempts.runId,
-      to: r.runs.id,
-    }),
-    traceEvents: r.many.traceEvents(),
-  },
-
-  traceEvents: {
-    run: r.one.runs({
-      from: r.traceEvents.runId,
-      to: r.runs.id,
-    }),
-    attempt: r.one.stepAttempts({
-      from: r.traceEvents.attemptId,
-      to: r.stepAttempts.id,
-    }),
   },
 
   tasks: {

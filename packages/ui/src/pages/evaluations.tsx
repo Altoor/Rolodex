@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@apollo/client/react";
 import { MODELS } from "@repo/queries/model/model-queries";
+import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import {
   EVALUATION_FILES,
   EVALUATION_STATS,
@@ -9,12 +10,14 @@ import {
   EVALUATIONS,
 } from "@repo/queries/evaluations/evaluation-queries";
 import {
+  BUILD_SUBFLOW_FROM_DESCRIPTION,
   CREATE_EVALUATION,
   CREATE_EVALUATION_ATTACHMENT,
   DELETE_EVALUATION,
   DELETE_EVALUATION_ATTACHMENT,
   RUN_ALL_EVALUATIONS,
   RUN_EVALUATION,
+  SAVE_GENERATED_SUBFLOW,
   SET_EVALUATION_AUTO_RUN,
   UPDATE_EVALUATION,
 } from "@repo/queries/evaluations/evaluation-mutations";
@@ -784,6 +787,8 @@ function EvaluationsPageContent() {
           error={batchErrors.join("\n")}
         />
       ) : null}
+
+      <SubflowBuilderCard modelNames={modelNames} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -1757,6 +1762,321 @@ function EvaluationForm({
             </Button>
           ) : null}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface SubflowBuildView {
+  name: string;
+  key: string;
+  description: string;
+  definition: unknown;
+  testInput: string;
+  expected: unknown;
+  passed: boolean;
+  score: number;
+  output: string;
+  toolCalls: string[];
+  steps: unknown;
+  metrics: unknown;
+  warnings: string[];
+  error?: string | null;
+  generationModel: string;
+  decisionModel: string;
+  judgeModel: string;
+}
+
+/**
+ * The evaluation-driven subflow builder. A plain-language description is sent
+ * to the generation model, which authors a subflow; the server then simulates
+ * and scores it before returning it. Saving adds a loose library subflow that
+ * the task builder can drop into the main flow.
+ */
+function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
+  const [description, setDescription] = useState("");
+  const [exampleInput, setExampleInput] = useState("");
+  const [generationModel, setGenerationModel] = useState(NONE_MODEL);
+  const [decisionModel, setDecisionModel] = useState(NONE_MODEL);
+  const [judgeModel, setJudgeModel] = useState(NONE_MODEL);
+  const [passThreshold, setPassThreshold] = useState("0.5");
+  const [building, setBuilding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<SubflowBuildView | null>(null);
+  const [saved, setSaved] = useState<{ key: string; name: string } | null>(
+    null,
+  );
+
+  const [buildSubflow] = useMutation(BUILD_SUBFLOW_FROM_DESCRIPTION);
+  const [saveGeneratedSubflow] = useMutation(SAVE_GENERATED_SUBFLOW, {
+    refetchQueries: [SUBFLOWS],
+  });
+  const modelOptions = modelNames.map((name) => ({ name }));
+
+  function optionalModel(value: string): string | null {
+    return value === NONE_MODEL ? null : value;
+  }
+
+  async function build() {
+    setError(null);
+    setSaved(null);
+    if (!description.trim()) {
+      setError("Describe the task the subflow should perform.");
+      return;
+    }
+    setBuilding(true);
+    try {
+      const { data } = await buildSubflow({
+        variables: {
+          description: description.trim(),
+          exampleInput: exampleInput.trim() || null,
+          generationModel: optionalModel(generationModel),
+          decisionModel: optionalModel(decisionModel),
+          judgeModel: optionalModel(judgeModel),
+          passThreshold: Number(passThreshold) || 0.5,
+        },
+      });
+      const build = data?.buildSubflowFromDescription;
+      if (!build) throw new Error("The server returned no build result.");
+      setResult(build as SubflowBuildView);
+    } catch (err) {
+      setResult(null);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBuilding(false);
+    }
+  }
+
+  async function save() {
+    if (!result) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const { data } = await saveGeneratedSubflow({
+        variables: {
+          name: result.name,
+          key: result.key,
+          description: result.description || null,
+          definition: result.definition,
+        },
+      });
+      const row = data?.saveGeneratedSubflow;
+      if (!row) throw new Error("The server did not return the saved subflow.");
+      setSaved({ key: row.key ?? result.key, name: row.name ?? result.name });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Build a subflow</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Describe a task; the generation model drafts a subflow, then the
+          isolated simulator tests it against the description. Save the result
+          to add it to the task builder&apos;s subflow library.
+        </p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {error ? <ErrorState title="Subflow build failed" error={error} /> : null}
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="subflow-description">
+              What should this subflow do?
+            </FieldLabel>
+            <Textarea
+              id="subflow-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="e.g. Find the todo the user asks about, mark it done, and summarize what changed."
+              rows={4}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="subflow-example">
+              Example request (optional)
+            </FieldLabel>
+            <Textarea
+              id="subflow-example"
+              value={exampleInput}
+              onChange={(event) => setExampleInput(event.target.value)}
+              placeholder="Used as the test input. Leave blank to let the model invent one."
+              rows={4}
+            />
+            <FieldDescription>
+              The build is scored against this input. Nothing is saved until you
+              press Save.
+            </FieldDescription>
+          </Field>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ModelSelectField
+            id="subflow-generation-model"
+            label="Generation model"
+            value={generationModel}
+            noneValue={NONE_MODEL}
+            noneLabel="Use default"
+            placeholder="Default model"
+            description="Authors the subflow."
+            models={modelOptions}
+            onChange={setGenerationModel}
+          />
+          <ModelSelectField
+            id="subflow-decision-model"
+            label="Decision model"
+            value={decisionModel}
+            noneValue={NONE_MODEL}
+            noneLabel="Use default"
+            placeholder="Default decision model"
+            description="Chooses decision branches."
+            models={modelOptions}
+            onChange={setDecisionModel}
+          />
+          <ModelSelectField
+            id="subflow-judge-model"
+            label="Judge model"
+            value={judgeModel}
+            noneValue={NONE_MODEL}
+            noneLabel="Use generation model"
+            placeholder="Generation model"
+            description="Scores the test run."
+            models={modelOptions}
+            onChange={setJudgeModel}
+          />
+          <Field>
+            <FieldLabel htmlFor="subflow-threshold">Pass threshold</FieldLabel>
+            <Input
+              id="subflow-threshold"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              value={passThreshold}
+              onChange={(event) => setPassThreshold(event.target.value)}
+            />
+            <FieldDescription>Every metric must reach this score.</FieldDescription>
+          </Field>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={build} disabled={building || saving}>
+            {building ? <Spinner /> : <RefreshCw />}
+            {building ? "Building and testing…" : "Build and test"}
+          </Button>
+          {result ? (
+            <Button
+              variant="outline"
+              onClick={save}
+              disabled={saving || building}
+            >
+              {saving ? <Spinner /> : <Plus />}
+              Save to subflow library
+            </Button>
+          ) : null}
+          {saved ? (
+            <Badge variant="default">
+              Saved “{saved.name}” · {saved.key}
+            </Badge>
+          ) : null}
+        </div>
+
+        {result ? (
+          <div className="flex flex-col gap-3 rounded-lg border p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{result.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {result.key} · {result.generationModel} /{" "}
+                  {result.decisionModel} / {result.judgeModel}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Badge variant={result.passed ? "default" : "destructive"}>
+                  {result.passed ? "pass" : "fail"}
+                </Badge>
+                <Badge variant="secondary">
+                  {Math.round(result.score * 100)}%
+                </Badge>
+              </div>
+            </div>
+
+            <div className="grid gap-2 text-sm">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Test input
+                </p>
+                <p className="whitespace-pre-wrap rounded bg-muted p-2 text-xs">
+                  {result.testInput}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Expected
+                </p>
+                <pre className="max-h-32 overflow-auto rounded bg-muted p-2 text-xs">
+                  {JSON.stringify(result.expected, null, 2)}
+                </pre>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Output
+                </p>
+                <p className="whitespace-pre-wrap rounded bg-muted p-2 text-xs">
+                  {result.output || "(no output)"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Tool calls
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {result.toolCalls.length === 0 ? (
+                    <span className="text-xs text-muted-foreground">None</span>
+                  ) : (
+                    result.toolCalls.map((tool, index) => (
+                      <Badge key={`${tool}-${index}`} variant="outline">
+                        {tool}
+                      </Badge>
+                    ))
+                  )}
+                </div>
+              </div>
+              {result.error ? (
+                <p className="text-xs text-destructive">{result.error}</p>
+              ) : null}
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Metrics
+                </p>
+                <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
+                  {JSON.stringify(result.metrics, null, 2)}
+                </pre>
+              </div>
+            </div>
+
+            {result.warnings.length > 0 ? (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+                {result.warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </div>
+            ) : null}
+
+            <details>
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                Generated definition
+              </summary>
+              <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">
+                {JSON.stringify(result.definition, null, 2)}
+              </pre>
+            </details>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

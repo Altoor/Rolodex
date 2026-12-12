@@ -13,10 +13,17 @@ import {
 } from "./evaluation-service";
 import { executeEvaluation, type EvaluationRunMode } from "./evaluation-runner";
 import {
+  buildSubflowFromDescription,
+  saveGeneratedSubflow,
+  type BuildSubflowInput,
+} from "./subflow-builder";
+import { Subflow } from "../task/subflow/subflow";
+import {
   EvaluationAttachmentRef,
   EvaluationBatchRunRef,
   EvaluationRef,
   EvaluationRunRef,
+  SubflowBuildResultRef,
 } from "./evaluation";
 
 function parseMode(value: string | null | undefined): EvaluationRunMode {
@@ -179,6 +186,43 @@ builder.mutationType({
         }
 
         return { runs, errors };
+      },
+    }),
+
+    /**
+     * Asks the generation model to author a subflow from a plain-language
+     * description, then simulates it and scores the result. Nothing is saved
+     * until the user calls `saveGeneratedSubflow`.
+     */
+    buildSubflowFromDescription: t.field({
+      type: SubflowBuildResultRef,
+      args: {
+        description: t.arg.string({ required: true }),
+        exampleInput: t.arg.string(),
+        generationModel: t.arg.string(),
+        decisionModel: t.arg.string(),
+        judgeModel: t.arg.string(),
+        passThreshold: t.arg.float(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return buildSubflowFromDescription(userId, args as BuildSubflowInput);
+      },
+    }),
+
+    /** Persists a previously tested build as a loose library subflow. */
+    saveGeneratedSubflow: t.field({
+      type: Subflow,
+      args: {
+        name: t.arg.string({ required: true }),
+        key: t.arg.string(),
+        description: t.arg.string(),
+        definition: t.arg({ type: "JSON", required: true }),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        const saved = await saveGeneratedSubflow(userId, args);
+        return saved;
       },
     }),
   }),

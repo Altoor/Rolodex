@@ -1,7 +1,6 @@
 import { db, getAppSettings } from "@repo/db";
-import { processAssistedStep } from "./assisted-step";
 import { warmQueuedRows } from "./model-warmup";
-import { getRun, setRunStatus, settleStandardRunIfIdle } from "./run-store";
+import { settleStandardRunIfIdle } from "./run-store";
 import { processDecisionStep } from "./processors/decision-step";
 import { processToolStep } from "./processors/tool-step";
 import { processUserDecisionStep } from "./processors/user-decision-step";
@@ -70,21 +69,6 @@ async function runQueueLoop(): Promise<void> {
   const running = new Map<number, Promise<void>>();
   let exclusiveRunning = false;
 
-  /**
-   * Assisted runs are sequential, so a step that cannot run means the run is
-   * over. Standard runs may fan out, so leave their history alone here.
-   */
-  const failAssistedRun = async (
-    row: QueuedRow,
-    note: string,
-  ): Promise<void> => {
-    const run = await getRun(row.runId).catch(() => undefined);
-    if (run?.mode === "assisted") {
-      await setRunStatus(run.id, "failed").catch(() => undefined);
-      console.error(`Queue: assisted run ${run.id} failed: ${note}`);
-    }
-  };
-
   /** Starts one step and keeps it in the in-flight map until it settles. */
   const launch = (row: QueuedRow, task: TaskRow): void => {
     const promise = (async () => {
@@ -95,12 +79,11 @@ async function runQueueLoop(): Promise<void> {
         await finishStep(row.id, "failed", {
           note: `queue error: ${message}`,
         }).catch(() => undefined);
-        await failAssistedRun(row, `queue error: ${message}`);
       } finally {
         running.delete(row.id);
         if (!task.canRunInParallel) exclusiveRunning = false;
         // Standard chains can fan out; this only ends the run once every
-        // branch has settled. Assisted runs keep their review statuses.
+        // branch has settled.
         await settleStandardRunIfIdle(row.runId).catch(() => undefined);
       }
     })();
@@ -109,21 +92,13 @@ async function runQueueLoop(): Promise<void> {
     if (!task.canRunInParallel) exclusiveRunning = true;
   };
 
-  /**
-   * Loads the task for a step and forces assisted-run steps to run alone, even
-   * when their task definition allows parallel execution.
-   */
+  /** Loads the task for a step. */
   const loadRunnableTask = async (
     row: QueuedRow,
   ): Promise<TaskRow | undefined> => {
-    const task = await db.query.tasks.findFirst({
+    return db.query.tasks.findFirst({
       where: { id: row.taskId },
     });
-    if (!task) return undefined;
-    const run = await getRun(row.runId);
-    return run?.mode === "assisted"
-      ? { ...task, canRunInParallel: false }
-      : task;
   };
 
   for (;;) {
@@ -145,7 +120,6 @@ async function runQueueLoop(): Promise<void> {
         await finishStep(row.id, "failed", {
           note: "task no longer exists",
         });
-        await failAssistedRun(row, "task no longer exists");
         await settleStandardRunIfIdle(row.runId).catch(() => undefined);
         continue;
       }
@@ -178,7 +152,6 @@ async function runQueueLoop(): Promise<void> {
           await finishStep(row.id, "failed", {
             note: "task no longer exists",
           });
-          await failAssistedRun(row, "task no longer exists");
           await settleStandardRunIfIdle(row.runId).catch(() => undefined);
           continue;
         }
@@ -311,14 +284,6 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
       },
       target != null ? "passed through input" : "input has no next task",
     );
-    return;
-  }
-
-  // Assisted runs execute one step at a time and stop for review instead of
-  // enqueueing their successor immediately.
-  const run = await getRun(row.runId);
-  if (run?.mode === "assisted") {
-    await processAssistedStep(row, task);
     return;
   }
 

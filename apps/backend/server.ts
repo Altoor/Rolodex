@@ -102,10 +102,4 @@ server.listen(4000, () => {
     // Per-evaluation opt-in only; a fresh install has no due rows.
     startEvaluationScheduler();
   })();
-  // Remove trial schemas/directories left behind by a crashed process.
-  void import("./src/assisted/application/cleanup-trials.ts")
-    .then(({ cleanUpOrphanTrialWorkspaces }) => cleanUpOrphanTrialWorkspaces())
-    .catch((err: unknown) => {
-      console.error("Orphan trial cleanup failed:", err);
-    });
 });

@@ -53,8 +53,7 @@ function subflowExitHandle(task: TaskRow, execution: ToolExecution): string {
 
 /**
  * Executes a tool and plans its next steps without completing the step or
- * inserting anything. Standard runs apply the plan immediately; assisted runs
- * keep it until the user accepts the attempt.
+ * inserting anything.
  */
 export async function executeToolAttempt(
   row: QueuedRow,

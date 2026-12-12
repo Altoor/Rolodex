@@ -19,8 +19,8 @@ export interface CreateQueuedTaskInput {
   fileIds?: number[] | null;
   folderIds?: number[] | null;
   /**
-   * Pre-built initial tool state. Used when a revised assisted run reuses the
-   * original run's attachments instead of uploading new files.
+   * Pre-built initial tool state. Used when a new run reuses another run's
+   * attachments instead of uploading new files.
    */
   toolState?: Record<string, unknown>[] | null;
 }

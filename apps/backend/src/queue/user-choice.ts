@@ -5,10 +5,7 @@ export type PendingChoiceKind =
   | "userDecision"
   | "decisionOutput"
   | "decisionTarget"
-  | "nextStep"
-  | "assistedToolReview"
-  | "assistedDecisionReview"
-  | "assistedDecisionTarget";
+  | "nextStep";
 export type PendingChoiceType = "yesNo" | "list" | "dropdown";
 export type PendingChoiceOptionSource = "static" | "dynamic" | "decisionResult";
 

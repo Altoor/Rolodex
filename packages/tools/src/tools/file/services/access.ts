@@ -38,7 +38,7 @@ function isForeignOwner(ownerId: SQLWrapper, viewerId: number): SQL {
 }
 
 /**
- * Internal workspace paths (uploads and assisted trials) are never visible to
+ * Internal workspace paths (uploads and legacy trial dirs) are never visible to
  * any user. Trial copies of private files keep the original relative path
  * below `.trials/<run>/<attempt>/`, so an ancestor check on the private folder
  * would not catch them; hiding the whole internal tree closes that gap.

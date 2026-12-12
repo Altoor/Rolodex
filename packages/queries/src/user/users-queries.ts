@@ -22,7 +22,6 @@ export const ME = gql(/* GraphQL */ `
       isAdmin
       settings {
         defaultTaskId
-        autoImprovement
         defaultModelName
         defaultDecisionModelName
         defaultVisionModelName

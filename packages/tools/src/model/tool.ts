@@ -42,7 +42,7 @@ export interface ToolDefinition {
   /**
    * True when all of the tool's effects are covered by the trial workspace
    * (database rows and the files tree). Set `false` for a tool that calls an
-   * external service or mutates something the trial cannot roll back; assisted
+   * external service or mutates something that cannot be rolled back;
    * runs reject it instead of pretending the effect was sandboxed.
    */
   trialSafe?: boolean;

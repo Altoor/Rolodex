@@ -34,8 +34,7 @@ export interface ForeachPlan {
 
 /**
  * Plans the fan-out rows for a foreach tool. Planning is separated from
- * insertion so the standard queue can enqueue immediately while an assisted
- * step can wait for acceptance.
+ * insertion so the caller can validate the whole fan-out first.
  */
 export function planForeach({
   row,

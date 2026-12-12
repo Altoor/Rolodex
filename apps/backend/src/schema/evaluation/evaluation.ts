@@ -11,6 +11,7 @@ import {
   type EvaluationStats,
   type EvaluationTargetOption,
 } from "./evaluation-service";
+import type { SubflowBuildResult } from "./subflow-builder";
 
 export const EvaluationAutoRunFrequency = builder.enumType(
   "EvaluationAutoRunFrequency",
@@ -214,5 +215,46 @@ export const EvaluationBatchRunRef = builder
         resolve: (batch) => batch.runs,
       }),
       errors: t.exposeStringList("errors"),
+    }),
+  });
+
+/**
+ * The outcome of an AI-authored subflow: the generated definition, the test
+ * case it was scored against, and the simulator's trace. The client shows
+ * this before the user decides to save it to the subflow library.
+ */
+export const SubflowBuildResultRef = builder
+  .objectRef<SubflowBuildResult>("SubflowBuildResult")
+  .implement({
+    fields: (t) => ({
+      name: t.exposeString("name"),
+      key: t.exposeString("key"),
+      description: t.exposeString("description"),
+      definition: t.field({
+        type: "JSON",
+        resolve: (result) => result.definition,
+      }),
+      testInput: t.exposeString("testInput"),
+      expected: t.field({
+        type: "JSON",
+        resolve: (result) => result.expected,
+      }),
+      passed: t.exposeBoolean("passed"),
+      score: t.exposeFloat("score"),
+      output: t.exposeString("output"),
+      toolCalls: t.exposeStringList("toolCalls"),
+      steps: t.field({
+        type: "JSON",
+        resolve: (result) => result.steps,
+      }),
+      metrics: t.field({
+        type: "JSON",
+        resolve: (result) => result.metrics,
+      }),
+      warnings: t.exposeStringList("warnings"),
+      error: t.exposeString("error", { nullable: true }),
+      generationModel: t.exposeString("generationModel"),
+      decisionModel: t.exposeString("decisionModel"),
+      judgeModel: t.exposeString("judgeModel"),
     }),
   });

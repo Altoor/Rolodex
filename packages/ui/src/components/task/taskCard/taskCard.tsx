@@ -21,8 +21,6 @@ const TaskCard = ({
   saving = false,
   canEditResults,
   pathSuggestions,
-  onAssist,
-  assistOpen = false,
 }: TaskCardProps) => {
   const { control, setValue } = useFormContext<TaskFormValues>();
   const type = useWatch({ control, name: "type" });
@@ -52,8 +50,6 @@ const TaskCard = ({
         save={save}
         saving={saving}
         tools={tools}
-        onAssist={onAssist}
-        assistOpen={assistOpen}
       />
 
       <CardContent className="flex flex-col gap-5">

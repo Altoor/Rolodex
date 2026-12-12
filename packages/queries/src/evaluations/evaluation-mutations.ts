@@ -170,3 +170,70 @@ export const RUN_ALL_EVALUATIONS = gql(/* GraphQL */ `
     }
   }
 `);
+
+export const BUILD_SUBFLOW_FROM_DESCRIPTION = gql(/* GraphQL */ `
+  mutation BuildSubflowFromDescription(
+    $description: String!
+    $exampleInput: String
+    $generationModel: String
+    $decisionModel: String
+    $judgeModel: String
+    $passThreshold: Float
+  ) {
+    buildSubflowFromDescription(
+      description: $description
+      exampleInput: $exampleInput
+      generationModel: $generationModel
+      decisionModel: $decisionModel
+      judgeModel: $judgeModel
+      passThreshold: $passThreshold
+    ) {
+      name
+      key
+      description
+      definition
+      testInput
+      expected
+      passed
+      score
+      output
+      toolCalls
+      steps
+      metrics
+      warnings
+      error
+      generationModel
+      decisionModel
+      judgeModel
+    }
+  }
+`);
+
+export const SAVE_GENERATED_SUBFLOW = gql(/* GraphQL */ `
+  mutation SaveGeneratedSubflow(
+    $name: String!
+    $key: String
+    $description: String
+    $definition: JSON!
+  ) {
+    saveGeneratedSubflow(
+      name: $name
+      key: $key
+      description: $description
+      definition: $definition
+    ) {
+      id
+      name
+      key
+      version
+      definition
+      inputMappings
+      outputMappings
+      maxDepth
+      sourceKey
+      customized
+      createdAt
+      updatedAt
+    }
+  }
+`);

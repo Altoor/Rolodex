@@ -138,7 +138,6 @@ export interface LandingRunsState {
 
 export interface LandingComposerProps extends LandingComposerState {
   tasks: LandingTask[];
-  autoEnabled: boolean;
   children: ReactNode;
 }
 

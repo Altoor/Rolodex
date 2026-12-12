@@ -20,7 +20,6 @@ import type { LandingComposerProps } from "./landing-model";
 /** The landing-page run composer. A starting task is always explicit. */
 export function LandingComposer({
   tasks,
-  autoEnabled,
   control,
   submit,
   onKeyDown,
@@ -40,9 +39,7 @@ export function LandingComposer({
       <CardHeader>
         <CardTitle>What do you want to do today?</CardTitle>
         <CardDescription>
-          {autoEnabled
-            ? "Pick a starting task and describe the situation. Each step pauses for review."
-            : "Pick a starting task, describe the situation, and hit enter."}
+          Pick a starting task, describe the situation, and hit enter.
         </CardDescription>
       </CardHeader>
       <CardContent className="min-h-32">

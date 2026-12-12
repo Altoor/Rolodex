@@ -10,7 +10,7 @@ export class TaskNotVisibleError extends Error {
 }
 
 /**
- * Asserts that the caller may attach an API endpoint to this task. Assisted
+ * Asserts that the caller may attach an API endpoint to this task. Draft
  * drafts are private; treating a foreign draft as "not found" avoids leaking
  * its existence.
  */

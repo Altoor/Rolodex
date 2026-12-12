@@ -208,9 +208,6 @@ importers:
       '@repo/tools':
         specifier: workspace:*
         version: link:../../packages/tools
-      '@repo/trial-workspace':
-        specifier: workspace:*
-        version: link:../../packages/trial-workspace
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -597,40 +594,6 @@ importers:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
-      eslint:
-        specifier: 10.11.0
-        version: 10.11.0(jiti@2.7.0)(supports-color@7.2.0)
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  packages/trial-workspace:
-    dependencies:
-      '@repo/db':
-        specifier: workspace:*
-        version: link:../db
-      '@repo/tools':
-        specifier: workspace:*
-        version: link:../tools
-      drizzle-orm:
-        specifier: ^1.0.0-rc.4
-        version: 1.0.0-rc.5-ab785fc(@types/pg@8.23.1)(pg@8.23.1)(zod@4.4.3)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@repo/eslint-config':
-        specifier: workspace:*
-        version: link:../eslint-config
-      '@repo/typescript-config':
-        specifier: workspace:*
-        version: link:../typescript-config
-      '@types/node':
-        specifier: ^26.6.5
-        version: 26.6.5
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
       eslint:
         specifier: 10.11.0
         version: 10.11.0(jiti@2.7.0)(supports-color@7.2.0)
