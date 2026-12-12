@@ -26,6 +26,7 @@ interface RawFileEntry {
   parentId: number | null;
   ownerId: number | null;
   private: boolean;
+  readOnly: boolean;
   root: boolean;
   fileType: string | null;
   mimeType: string | null;
@@ -63,6 +64,7 @@ function toRawFile(value: unknown): RawFileEntry | null {
     parentId: typeof value.parentId === "number" ? value.parentId : null,
     ownerId: typeof value.ownerId === "number" ? value.ownerId : null,
     private: value.private === true,
+    readOnly: value.readOnly === true,
     root: value.root === true,
     fileType: typeof value.fileType === "string" ? value.fileType : null,
     mimeType: typeof value.mimeType === "string" ? value.mimeType : null,
@@ -140,6 +142,7 @@ function toPreviewEntry(file: RawFileEntry): FileEntry | null {
     path: file.path,
     ownerId: file.ownerId,
     private: file.private,
+    readOnly: file.readOnly,
     root: file.root,
     fileType:
       file.fileType !== null && FILE_TYPES.has(file.fileType)

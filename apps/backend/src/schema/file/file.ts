@@ -25,6 +25,12 @@ export const FileEntry = builder.drizzleObject("fileEntries", {
       type: "Boolean",
       resolve: (parent) => parent.isPrivate,
     }),
+    readOnly: t.field({
+      type: "Boolean",
+      description:
+        "True when this entry is locked; only its owner may modify it.",
+      resolve: (parent) => parent.isReadOnly,
+    }),
     root: t.field({
       type: "Boolean",
       description:

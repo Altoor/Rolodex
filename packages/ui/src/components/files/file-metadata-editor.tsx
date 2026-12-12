@@ -16,6 +16,7 @@ interface FileMetadataEditorProps {
     description: string;
     private?: boolean;
     root?: boolean;
+    readOnly?: boolean;
   }) => Promise<void>;
   onCancel: () => void;
 }
@@ -31,15 +32,20 @@ export function FileMetadataEditor({
   const [description, setDescription] = useState(entry.description);
   const [isPrivate, setIsPrivate] = useState(entry.private);
   const [isRoot, setIsRoot] = useState(entry.root);
+  const [isReadOnly, setIsReadOnly] = useState(entry.readOnly);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const isFolder = entry.kind === "folder";
+  const isOwner = entry.ownerId !== null && entry.ownerId !== undefined;
   const trimmedName = name.trim();
   const unchanged =
     trimmedName === entry.name &&
     description === entry.description &&
-    (!isFolder || (isPrivate === entry.private && isRoot === entry.root));
+    (!isFolder ||
+      (isPrivate === entry.private &&
+        isRoot === entry.root &&
+        isReadOnly === entry.readOnly));
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -56,7 +62,7 @@ export function FileMetadataEditor({
       await onSave({
         name: trimmedName,
         description,
-        ...(isFolder ? { private: isPrivate, root: isRoot } : {}),
+        ...(isFolder ? { private: isPrivate, root: isRoot, readOnly: isReadOnly } : { readOnly: isReadOnly }),
       });
     } catch (err) {
       setError(err);
@@ -106,8 +112,26 @@ export function FileMetadataEditor({
             label="My root folder"
             description="Your personal search and create root. Marking this folder replaces your previous root; other users can choose their own, including this same folder."
           />
+
+          <CheckboxField
+            checked={isReadOnly}
+            onCheckedChange={setIsReadOnly}
+            disabled={saving || !isOwner}
+            label="Read-only"
+            description="Lock this entry so only its owner can modify it. All descendants inherit the lock."
+          />
         </div>
-      ) : null}
+      ) : (
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <CheckboxField
+            checked={isReadOnly}
+            onCheckedChange={setIsReadOnly}
+            disabled={saving || !isOwner}
+            label="Read-only"
+            description="Lock this file so only its owner can modify it."
+          />
+        </div>
+      )}
 
       {error ? (
         <ErrorState title="Could not save file details" error={error} />
