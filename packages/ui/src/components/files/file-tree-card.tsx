@@ -8,28 +8,31 @@ import {
   CardHeader,
   CardTitle,
 } from "#components/ui/card";
-import { FileTreeView } from "./file-tree-view";
+import { FileTreeView, type FileSelectModifiers } from "./file-tree-view";
 import { FilesToolbar } from "./files-toolbar";
+import { hasInternalFileDrag } from "./file-drag";
 import type { FileTreeNode } from "./types";
 
 interface FileTreeCardProps {
   tree: FileTreeNode[];
   entryCount: number;
   loading: boolean;
-  selectedId: number | null;
+  selectedIds: ReadonlySet<number>;
   expandedIds: ReadonlySet<number>;
   dragOverId: number | null;
   rootDragOver: boolean;
   uploading: boolean;
   refreshing: boolean;
-  onSelect: (entry: FileTreeNode) => void;
+  onSelect: (entry: FileTreeNode, modifiers: FileSelectModifiers) => void;
   onToggle: (id: number, open: boolean) => void;
-  onDropFiles: (dataTransfer: DataTransfer, parentId: number) => void;
+  onDrop: (dataTransfer: DataTransfer, parentId: number | null) => void;
+  onInvalidDrop: () => void;
+  onDragStartEntry: (id: number) => number[];
+  onDragEnd: () => void;
   onDragOverFolder: (id: number) => void;
   onDragLeaveFolder: (id: number) => void;
   onRootDragOver: () => void;
   onRootDragLeave: () => void;
-  onRootDrop: (dataTransfer: DataTransfer) => void;
   onCreateFolder: () => void;
   onCreateFile: () => void;
   onUpload: (files: File[]) => void;
@@ -40,7 +43,7 @@ export function FileTreeCard({
   tree,
   entryCount,
   loading,
-  selectedId,
+  selectedIds,
   expandedIds,
   dragOverId,
   rootDragOver,
@@ -48,12 +51,14 @@ export function FileTreeCard({
   refreshing,
   onSelect,
   onToggle,
-  onDropFiles,
+  onDrop,
+  onInvalidDrop,
+  onDragStartEntry,
+  onDragEnd,
   onDragOverFolder,
   onDragLeaveFolder,
   onRootDragOver,
   onRootDragLeave,
-  onRootDrop,
   onCreateFolder,
   onCreateFile,
   onUpload,
@@ -74,7 +79,9 @@ export function FileTreeCard({
           />
         </div>
         <CardDescription>
-          Create entries, upload files, or drop files onto a folder. Refresh
+          Click to select, Shift+click for a range, and Cmd/Ctrl+click to
+          toggle. Drag selected entries onto a folder or the tree root to move
+          them; dropping files from your computer uploads copies. Refresh
           indexes the files/ directory.
         </CardDescription>
       </CardHeader>
@@ -84,8 +91,9 @@ export function FileTreeCard({
           rootDragOver && "bg-primary/5 ring-2 ring-primary/40",
         )}
         onDragOver={(event) => {
+          const internal = hasInternalFileDrag(event.dataTransfer);
           event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
+          event.dataTransfer.dropEffect = internal ? "move" : "copy";
           onRootDragOver();
         }}
         onDragLeave={(event) => {
@@ -100,7 +108,8 @@ export function FileTreeCard({
         onDrop={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          onRootDrop(event.dataTransfer);
+          onRootDragLeave();
+          onDrop(event.dataTransfer, null);
         }}
       >
         {loading ? (
@@ -113,11 +122,14 @@ export function FileTreeCard({
         ) : (
           <FileTreeView
             nodes={tree}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
             expandedIds={expandedIds}
             onSelect={onSelect}
             onToggle={onToggle}
-            onDropFiles={onDropFiles}
+            onDragStart={onDragStartEntry}
+            onDragEnd={onDragEnd}
+            onDrop={onDrop}
+            onInvalidDrop={onInvalidDrop}
             dragOverId={dragOverId}
             onFolderDragOver={onDragOverFolder}
             onFolderDragLeave={onDragLeaveFolder}

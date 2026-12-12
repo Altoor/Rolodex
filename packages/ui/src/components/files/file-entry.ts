@@ -16,6 +16,7 @@ export interface FileEntry {
   path: string;
   ownerId: number | null;
   private: boolean;
+  readOnly: boolean;
   root: boolean;
   fileType: FileType | null;
   mimeType: string | null;
@@ -58,6 +59,7 @@ export function toFileEntry(
     path: fragment.path,
     ownerId: fragment.ownerId ?? null,
     private: fragment.private ?? false,
+    readOnly: fragment.readOnly ?? false,
     root: fragment.root ?? false,
     fileType: fragment.fileType,
     mimeType: fragment.mimeType,
@@ -107,6 +109,24 @@ export function buildFileTree(entries: FileEntry[]): FileTreeNode[] {
   roots.sort(compareEntries);
 
   return roots;
+}
+
+/**
+ * Flattens the tree in the same order the tree view renders it. Collapsed
+ * folders contribute only their own row, so Shift+click ranges never include
+ * hidden descendants.
+ */
+export function flattenVisibleTree(
+  nodes: FileTreeNode[],
+  expandedIds: ReadonlySet<number>,
+): FileTreeNode[] {
+  return nodes.flatMap((node) => {
+    if (node.kind === "folder" && expandedIds.has(node.id)) {
+      return [node, ...flattenVisibleTree(node.children, expandedIds)];
+    }
+
+    return [node];
+  });
 }
 
 /** Returns the folder chain from the root down to (but not including) `id`. */
