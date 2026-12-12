@@ -10,7 +10,6 @@ import { Spinner } from "#components/ui/spinner";
 import { useFormContext } from "react-hook-form";
 import type { ToolTestInputs, ToolView } from "../tool-test-service";
 import ToolAdvancedOptions from "./toolAdvancedOptions";
-import ToolDetailsAccordion from "./toolDetailsAccordion";
 import ToolStateField from "./toolStateField";
 
 interface ToolTestFormProps {
@@ -36,7 +35,6 @@ const ToolTestForm = ({
         <ToolStateField tool={tool} />
 
         <Accordion keepMounted>
-          <ToolDetailsAccordion tool={tool} />
           <ToolAdvancedOptions tool={tool} />
         </Accordion>
 

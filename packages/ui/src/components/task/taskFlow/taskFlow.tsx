@@ -17,7 +17,7 @@ import SubflowBoundaryNodeView from "./components/SubflowBoundaryNodeView";
 import type { FlowTask, TaskFlowProps } from "./taskFlowTypes";
 import TaskFlowCanvas from "./components/taskFlowCanvas";
 import TaskFlowHelpText from "./components/taskFlowHelpText";
-import TaskFlowToolbar from "./components/taskFlowToolbar";
+import TaskFlowRunControls from "./components/taskFlowRunControls";
 import { TaskFlowTransferStatus } from "./components/taskFlowTransferStatus";
 import { useSubflowDefinitionActions } from "./hooks/useSubflowDefinitionActions";
 import { useSubflowState } from "./hooks/useSubflowState";
@@ -347,7 +347,7 @@ const TaskFlow = ({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <TaskFlowToolbar
+      <TaskFlowRunControls
         tasks={graphTasks}
         effectiveRootId={effectiveRootId}
         onRootChange={handleRootChange}
