@@ -192,6 +192,7 @@ export const BUILD_SUBFLOW_FROM_DESCRIPTION = gql(/* GraphQL */ `
       key
       description
       definition
+      preview
       testInput
       expected
       passed
@@ -205,6 +206,128 @@ export const BUILD_SUBFLOW_FROM_DESCRIPTION = gql(/* GraphQL */ `
       generationModel
       decisionModel
       judgeModel
+      attempt
+    }
+  }
+`);
+
+/**
+ * Starts a background build. The returned job id is passed to the
+ * `SubflowBuildEvent` subscription for live attempt progress.
+ */
+export const START_SUBFLOW_BUILD = gql(/* GraphQL */ `
+  mutation StartSubflowBuild(
+    $description: String!
+    $exampleInput: String
+    $generationModel: String
+    $decisionModel: String
+    $judgeModel: String
+    $passThreshold: Float
+  ) {
+    startSubflowBuild(
+      description: $description
+      exampleInput: $exampleInput
+      generationModel: $generationModel
+      decisionModel: $decisionModel
+      judgeModel: $judgeModel
+      passThreshold: $passThreshold
+    ) {
+      id
+      status
+      attemptsUsed
+      maxAttempts
+      error
+      createdAt
+      result {
+        name
+        key
+        description
+        definition
+        preview
+        testInput
+        expected
+        passed
+        score
+        output
+        toolCalls
+        steps
+        metrics
+        warnings
+        error
+        generationModel
+        decisionModel
+        judgeModel
+        attempt
+      }
+      history {
+        attempt
+        createdAt
+        model
+        thinking
+        passed
+        score
+        validationErrors
+        toolCalls
+        metrics
+        error
+        feedback
+        definition
+        preview
+        testInput
+        expected
+      }
+    }
+  }
+`);
+
+/** Grants more attempts to an exhausted build and resumes the same job. */
+export const CONTINUE_SUBFLOW_BUILD = gql(/* GraphQL */ `
+  mutation ContinueSubflowBuild($jobId: String!, $extraAttempts: Int) {
+    continueSubflowBuild(jobId: $jobId, extraAttempts: $extraAttempts) {
+      id
+      status
+      attemptsUsed
+      maxAttempts
+      error
+      createdAt
+      result {
+        name
+        key
+        description
+        definition
+        preview
+        testInput
+        expected
+        passed
+        score
+        output
+        toolCalls
+        steps
+        metrics
+        warnings
+        error
+        generationModel
+        decisionModel
+        judgeModel
+        attempt
+      }
+      history {
+        attempt
+        createdAt
+        model
+        thinking
+        passed
+        score
+        validationErrors
+        toolCalls
+        metrics
+        error
+        feedback
+        definition
+        preview
+        testInput
+        expected
+      }
     }
   }
 `);

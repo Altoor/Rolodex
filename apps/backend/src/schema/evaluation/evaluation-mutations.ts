@@ -14,7 +14,9 @@ import {
 import { executeEvaluation, type EvaluationRunMode } from "./evaluation-runner";
 import {
   buildSubflowFromDescription,
+  continueSubflowBuildJob,
   saveGeneratedSubflow,
+  startSubflowBuildJob,
   type BuildSubflowInput,
 } from "./subflow-builder";
 import { Subflow } from "../task/subflow/subflow";
@@ -23,6 +25,7 @@ import {
   EvaluationBatchRunRef,
   EvaluationRef,
   EvaluationRunRef,
+  SubflowBuildJobRef,
   SubflowBuildResultRef,
 } from "./evaluation";
 
@@ -190,9 +193,45 @@ builder.mutationType({
     }),
 
     /**
-     * Asks the generation model to author a subflow from a plain-language
-     * description, then simulates it and scores the result. Nothing is saved
-     * until the user calls `saveGeneratedSubflow`.
+     * Starts a background build with up to five attempts. Progress is
+     * streamed through the `subflowBuildEvent` subscription, so the client can
+     * follow each attempt live without holding a request open.
+     */
+    startSubflowBuild: t.field({
+      type: SubflowBuildJobRef,
+      args: {
+        description: t.arg.string({ required: true }),
+        exampleInput: t.arg.string(),
+        generationModel: t.arg.string(),
+        decisionModel: t.arg.string(),
+        judgeModel: t.arg.string(),
+        passThreshold: t.arg.float(),
+      },
+      resolve: async (_root, args, ctx) => {
+        const userId = requireUserId(ctx);
+        return startSubflowBuildJob(userId, args as BuildSubflowInput);
+      },
+    }),
+
+    /**
+     * Grants five more attempts to an exhausted build and resumes it. The
+     * same subscription keeps streaming because the job id stays the same.
+     */
+    continueSubflowBuild: t.field({
+      type: SubflowBuildJobRef,
+      args: {
+        jobId: t.arg.string({ required: true }),
+        extraAttempts: t.arg.int(),
+      },
+      resolve: async (_root, { jobId, extraAttempts }, ctx) => {
+        const userId = requireUserId(ctx);
+        return continueSubflowBuildJob(userId, jobId, extraAttempts);
+      },
+    }),
+
+    /**
+     * Synchronous variant of `startSubflowBuild`. It waits for the whole loop
+     * and returns the final result; kept for API clients and tests.
      */
     buildSubflowFromDescription: t.field({
       type: SubflowBuildResultRef,

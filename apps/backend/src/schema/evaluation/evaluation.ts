@@ -11,7 +11,14 @@ import {
   type EvaluationStats,
   type EvaluationTargetOption,
 } from "./evaluation-service";
-import type { SubflowBuildResult } from "./subflow-builder";
+import type {
+  AttemptRecord,
+  SubflowBuildResult,
+} from "./subflow-builder";
+import type {
+  SubflowBuildEvent,
+  SubflowBuildJob,
+} from "./subflow-build-jobs";
 
 export const EvaluationAutoRunFrequency = builder.enumType(
   "EvaluationAutoRunFrequency",
@@ -234,6 +241,12 @@ export const SubflowBuildResultRef = builder
         type: "JSON",
         resolve: (result) => result.definition,
       }),
+      /** Numeric-id graph for the read-only flowchart preview. */
+      preview: t.field({
+        type: "JSON",
+        nullable: true,
+        resolve: (result) => result.preview ?? null,
+      }),
       testInput: t.exposeString("testInput"),
       expected: t.field({
         type: "JSON",
@@ -256,5 +269,105 @@ export const SubflowBuildResultRef = builder
       generationModel: t.exposeString("generationModel"),
       decisionModel: t.exposeString("decisionModel"),
       judgeModel: t.exposeString("judgeModel"),
+      attempt: t.exposeInt("attempt"),
+    }),
+  });
+
+/**
+ * One generation attempt. Kept as its own type so the client can render the
+ * chain of thought, validation errors, score, and judge feedback per attempt.
+ */
+export const SubflowBuildAttemptRef = builder
+  .objectRef<AttemptRecord>("SubflowBuildAttempt")
+  .implement({
+    fields: (t) => ({
+      attempt: t.exposeInt("attempt"),
+      createdAt: t.exposeString("createdAt"),
+      model: t.exposeString("model"),
+      thinking: t.exposeString("thinking"),
+      passed: t.exposeBoolean("passed", { nullable: true }),
+      score: t.exposeFloat("score", { nullable: true }),
+      validationErrors: t.exposeStringList("validationErrors"),
+      toolCalls: t.exposeStringList("toolCalls"),
+      metrics: t.field({
+        type: "JSON",
+        resolve: (record) => record.metrics,
+      }),
+      error: t.exposeString("error", { nullable: true }),
+      feedback: t.exposeString("feedback", { nullable: true }),
+      definition: t.field({
+        type: "JSON",
+        nullable: true,
+        resolve: (record) => record.candidate?.definition ?? null,
+      }),
+      preview: t.field({
+        type: "JSON",
+        nullable: true,
+        resolve: (record) => record.candidate?.preview ?? null,
+      }),
+      testInput: t.field({
+        type: "String",
+        nullable: true,
+        resolve: (record) => record.candidate?.testInput ?? null,
+      }),
+      expected: t.field({
+        type: "JSON",
+        nullable: true,
+        resolve: (record) => record.candidate?.expected ?? null,
+      }),
+    }),
+  });
+
+/** A live progress event emitted while a build job is running. */
+export const SubflowBuildEventRef = builder
+  .objectRef<SubflowBuildEvent>("SubflowBuildEvent")
+  .implement({
+    fields: (t) => ({
+      jobId: t.exposeString("jobId"),
+      sequence: t.exposeInt("sequence"),
+      kind: t.exposeString("kind"),
+      message: t.exposeString("message"),
+      attempt: t.exposeInt("attempt", { nullable: true }),
+      maxAttempts: t.exposeInt("maxAttempts"),
+      thinking: t.exposeString("thinking", { nullable: true }),
+      detail: t.field({
+        type: "JSON",
+        nullable: true,
+        resolve: (event) => event.detail ?? null,
+      }),
+      result: t.field({
+        type: SubflowBuildResultRef,
+        nullable: true,
+        resolve: (event) => event.result,
+      }),
+      createdAt: t.expose("createdAt", { type: "DateTime" }),
+    }),
+  });
+
+/** The state of a background build plus its accumulated attempt history. */
+export const SubflowBuildJobRef = builder
+  .objectRef<SubflowBuildJob>("SubflowBuildJob")
+  .implement({
+    fields: (t) => ({
+      id: t.exposeString("id"),
+      status: t.exposeString("status"),
+      attemptsUsed: t.exposeInt("attemptsUsed"),
+      maxAttempts: t.exposeInt("maxAttempts"),
+      error: t.exposeString("error", { nullable: true }),
+      history: t.field({
+        type: [SubflowBuildAttemptRef],
+        resolve: (job) => job.history,
+      }),
+      events: t.field({
+        type: [SubflowBuildEventRef],
+        resolve: (job) => job.events,
+      }),
+      result: t.field({
+        type: SubflowBuildResultRef,
+        nullable: true,
+        resolve: (job) => job.result,
+      }),
+      createdAt: t.expose("createdAt", { type: "DateTime" }),
+      updatedAt: t.expose("updatedAt", { type: "DateTime" }),
     }),
   });

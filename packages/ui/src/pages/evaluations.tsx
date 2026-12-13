@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@apollo/client/react";
+import { useMutation, useQuery, useSubscription } from "@apollo/client/react";
 import { MODELS } from "@repo/queries/model/model-queries";
 import { SUBFLOWS } from "@repo/queries/tasks/subflow-queries";
 import {
@@ -10,7 +10,7 @@ import {
   EVALUATIONS,
 } from "@repo/queries/evaluations/evaluation-queries";
 import {
-  BUILD_SUBFLOW_FROM_DESCRIPTION,
+  CONTINUE_SUBFLOW_BUILD,
   CREATE_EVALUATION,
   CREATE_EVALUATION_ATTACHMENT,
   DELETE_EVALUATION,
@@ -19,8 +19,10 @@ import {
   RUN_EVALUATION,
   SAVE_GENERATED_SUBFLOW,
   SET_EVALUATION_AUTO_RUN,
+  START_SUBFLOW_BUILD,
   UPDATE_EVALUATION,
 } from "@repo/queries/evaluations/evaluation-mutations";
+import { SUBFLOW_BUILD_EVENT } from "@repo/queries/evaluations/evaluation-subscriptions";
 import {
   Clock,
   Pencil,
@@ -34,6 +36,7 @@ import {
 import { useMemo, useState } from "react";
 import { cn } from "cn";
 import { AuthGate } from "../components/auth/auth-gate";
+import { SubflowFlowPreview } from "#components/evaluations/subflow-flow-preview";
 import { useFileDrop } from "../components/files/use-file-drop";
 import { EmptyState } from "#components/feedback/empty-state";
 import { ErrorState } from "#components/feedback/error-state";
@@ -1772,6 +1775,7 @@ interface SubflowBuildView {
   key: string;
   description: string;
   definition: unknown;
+  preview: unknown;
   testInput: string;
   expected: unknown;
   passed: boolean;
@@ -1785,13 +1789,204 @@ interface SubflowBuildView {
   generationModel: string;
   decisionModel: string;
   judgeModel: string;
+  attempt: number;
+}
+
+interface SubflowBuildEventView {
+  sequence: number;
+  kind: string;
+  message: string;
+  attempt: number | null;
+  maxAttempts: number;
+  thinking: string | null;
+  detail: unknown;
+  result: SubflowBuildView | null;
+}
+
+interface SubflowAttemptView {
+  attempt: number;
+  status: "running" | "validating" | "scored" | "invalid";
+  thinking: string;
+  output: string;
+  validationErrors: string[];
+  passed: boolean | null;
+  score: number | null;
+  toolCalls: string[];
+  metrics: unknown;
+  feedback: string | null;
+}
+
+function eventDetail(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/** Rebuilds the attempt view from the ordered, deduplicated event stream. */
+function attemptsFromEvents(
+  events: SubflowBuildEventView[],
+): SubflowAttemptView[] {
+  const byAttempt = new Map<number, SubflowAttemptView>();
+
+  const ensure = (attempt: number): SubflowAttemptView => {
+    const existing = byAttempt.get(attempt);
+    if (existing) return existing;
+    const created: SubflowAttemptView = {
+      attempt,
+      status: "running",
+      thinking: "",
+      output: "",
+      validationErrors: [],
+      passed: null,
+      score: null,
+      toolCalls: [],
+      metrics: null,
+      feedback: null,
+    };
+    byAttempt.set(attempt, created);
+    return created;
+  };
+
+  for (const event of [...events].sort((a, b) => a.sequence - b.sequence)) {
+    if (event.attempt == null) continue;
+    const attempt = ensure(event.attempt);
+    const detail = eventDetail(event.detail);
+
+    if (event.kind === "thinking") {
+      attempt.thinking += event.thinking ?? "";
+      if (typeof detail.output === "string") {
+        attempt.output += detail.output;
+      }
+    } else if (event.kind === "generated") {
+      attempt.status = "validating";
+    } else if (event.kind === "validation_failed") {
+      attempt.status = "invalid";
+      const errors = stringList(detail.errors);
+      attempt.validationErrors =
+        errors.length > 0 ? errors : [event.message];
+    } else if (event.kind === "validation_passed") {
+      attempt.status = "validating";
+    } else if (event.kind === "scored") {
+      attempt.status = "scored";
+      attempt.passed = detail.passed === true;
+      attempt.score =
+        typeof detail.score === "number" ? detail.score : null;
+      attempt.toolCalls = stringList(detail.toolCalls);
+      attempt.metrics = detail.metrics ?? null;
+      attempt.feedback =
+        typeof detail.feedback === "string" ? detail.feedback : null;
+    } else if (event.kind === "retry") {
+      attempt.feedback =
+        typeof detail.feedback === "string" ? detail.feedback : event.message;
+    }
+  }
+
+  return [...byAttempt.values()].sort((a, b) => a.attempt - b.attempt);
+}
+
+function SubflowAttemptRow({
+  attempt,
+  active,
+}: {
+  attempt: SubflowAttemptView;
+  active: boolean;
+}) {
+  const badge = attempt.passed
+    ? { label: "pass", variant: "default" as const }
+    : attempt.status === "invalid"
+      ? { label: "invalid", variant: "destructive" as const }
+      : attempt.score != null
+        ? { label: "fail", variant: "destructive" as const }
+        : { label: attempt.status, variant: "secondary" as const };
+
+  return (
+    <details
+      open={active}
+      className="rounded-md border bg-background/60 p-2"
+    >
+      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs">
+        <span className="font-medium">Attempt {attempt.attempt}</span>
+        <Badge variant={badge.variant}>{badge.label}</Badge>
+        {attempt.score != null ? (
+          <Badge variant="secondary">
+            {Math.round(attempt.score * 100)}%
+          </Badge>
+        ) : null}
+        {attempt.toolCalls.length > 0 ? (
+          <span className="truncate text-muted-foreground">
+            {attempt.toolCalls.join(" → ")}
+          </span>
+        ) : null}
+        {active ? <Spinner /> : null}
+      </summary>
+
+      <div className="mt-2 flex flex-col gap-2">
+        {attempt.thinking ? (
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Thinking
+            </p>
+            <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px] leading-relaxed">
+              {attempt.thinking}
+            </pre>
+          </div>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            No thinking stream for this attempt.
+          </p>
+        )}
+
+        {attempt.output ? (
+          <details>
+            <summary className="cursor-pointer text-[11px] text-muted-foreground">
+              Draft JSON
+            </summary>
+            <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">
+              {attempt.output}
+            </pre>
+          </details>
+        ) : null}
+
+        {attempt.validationErrors.length > 0 ? (
+          <div className="rounded border border-destructive/40 bg-destructive/5 p-2 text-[11px] text-destructive">
+            {attempt.validationErrors.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </div>
+        ) : null}
+
+        {attempt.feedback ? (
+          <div className="rounded border border-amber-300 bg-amber-50 p-2 text-[11px] whitespace-pre-wrap text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+            {attempt.feedback}
+          </div>
+        ) : null}
+
+        {attempt.metrics ? (
+          <details>
+            <summary className="cursor-pointer text-[11px] text-muted-foreground">
+              Metrics
+            </summary>
+            <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">
+              {JSON.stringify(attempt.metrics, null, 2)}
+            </pre>
+          </details>
+        ) : null}
+      </div>
+    </details>
+  );
 }
 
 /**
- * The evaluation-driven subflow builder. A plain-language description is sent
- * to the generation model, which authors a subflow; the server then simulates
- * and scores it before returning it. Saving adds a loose library subflow that
- * the task builder can drop into the main flow.
+ * The evaluation-driven subflow builder. A plain-language description starts a
+ * background build that runs up to five attempts, retrying with the feedback
+ * from every prior attempt. Live progress, the chain of thought, and a flow
+ * preview are streamed back through a GraphQL subscription.
  */
 function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
   const [description, setDescription] = useState("");
@@ -1800,19 +1995,69 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
   const [decisionModel, setDecisionModel] = useState(NONE_MODEL);
   const [judgeModel, setJudgeModel] = useState(NONE_MODEL);
   const [passThreshold, setPassThreshold] = useState("0.5");
-  const [building, setBuilding] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [continuing, setContinuing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<string | null>(null);
+  const [maxAttempts, setMaxAttempts] = useState(5);
+  const [events, setEvents] = useState<SubflowBuildEventView[]>([]);
   const [result, setResult] = useState<SubflowBuildView | null>(null);
   const [saved, setSaved] = useState<{ key: string; name: string } | null>(
     null,
   );
 
-  const [buildSubflow] = useMutation(BUILD_SUBFLOW_FROM_DESCRIPTION);
+  const [startSubflowBuild] = useMutation(START_SUBFLOW_BUILD);
+  const [continueSubflowBuild] = useMutation(CONTINUE_SUBFLOW_BUILD);
   const [saveGeneratedSubflow] = useMutation(SAVE_GENERATED_SUBFLOW, {
     refetchQueries: [SUBFLOWS],
   });
   const modelOptions = modelNames.map((name) => ({ name }));
+
+  useSubscription(SUBFLOW_BUILD_EVENT, {
+    skip: !jobId,
+    variables: { jobId: jobId ?? "" },
+    onData: ({ data }) => {
+      const raw = data.data?.subflowBuildEvent;
+      if (!raw) return;
+      const event = raw as unknown as SubflowBuildEventView;
+
+      setEvents((previous) =>
+        previous.some((item) => item.sequence === event.sequence)
+          ? previous
+          : [...previous, event].sort((a, b) => a.sequence - b.sequence),
+      );
+      if (event.maxAttempts) setMaxAttempts(event.maxAttempts);
+
+      if (event.result) setResult(event.result);
+
+      if (event.kind === "completed") {
+        setJobStatus("completed");
+      } else if (event.kind === "failed") {
+        setJobStatus("failed");
+        if (!event.result) setError(event.message);
+      } else if (event.kind === "awaiting_continuation") {
+        setJobStatus("awaiting_continuation");
+      } else if (
+        event.kind === "started" ||
+        event.kind === "continued" ||
+        event.kind === "attempt_started" ||
+        event.kind === "thinking" ||
+        event.kind === "generated" ||
+        event.kind === "validation_passed" ||
+        event.kind === "validation_failed" ||
+        event.kind === "scored" ||
+        event.kind === "retry"
+      ) {
+        setJobStatus("running");
+      }
+    },
+  });
+
+  const attempts = useMemo(() => attemptsFromEvents(events), [events]);
+  const running = jobStatus === "running";
+  const busy = starting || continuing || running || saving;
 
   function optionalModel(value: string): string | null {
     return value === NONE_MODEL ? null : value;
@@ -1821,13 +2066,18 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
   async function build() {
     setError(null);
     setSaved(null);
+    setResult(null);
+    setEvents([]);
+    setJobId(null);
+    setJobStatus(null);
     if (!description.trim()) {
       setError("Describe the task the subflow should perform.");
       return;
     }
-    setBuilding(true);
+    setStarting(true);
+    setJobStatus("running");
     try {
-      const { data } = await buildSubflow({
+      const { data } = await startSubflowBuild({
         variables: {
           description: description.trim(),
           exampleInput: exampleInput.trim() || null,
@@ -1837,14 +2087,39 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
           passThreshold: Number(passThreshold) || 0.5,
         },
       });
-      const build = data?.buildSubflowFromDescription;
-      if (!build) throw new Error("The server returned no build result.");
-      setResult(build as SubflowBuildView);
+      const job = data?.startSubflowBuild;
+      if (!job) throw new Error("The server returned no build job.");
+      setJobId(job.id);
+      setJobStatus(job.status);
+      setMaxAttempts(job.maxAttempts ?? 5);
+      if (job.result) setResult(job.result as unknown as SubflowBuildView);
     } catch (err) {
-      setResult(null);
+      setJobStatus(null);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBuilding(false);
+      setStarting(false);
+    }
+  }
+
+  async function continueTrying() {
+    if (!jobId) return;
+    setError(null);
+    setContinuing(true);
+    setJobStatus("running");
+    try {
+      const { data } = await continueSubflowBuild({
+        variables: { jobId, extraAttempts: 5 },
+      });
+      const job = data?.continueSubflowBuild;
+      if (!job) throw new Error("The server returned no build job.");
+      setJobStatus(job.status);
+      setMaxAttempts(job.maxAttempts ?? maxAttempts + 5);
+      if (job.result) setResult(job.result as unknown as SubflowBuildView);
+    } catch (err) {
+      setJobStatus("awaiting_continuation");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setContinuing(false);
     }
   }
 
@@ -1876,9 +2151,10 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
       <CardHeader>
         <CardTitle>Build a subflow</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Describe a task; the generation model drafts a subflow, then the
-          isolated simulator tests it against the description. Save the result
-          to add it to the task builder&apos;s subflow library.
+          Describe a task; the generation model drafts a subflow and the
+          isolated simulator tests it. Up to five attempts are made, and every
+          failure feeds its feedback into the next attempt. Save the result to
+          add it to the task builder&apos;s subflow library.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -1964,19 +2240,48 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={build} disabled={building || saving}>
-            {building ? <Spinner /> : <RefreshCw />}
-            {building ? "Building and testing…" : "Build and test"}
+          <Button onClick={build} disabled={busy}>
+            {starting || running ? <Spinner /> : <RefreshCw />}
+            {starting
+              ? "Starting…"
+              : running
+                ? "Building…"
+                : "Build and test"}
           </Button>
-          {result ? (
+          {jobStatus === "awaiting_continuation" ? (
             <Button
               variant="outline"
-              onClick={save}
-              disabled={saving || building}
+              onClick={continueTrying}
+              disabled={busy}
             >
+              {continuing ? <Spinner /> : <Play />}
+              Continue trying (5 more)
+            </Button>
+          ) : null}
+          {result ? (
+            <Button variant="outline" onClick={save} disabled={busy}>
               {saving ? <Spinner /> : <Plus />}
               Save to subflow library
             </Button>
+          ) : null}
+          {jobStatus ? (
+            <Badge
+              variant={
+                jobStatus === "completed"
+                  ? "default"
+                  : jobStatus === "failed"
+                    ? "destructive"
+                    : "secondary"
+              }
+            >
+              {jobStatus === "awaiting_continuation"
+                ? `out of attempts · ${attempts.length}/${maxAttempts}`
+                : jobStatus === "completed"
+                  ? `succeeded · ${attempts.length}/${maxAttempts}`
+                  : jobStatus === "failed"
+                    ? "failed"
+                    : `attempt ${Math.max(attempts.length, 1)}/${maxAttempts}`}
+            </Badge>
           ) : null}
           {saved ? (
             <Badge variant="default">
@@ -1992,12 +2297,13 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
                 <p className="truncate font-medium">{result.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {result.key} · {result.generationModel} /{" "}
-                  {result.decisionModel} / {result.judgeModel}
+                  {result.decisionModel} / {result.judgeModel} · attempt{" "}
+                  {result.attempt}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
                 <Badge variant={result.passed ? "default" : "destructive"}>
-                  {result.passed ? "pass" : "fail"}
+                  {result.passed ? "pass" : "best attempt"}
                 </Badge>
                 <Badge variant="secondary">
                   {Math.round(result.score * 100)}%
@@ -2067,6 +2373,18 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
               </div>
             ) : null}
 
+            {result.preview ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">Flow preview</p>
+                  <p className="text-xs text-muted-foreground">
+                    How the saved subflow will look in the task builder
+                  </p>
+                </div>
+                <SubflowFlowPreview definition={result.preview} />
+              </div>
+            ) : null}
+
             <details>
               <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
                 Generated definition
@@ -2076,6 +2394,29 @@ function SubflowBuilderCard({ modelNames }: { modelNames: string[] }) {
               </pre>
             </details>
           </div>
+        ) : null}
+
+        {attempts.length > 0 ? (
+          <Accordion defaultValue={["cot"]}>
+            <AccordionItem value="cot">
+              <AccordionTrigger>
+                Chain of thought &amp; attempts ({attempts.length}/{maxAttempts})
+              </AccordionTrigger>
+              <AccordionPanel className="flex max-h-120 flex-col gap-2 overflow-auto pb-3">
+                {attempts.map((attempt) => (
+                  <SubflowAttemptRow
+                    key={attempt.attempt}
+                    attempt={attempt}
+                    active={
+                      running &&
+                      attempt.attempt ===
+                        attempts[attempts.length - 1]?.attempt
+                    }
+                  />
+                ))}
+              </AccordionPanel>
+            </AccordionItem>
+          </Accordion>
         ) : null}
       </CardContent>
     </Card>

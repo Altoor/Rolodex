@@ -34,6 +34,19 @@ import {
   loadSubflow,
   normaliseKey,
 } from "../task/subflow/subflow-service";
+import {
+  appendBuildEvent,
+  createBuildJob,
+  getOwnedBuildJob,
+  MAX_BUILD_ATTEMPTS,
+  reopenBuildJob,
+  setBuildStatus,
+  type SubflowBuildJob,
+} from "./subflow-build-jobs";
+
+/** Attempts granted for the first build and for each "Continue trying". */
+export const DEFAULT_BUILD_ATTEMPTS = 5;
+export const CONTINUE_BUILD_ATTEMPTS = 5;
 
 export interface BuildSubflowInput {
   description: string;
@@ -44,11 +57,53 @@ export interface BuildSubflowInput {
   passThreshold?: number | null;
 }
 
+/** Resolved settings for one build; reused by every attempt and resume. */
+export interface BuildState {
+  description: string;
+  exampleInput: string | null;
+  generationModel: string;
+  decisionModel: string;
+  judgeModel: string;
+  passThreshold: number;
+}
+
+export interface AttemptCandidate {
+  name: string;
+  key: string;
+  description: string;
+  /** Portable definition returned to the client and used when saving. */
+  definition: Record<string, unknown>;
+  /** Normalized numeric-id graph used by the simulator and flowchart. */
+  preview: Record<string, unknown>;
+  testInput: string;
+  expected: Record<string, unknown>;
+  warnings: string[];
+}
+
+export interface AttemptRecord {
+  attempt: number;
+  createdAt: string;
+  model: string;
+  thinking: string;
+  raw: string;
+  candidate: AttemptCandidate | null;
+  validationErrors: string[];
+  passed: boolean | null;
+  score: number | null;
+  output: string | null;
+  toolCalls: string[];
+  steps: unknown[];
+  metrics: unknown[];
+  error: string | null;
+  feedback: string | null;
+}
+
 export interface SubflowBuildResult {
   name: string;
   key: string;
   description: string;
   definition: Record<string, unknown>;
+  preview: Record<string, unknown> | null;
   testInput: string;
   expected: Record<string, unknown>;
   passed: boolean;
@@ -62,6 +117,7 @@ export interface SubflowBuildResult {
   generationModel: string;
   decisionModel: string;
   judgeModel: string;
+  attempt: number;
 }
 
 export interface SaveGeneratedSubflowInput {
@@ -71,7 +127,6 @@ export interface SaveGeneratedSubflowInput {
   definition: unknown;
 }
 
-const MAX_BUILD_ATTEMPTS = 3;
 const BUILD_AGENT = "Subflow builder";
 
 function badInput(message: string): never {
@@ -88,6 +143,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function stripFences(text: string): string {
@@ -121,11 +180,74 @@ function compactToolCatalog() {
   }));
 }
 
+function finderToolCatalog() {
+  return listToolDefinitions()
+    .filter((tool) => tool.key.startsWith("find_"))
+    .map((tool) => `${tool.key}: ${tool.description}`);
+}
+
+function candidateToolSequence(candidate: AttemptCandidate): string[] {
+  const tasks = Array.isArray(candidate.preview.tasks)
+    ? candidate.preview.tasks
+    : [];
+  return tasks
+    .map(asRecord)
+    .filter((task): task is Record<string, unknown> => task != null)
+    .filter((task) => task.type === "tool")
+    .map((task) => String(task.toolKey ?? "prompt"));
+}
+
+function candidateTaskLine(candidate: AttemptCandidate): string {
+  const tasks = Array.isArray(candidate.definition.tasks)
+    ? candidate.definition.tasks
+    : [];
+  return tasks
+    .map(asRecord)
+    .filter((task): task is Record<string, unknown> => task != null)
+    .map((task) => {
+      const key = String(task.key ?? task.id ?? "?");
+      if (task.type === "tool") return `${key}(${String(task.toolKey ?? "prompt")})`;
+      if (task.type === "decision") return `${key}(decision)`;
+      return `${key}(${String(task.type ?? "?")})`;
+    })
+    .join(" -> ");
+}
+
+function summarizeAttempt(record: AttemptRecord): string {
+  const lines = [`Attempt ${record.attempt}:`];
+  if (record.candidate) {
+    lines.push(`  tasks: ${candidateTaskLine(record.candidate)}`);
+    lines.push(`  expected tool calls: ${
+      stringList(record.candidate.expected.toolCalls).join(" -> ") || "(none)"
+    }`);
+    if (record.validationErrors.length === 0) {
+      lines.push("  validation: passed");
+    }
+  }
+  if (record.validationErrors.length > 0) {
+    lines.push(`  validation errors: ${record.validationErrors.join(" | ")}`);
+  }
+  if (record.score != null) {
+    lines.push(
+      `  score: ${Math.round(record.score * 100)}%${
+        record.passed == null ? "" : record.passed ? " (passed)" : " (failed)"
+      }`,
+    );
+  }
+  if (record.feedback) {
+    lines.push(`  problems to fix: ${record.feedback}`);
+  }
+  return lines.join("\n");
+}
+
 function buildPrompt(input: {
-  description: string;
-  exampleInput: string | null;
-  feedback: string | null;
+  state: BuildState;
+  history: AttemptRecord[];
+  attempt: number;
 }): string {
+  const { state, history, attempt } = input;
+  const finders = finderToolCatalog();
+
   return [
     "You design a reusable Rolodex subflow from a user's description.",
     "Return ONLY a JSON object. No Markdown fences, no commentary.",
@@ -193,14 +315,33 @@ function buildPrompt(input: {
     "- Chain ordinary steps with fallbackTaskId.",
     "- Use `if` with `toolConfig.where` and onTrueTaskId/onFalseTaskId for boolean branches.",
     "- Include a final `prompt` tool task that writes a short human-readable answer, or an `end_flow` task with includeState true.",
+    "- For a `prompt` tool task, put the actual request in toolConfig.prompt and include `{{state}}` (for example `\"Answer this request:\\n{{state}}\"`). Without `{{state}}` the model never sees the user's input.",
     "- `toolConfig` must match the tool's declared inputs and types. Templates such as `{{todo.name}}` are allowed in string values.",
     "- The test input must be one concrete request, not a description of a class of requests.",
     "- The expected toolCalls must be the tool keys the flow should invoke, in order.",
     "- The goal must be a single sentence a judge can verify.",
     "",
-    `User description:\n${input.description}`,
-    input.exampleInput ? `Example request to use as the test input:\n${input.exampleInput}` : "",
-    input.feedback ? `Your previous answer was rejected:\n${input.feedback}\nFix those problems and return the full JSON again.` : "",
+    "Special case — context gathering:",
+    "- When the description asks to gather or find context before anything else (related files, folders, todos, categories, or 'everything relevant'), build a linear chain that runs every relevant finder. Never replace a finder with a generic prompt task.",
+    ...finders.map((line) => `  * ${line}`),
+    "- Use the list finders when several related items are wanted and the singular finders when exactly one item is wanted. If the description says 'all related files, folders and todos', include find_files, find_folders and find_todos; include find_category too when categories matter.",
+    "- Each finder appends matches to tool state: find_todos -> { todos }, find_files -> { files }, find_folders -> { folders }, find_todo -> { todo }, find_file -> { file }, find_folder -> { folder }, find_category -> { category }.",
+    "- Chain the finders with fallbackTaskId in the order the description lists them so every finder runs. Finish with append_state (or end_flow with includeState true) so the gathered context stays available to later workflows.",
+    "- Make the test expected toolCalls list every finder in the chain, in order.",
+    "",
+    `User description:\n${state.description}`,
+    state.exampleInput
+      ? `Example request to use as the test input:\n${state.exampleInput}`
+      : "",
+    history.length > 0
+      ? [
+          "",
+          `You already made ${history.length} attempt(s). Use that knowledge now. Keep everything that worked, fix every listed problem, and do not repeat a rejected definition.`,
+          ...history.map(summarizeAttempt),
+          "",
+          `This is attempt ${attempt}. Return the full corrected JSON.`,
+        ].join("\n")
+      : "",
     "",
     `Tool catalog:\n${JSON.stringify(compactToolCatalog())}`,
   ]
@@ -208,71 +349,81 @@ function buildPrompt(input: {
     .join("\n");
 }
 
-async function generateJson(
-  input: BuildSubflowInput,
-  model: string,
-): Promise<{
-  build: ReturnType<typeof parseBuild>;
-  definition: Record<string, unknown>;
-  warnings: string[];
-}> {
-  const exampleInput = asString(input.exampleInput);
-  let feedback: string | null = null;
-  let lastError = "the model did not return usable JSON";
+type ThinkingSink = (chunk: { thinking: string; output: string }) => void;
 
-  for (let attempt = 0; attempt < MAX_BUILD_ATTEMPTS; attempt += 1) {
-    const prompt = buildPrompt({
-      description: input.description.trim(),
-      exampleInput,
-      feedback,
+/**
+ * Streams one generation call. Thinking and visible output are forwarded as
+ * deltas so the client can render the chain of thought while it is produced.
+ */
+async function generateAttempt(input: {
+  state: BuildState;
+  history: AttemptRecord[];
+  attempt: number;
+  onThinking: ThinkingSink;
+}): Promise<{ thinking: string; raw: string }> {
+  const prompt = buildPrompt(input);
+  const model = input.state.generationModel;
+
+  let stream: AsyncIterable<{ thinking?: string; response?: string }>;
+  try {
+    const client = await getOllamaClient();
+    const keepAlive = await getOllamaKeepAlive();
+    stream = await client.generate({
+      model,
+      prompt,
+      format: "json",
+      stream: true,
+      think: true,
+      options: { temperature: 0.2 },
+      ...(keepAlive !== undefined ? { keep_alive: keepAlive } : {}),
     });
-
-    let text: string;
-    try {
-      const client = await getOllamaClient();
-      const keepAlive = await getOllamaKeepAlive();
-      const response = await client.generate({
-        model,
-        prompt,
-        format: "json",
-        options: { temperature: 0.2 },
-        ...(keepAlive !== undefined ? { keep_alive: keepAlive } : {}),
-      });
-      text = response.response ?? "";
-    } catch (err) {
-      throw new GraphQLError(
-        `${BUILD_AGENT}: could not call "${model}": ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-        { extensions: { code: "BAD_MODEL_OUTPUT" } },
-      );
-    }
-
-    try {
-      const raw = JSON.parse(stripFences(text));
-      const parsed = parseBuild(raw, input);
-      const definitionFile = parsed.definition;
-      const normalized = normalizeFileDefinition(definitionFile);
-      const problems = graphProblems(normalized.definition);
-      if (problems.length > 0) {
-        throw new Error(problems.join(" "));
-      }
-      validateGeneratedDefinition(normalized.definition);
-      return {
-        build: parsed,
-        definition: definitionFile,
-        warnings: normalized.warnings,
-      };
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-      feedback = lastError;
-    }
+  } catch (err) {
+    throw new Error(
+      `could not call "${model}": ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
-  throw new GraphQLError(
-    `${BUILD_AGENT}: the model could not produce a valid subflow after ${MAX_BUILD_ATTEMPTS} attempts: ${lastError}`,
-    { extensions: { code: "BAD_MODEL_OUTPUT" } },
-  );
+  let thinking = "";
+  let raw = "";
+  let pendingThinking = "";
+  let pendingOutput = "";
+  let lastEmit = 0;
+
+  const flush = () => {
+    if (!pendingThinking && !pendingOutput) return;
+    input.onThinking({
+      thinking: pendingThinking,
+      output: pendingOutput,
+    });
+    pendingThinking = "";
+    pendingOutput = "";
+    lastEmit = Date.now();
+  };
+
+  try {
+    for await (const part of stream) {
+      const thought = part.thinking ?? "";
+      const text = part.response ?? "";
+      if (thought) {
+        thinking += thought;
+        pendingThinking += thought;
+      }
+      if (text) {
+        raw += text;
+        pendingOutput += text;
+      }
+      if (Date.now() - lastEmit > 250) flush();
+    }
+  } catch (err) {
+    flush();
+    throw new Error(
+      `"${model}" stopped mid-response: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
+  flush();
+  return { thinking, raw };
 }
 
 export function parseBuild(
@@ -466,6 +617,123 @@ function validateGeneratedDefinition(definition: unknown): void {
   }
 }
 
+/**
+ * Prompt tasks are only useful when the user's request reaches the model. A
+ * generated `prompt` tool often contains just an instruction such as "Answer
+ * the question", so append the state placeholder when it is missing. This is
+ * a deterministic correction, not an extra model call.
+ */
+function ensurePromptState(definition: Record<string, unknown>): void {
+  const tasks = Array.isArray(definition.tasks) ? definition.tasks : [];
+  for (const value of tasks) {
+    const task = asRecord(value);
+    if (!task || task.type !== "tool" || task.toolKey !== "prompt") continue;
+    const config = asRecord(task.toolConfig);
+    if (!config) continue;
+    const prompt = asString(config.prompt);
+    if (!prompt) continue;
+    if (config.useToolState === true) continue;
+    if (/\{\{\s*(state|input|text)\s*\}\}/.test(prompt)) continue;
+    config.prompt = `${prompt}\n\n{{state}}`;
+  }
+}
+
+function normalizeCandidate(
+  raw: unknown,
+  input: BuildSubflowInput,
+): AttemptCandidate {
+  const parsed = parseBuild(raw, input);
+  ensurePromptState(parsed.definition);
+  const normalized = normalizeFileDefinition(parsed.definition);
+  const problems = graphProblems(normalized.definition);
+  if (problems.length > 0) throw new Error(problems.join(" "));
+  validateGeneratedDefinition(normalized.definition);
+
+  return {
+    name: parsed.name,
+    key: parsed.key,
+    description: parsed.description,
+    definition: parsed.definition,
+    preview: normalized.definition,
+    testInput: parsed.test.input,
+    expected: parsed.test.expected,
+    warnings: normalized.warnings,
+  };
+}
+
+function metricFeedback(metrics: unknown[], threshold: number): string[] {
+  const problems: string[] = [];
+
+  for (const value of metrics) {
+    const metric = asRecord(value);
+    if (!metric) continue;
+    const name = String(metric.metric ?? "metric");
+    const score = asNumber(metric.score);
+    if (score != null && score >= threshold) continue;
+
+    const parts = [
+      `${name} scored ${
+        score == null ? "unknown" : `${Math.round(score * 100)}%`
+      } (needs ${Math.round(threshold * 100)}%)`,
+    ];
+    const reason = asString(metric.reason);
+    if (reason) parts.push(reason);
+
+    const details = asRecord(metric.details);
+    if (details) {
+      const missing = stringList(details.missing);
+      if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);
+      const expected = stringList(details.expected);
+      const actual = stringList(details.actual);
+      if (expected.length > 0) parts.push(`expected: ${expected.join(" -> ")}`);
+      if (actual.length > 0) parts.push(`actual: ${actual.join(" -> ")}`);
+    }
+    problems.push(parts.join(" — "));
+  }
+
+  return problems;
+}
+
+function buildScoreFeedback(input: {
+  score: number;
+  passThreshold: number;
+  error: string | null;
+  metrics: unknown[];
+  toolCalls: string[];
+  candidate: AttemptCandidate;
+}): string {
+  const expected = stringList(input.candidate.expected.toolCalls);
+  const failing = metricFeedback(input.metrics, input.passThreshold);
+  const lines = [
+    `attempt scored ${Math.round(input.score * 100)}% overall, but every metric must reach ${Math.round(
+      input.passThreshold * 100,
+    )}%.`,
+  ];
+  if (expected.length > 0) {
+    lines.push(`expected tool calls: ${expected.join(" -> ")}`);
+  }
+  if (input.toolCalls.length > 0) {
+    lines.push(`actual tool calls: ${input.toolCalls.join(" -> ")}`);
+  }
+  if (input.error) lines.push(input.error);
+  lines.push(
+    ...(failing.length > 0
+      ? failing
+      : ["the scorer failed without reporting a specific metric"]),
+  );
+  return lines.join("\n");
+}
+
+interface ScoredAttempt {
+  passed: boolean;
+  score: number;
+  output: string;
+  toolCalls: string[];
+  steps: unknown[];
+  metrics: unknown[];
+  error: string | null;
+}
+
 async function simulateAndScore(input: {
   definition: Record<string, unknown>;
   test: { input: string; expected: Record<string, unknown> };
@@ -475,15 +743,7 @@ async function simulateAndScore(input: {
   decisionModel: string;
   judgeModel: string;
   passThreshold: number;
-}): Promise<{
-  passed: boolean;
-  score: number;
-  output: string;
-  toolCalls: string[];
-  steps: unknown[];
-  metrics: unknown[];
-  error: string | null;
-}> {
+}): Promise<ScoredAttempt> {
   try {
     const generator = await createOllamaTextGenerator(input.generationModel);
     const chooser = await createOllamaDecisionChooser(input.decisionModel);
@@ -563,11 +823,282 @@ async function simulateAndScore(input: {
   }
 }
 
-/** Builds, validates, simulates, and scores a subflow from a description. */
-export async function buildSubflowFromDescription(
+function resultFromAttempt(
+  state: BuildState,
+  record: AttemptRecord,
+): SubflowBuildResult | null {
+  const candidate = record.candidate;
+  if (!candidate) return null;
+  return {
+    name: candidate.name,
+    key: candidate.key,
+    description: candidate.description,
+    definition: candidate.definition,
+    preview: candidate.preview,
+    testInput: candidate.testInput,
+    expected: candidate.expected,
+    passed: record.passed === true,
+    score: record.score ?? 0,
+    output: record.output ?? "",
+    toolCalls: record.toolCalls,
+    steps: record.steps,
+    metrics: record.metrics,
+    warnings: candidate.warnings,
+    error: record.error,
+    generationModel: state.generationModel,
+    decisionModel: state.decisionModel,
+    judgeModel: state.judgeModel,
+    attempt: record.attempt,
+  };
+}
+
+/** Picks the highest-scoring candidate from every attempt so far. */
+function bestAttempt(history: AttemptRecord[]): AttemptRecord | null {
+  let best: AttemptRecord | null = null;
+  for (const record of history) {
+    if (!record.candidate) continue;
+    if (
+      best == null ||
+      (record.score ?? -1) > (best.score ?? -1) ||
+      ((record.score ?? -1) === (best.score ?? -1) &&
+        record.attempt > best.attempt)
+    ) {
+      best = record;
+    }
+  }
+  return best;
+}
+
+function asErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Runs every remaining attempt on a build job. Attempts stop early on a pass.
+ * When the allowance is used up the job waits for the user to continue it.
+ */
+export async function runBuildJob(job: SubflowBuildJob): Promise<void> {
+  const state = job.state;
+
+  try {
+    while (job.status === "running" && job.attemptsUsed < job.maxAttempts) {
+      const attempt = job.attemptsUsed + 1;
+      job.attemptsUsed = attempt;
+
+      appendBuildEvent(job, {
+        kind: "attempt_started",
+        attempt,
+        message: `Attempt ${attempt} of ${job.maxAttempts}: asking ${state.generationModel} to draft the subflow.`,
+      });
+
+      let thinking = "";
+      let raw = "";
+      try {
+        const generated = await generateAttempt({
+          state,
+          history: job.history,
+          attempt,
+          onThinking: ({ thinking: thoughtDelta, output }) => {
+            appendBuildEvent(job, {
+              kind: "thinking",
+              attempt,
+              thinking: thoughtDelta,
+              detail: output ? { output } : null,
+              message: "The model is thinking…",
+            });
+          },
+        });
+        thinking = generated.thinking;
+        raw = generated.raw;
+      } catch (err) {
+        const message = asErrorMessage(err);
+        const record: AttemptRecord = {
+          attempt,
+          createdAt: new Date().toISOString(),
+          model: state.generationModel,
+          thinking,
+          raw,
+          candidate: null,
+          validationErrors: [message],
+          passed: false,
+          score: 0,
+          output: null,
+          toolCalls: [],
+          steps: [],
+          metrics: [],
+          error: message,
+          feedback: message,
+        };
+        job.history.push(record);
+        appendBuildEvent(job, {
+          kind: "validation_failed",
+          attempt,
+          message: `Attempt ${attempt} could not produce a response: ${message}`,
+          detail: { errors: [message] },
+        });
+        continue;
+      }
+
+      appendBuildEvent(job, {
+        kind: "generated",
+        attempt,
+        message: `Attempt ${attempt} produced ${raw.length.toLocaleString()} characters of JSON. Validating it now.`,
+        detail: { raw },
+      });
+
+      let candidate: AttemptCandidate | null = null;
+      let validationErrors: string[] = [];
+      try {
+        candidate = normalizeCandidate(JSON.parse(stripFences(raw)), state);
+      } catch (err) {
+        validationErrors = [asErrorMessage(err)];
+      }
+
+      if (!candidate) {
+        const feedback = validationErrors.join("\n");
+        const record: AttemptRecord = {
+          attempt,
+          createdAt: new Date().toISOString(),
+          model: state.generationModel,
+          thinking,
+          raw,
+          candidate: null,
+          validationErrors,
+          passed: false,
+          score: 0,
+          output: null,
+          toolCalls: [],
+          steps: [],
+          metrics: [],
+          error: feedback,
+          feedback,
+        };
+        job.history.push(record);
+        appendBuildEvent(job, {
+          kind: "validation_failed",
+          attempt,
+          message: `Attempt ${attempt} failed validation:\n${feedback}`,
+          detail: { errors: validationErrors },
+        });
+        continue;
+      }
+
+      appendBuildEvent(job, {
+        kind: "validation_passed",
+        attempt,
+        message: `Attempt ${attempt} is structurally valid. Running it in the simulator.`,
+        detail: {
+          warnings: candidate.warnings,
+          toolCalls: candidateToolSequence(candidate),
+        },
+      });
+
+      const scored = await simulateAndScore({
+        definition: candidate.preview,
+        test: { input: candidate.testInput, expected: candidate.expected },
+        key: candidate.key,
+        name: candidate.name,
+        generationModel: state.generationModel,
+        decisionModel: state.decisionModel,
+        judgeModel: state.judgeModel,
+        passThreshold: state.passThreshold,
+      });
+
+      const feedback = scored.passed
+        ? null
+        : buildScoreFeedback({
+            score: scored.score,
+            passThreshold: state.passThreshold,
+            error: scored.error,
+            metrics: scored.metrics,
+            toolCalls: scored.toolCalls,
+            candidate,
+          });
+
+      const record: AttemptRecord = {
+        attempt,
+        createdAt: new Date().toISOString(),
+        model: state.generationModel,
+        thinking,
+        raw,
+        candidate,
+        validationErrors: [],
+        passed: scored.passed,
+        score: scored.score,
+        output: scored.output,
+        toolCalls: scored.toolCalls,
+        steps: scored.steps,
+        metrics: scored.metrics,
+        error: scored.error,
+        feedback,
+      };
+      job.history.push(record);
+      const result = resultFromAttempt(state, record);
+
+      appendBuildEvent(job, {
+        kind: "scored",
+        attempt,
+        message: scored.passed
+          ? `Attempt ${attempt} passed with ${Math.round(scored.score * 100)}%.`
+          : `Attempt ${attempt} scored ${Math.round(scored.score * 100)}%, below the ${Math.round(
+              state.passThreshold * 100,
+            )}% threshold.`,
+        detail: {
+          passed: scored.passed,
+          score: scored.score,
+          toolCalls: scored.toolCalls,
+          metrics: scored.metrics,
+          output: scored.output,
+          feedback,
+        },
+        result: scored.passed ? result : null,
+      });
+
+      if (scored.passed && result) {
+        setBuildStatus(job, "completed", result);
+        appendBuildEvent(job, {
+          kind: "completed",
+          attempt,
+          message: `The subflow succeeded on attempt ${attempt}.`,
+          result,
+        });
+        return;
+      }
+
+      if (feedback) {
+        appendBuildEvent(job, {
+          kind: "retry",
+          attempt,
+          message: `Retrying with the feedback from attempt ${attempt}:\n${feedback}`,
+          detail: { feedback },
+        });
+      }
+    }
+
+    const best = bestAttempt(job.history);
+    const result = best ? resultFromAttempt(state, best) : null;
+    setBuildStatus(job, "awaiting_continuation", result);
+    appendBuildEvent(job, {
+      kind: "awaiting_continuation",
+      attempt: job.attemptsUsed,
+      message: `Used all ${job.attemptsUsed} attempts without reaching the threshold. The best attempt is shown below; continue trying to grant ${CONTINUE_BUILD_ATTEMPTS} more attempts.`,
+      detail: { bestAttempt: best?.attempt ?? null },
+      result,
+    });
+  } catch (err) {
+    const message = asErrorMessage(err);
+    setBuildStatus(job, "failed", null);
+    appendBuildEvent(job, {
+      kind: "failed",
+      message: `${BUILD_AGENT}: ${message}`,
+    });
+  }
+}
+
+async function resolveBuildState(
   userId: number,
   input: BuildSubflowInput,
-): Promise<SubflowBuildResult> {
+): Promise<BuildState> {
   const description = input.description?.trim() ?? "";
   if (!description) badInput("description is required");
 
@@ -581,43 +1112,84 @@ export async function buildSubflowFromDescription(
   // Prefer an explicit judge. Falling back to the generation model keeps the
   // feature usable on a machine without the default judge installed.
   const judgeModel = input.judgeModel?.trim() || generationModel;
-  const passThreshold = Math.min(
-    1,
-    Math.max(0, input.passThreshold ?? 0.5),
-  );
+  const passThreshold = Math.min(1, Math.max(0, input.passThreshold ?? 0.5));
 
-  const generated = await generateJson(input, generationModel);
-  const normalized = normalizeFileDefinition(generated.definition);
-  const scored = await simulateAndScore({
-    definition: normalized.definition,
-    test: generated.build.test,
-    key: generated.build.key,
-    name: generated.build.name,
+  return {
+    description,
+    exampleInput: asString(input.exampleInput),
     generationModel,
     decisionModel,
     judgeModel,
     passThreshold,
-  });
-
-  return {
-    name: generated.build.name,
-    key: generated.build.key,
-    description: generated.build.description,
-    definition: generated.definition,
-    testInput: generated.build.test.input,
-    expected: generated.build.test.expected,
-    passed: scored.passed,
-    score: scored.score,
-    output: scored.output,
-    toolCalls: scored.toolCalls,
-    steps: scored.steps,
-    metrics: scored.metrics,
-    warnings: generated.warnings,
-    error: scored.error,
-    generationModel,
-    decisionModel,
-    judgeModel,
   };
+}
+
+/** Creates a build job and starts working on it in the background. */
+export async function startSubflowBuildJob(
+  userId: number,
+  input: BuildSubflowInput,
+): Promise<SubflowBuildJob> {
+  const state = await resolveBuildState(userId, input);
+  const job = createBuildJob(userId, state, DEFAULT_BUILD_ATTEMPTS);
+  appendBuildEvent(job, {
+    kind: "started",
+    message: `Build started with up to ${DEFAULT_BUILD_ATTEMPTS} attempts.`,
+  });
+  void runBuildJob(job);
+  return job;
+}
+
+/** Grants more attempts to an exhausted build and resumes it. */
+export async function continueSubflowBuildJob(
+  userId: number,
+  jobId: string,
+  extraAttempts?: number | null,
+): Promise<SubflowBuildJob> {
+  const job = getOwnedBuildJob(jobId, userId);
+  if (!job) badInput("build not found");
+  if (job.status === "running") {
+    badInput("this build is already running");
+  }
+  if (job.status === "completed") {
+    badInput("this build already succeeded; start a new build to change it");
+  }
+
+  const requested = Math.trunc(extraAttempts ?? CONTINUE_BUILD_ATTEMPTS);
+  const extra = Math.min(CONTINUE_BUILD_ATTEMPTS, Math.max(1, requested));
+  const nextMax = Math.min(MAX_BUILD_ATTEMPTS, job.maxAttempts + extra);
+  if (nextMax <= job.attemptsUsed) {
+    badInput(`this build cannot exceed ${MAX_BUILD_ATTEMPTS} attempts`);
+  }
+
+  reopenBuildJob(job, nextMax);
+  appendBuildEvent(job, {
+    kind: "continued",
+    attempt: job.attemptsUsed,
+    message: `Continuing: ${nextMax - job.attemptsUsed} more attempt(s) available.`,
+  });
+  void runBuildJob(job);
+  return job;
+}
+
+/**
+ * Synchronous compatibility wrapper. It creates a job, waits for the loop to
+ * settle, and returns the final result. The UI uses the job/subscription API
+ * so it can render attempts live.
+ */
+export async function buildSubflowFromDescription(
+  userId: number,
+  input: BuildSubflowInput,
+): Promise<SubflowBuildResult> {
+  const state = await resolveBuildState(userId, input);
+  const job = createBuildJob(userId, state, DEFAULT_BUILD_ATTEMPTS);
+  await runBuildJob(job).catch(() => undefined);
+  if (job.result) return job.result;
+  const lastError =
+    [...job.history].reverse().find((record) => record.error)?.error ??
+    "the model did not return a usable subflow";
+  throw new GraphQLError(`${BUILD_AGENT}: ${lastError}`, {
+    extensions: { code: "BAD_MODEL_OUTPUT" },
+  });
 }
 
 async function uniqueSubflowKey(base: string): Promise<string> {
