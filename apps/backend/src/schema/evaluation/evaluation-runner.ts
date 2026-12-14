@@ -37,6 +37,7 @@ import {
   getFileEntryForApi,
   getFileTextForApi,
 } from "../file/file-entry-service";
+import { createEvaluationToolRunner } from "./evaluation-tool-runner";
 
 export type EvaluationRunMode = "live" | "offline";
 
@@ -253,6 +254,11 @@ async function buildExecutor(input: {
       definition,
       toolState,
       agentFor: () => createLiveAgent(generator, chooser),
+      toolRunner: createEvaluationToolRunner({
+        userId: evaluation.authorId,
+        generationModel: input.generationModel,
+        decisionModel: input.decisionModel,
+      }),
     });
   }
 
@@ -332,6 +338,8 @@ async function markEvaluationRun(
 /**
  * Runs a saved evaluation in-process with the simulator. This deliberately
  * never touches the task queue: evaluations are an isolated verification path.
+ * Flow getters (find_*, read_*) query the evaluation owner's real data, while
+ * every mutating tool is simulated so the run cannot change or delete anything.
  */
 export async function executeEvaluation(
   evaluation: EvaluationRow,

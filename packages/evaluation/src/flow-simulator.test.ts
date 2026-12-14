@@ -65,6 +65,62 @@ describe("simulateFlow", () => {
     expect(result.output).toBe("took true");
   });
 
+  it("uses runner output for tools and end_flow results", async () => {
+    const definition: FlowDefinition = {
+      tasks: [
+        {
+          id: 1,
+          name: "Find todos",
+          type: "tool",
+          toolKey: "find_todos",
+          fallbackTaskId: 2,
+        },
+        { id: 2, name: "End", type: "tool", toolKey: "end_flow" },
+      ],
+    };
+
+    const calls: string[] = [];
+    const toolRunner = {
+      async run(input: {
+        task: { toolKey?: string | null };
+        toolState: Record<string, unknown>[];
+      }) {
+        const toolKey = input.task.toolKey ?? "";
+        calls.push(toolKey);
+        if (toolKey === "find_todos") {
+          return {
+            output: { todos: [{ id: 7, name: "Buy milk" }] },
+            summary: "Found 1 todo",
+            toolStateAppend: {
+              todos: [{ id: 7, name: "Buy milk" }],
+              matched: true,
+            },
+            warnings: ['Simulated "find_todos"'],
+          };
+        }
+        const items = input.toolState.flatMap((entry) =>
+          Array.isArray(entry.todos) ? entry.todos : [],
+        );
+        return {
+          output: { done: true, items, count: items.length },
+          summary: "Ended flow",
+        };
+      },
+    };
+
+    const result = await simulateFlow({
+      definition,
+      input: "find milk",
+      agent,
+      toolRunner,
+    });
+
+    expect(calls).toEqual(["find_todos", "end_flow"]);
+    expect(result.toolCalls).toEqual(["find_todos", "end_flow"]);
+    expect(result.output).toContain("Buy milk");
+    expect(result.warnings).toEqual(['Simulated "find_todos"']);
+  });
+
   it("evaluates an if tool against tool state", async () => {
     const definition: FlowDefinition = {
       tasks: [

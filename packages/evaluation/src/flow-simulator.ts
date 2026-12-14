@@ -1,7 +1,10 @@
 import {
+  applyExecutionToToolState,
   evaluateWhere,
   serializeToolState,
   validateWhereExpression,
+  type ToolExecution,
+  type ToolStateEntry,
 } from "@repo/tools";
 import type { FlowAgent } from "./flow-agent";
 import type {
@@ -10,6 +13,23 @@ import type {
   FlowStep,
   FlowTask,
 } from "./types";
+
+/**
+ * A real or simulated tool execution. Evaluation supplies a runner so getters
+ * can read real data while mutations are simulated.
+ */
+export interface FlowToolExecution extends ToolExecution {
+  /** Human-readable notes, for example "this mutation was simulated". */
+  warnings?: string[];
+}
+
+export interface FlowToolRunner {
+  run(input: {
+    task: FlowTask;
+    state: string;
+    toolState: Record<string, unknown>[];
+  }): Promise<FlowToolExecution>;
+}
 
 export interface SimulateFlowOptions {
   definition: FlowDefinition;
@@ -22,6 +42,11 @@ export interface SimulateFlowOptions {
   userDecisionAnswers?: Record<string, string>;
   /** Initial tool state, for example files materialized by the UI. */
   toolState?: Record<string, unknown>[];
+  /**
+   * Executes non-prompt tools. When omitted, every tool is treated as a text
+   * prompt, which is the historical offline fixture behavior.
+   */
+  toolRunner?: FlowToolRunner;
 }
 
 export interface SimulatedFlow {
@@ -31,6 +56,8 @@ export interface SimulatedFlow {
   toolCalls: string[];
   decisionAnswers: Record<string, string>;
   steps: FlowStep[];
+  /** Notes about real tool results and simulated mutations. */
+  warnings: string[];
   /** Set when the run stopped early because of a malformed graph. */
   error?: string;
 }
@@ -103,6 +130,24 @@ function toolStateOutput(entries: Record<string, unknown>[]): string {
   return serializeToolState(meaningful, "json");
 }
 
+/** Serializes an end_flow result so final-output metrics can inspect it. */
+function endFlowOutput(
+  output: unknown,
+  toolState: Record<string, unknown>[],
+): string {
+  const result =
+    output !== null && typeof output === "object" && !Array.isArray(output)
+      ? (output as Record<string, unknown>)
+      : { output: output ?? null };
+  const payload =
+    toolState.length > 0 ? { ...result, toolState } : result;
+  try {
+    return JSON.stringify(payload, null, 2);
+  } catch {
+    return String(output ?? "");
+  }
+}
+
 function serializeForState(
   entries: Record<string, unknown>[],
   format: unknown,
@@ -150,6 +195,8 @@ export async function simulateFlow(
   const toolCalls: string[] = [];
   const decisionAnswers: Record<string, string> = {};
   const steps: FlowStep[] = [];
+  const warnings: string[] = [];
+  let finalOutput: string | undefined;
   let error: string | undefined;
 
   for (let index = 0; index < maxSteps && currentId != null; index += 1) {
@@ -239,13 +286,26 @@ export async function simulateFlow(
         if (config.clearToolState !== false) toolState = [];
         nextTaskId = task.fallbackTaskId ?? null;
       } else if (toolKey === "end_flow") {
-        if (config.includeState === true) {
+        if (options.toolRunner) {
+          const execution = await options.toolRunner.run({
+            task,
+            state,
+            toolState,
+          });
+          for (const warning of execution.warnings ?? []) {
+            if (!warnings.includes(warning)) warnings.push(warning);
+          }
+          step.output = execution.summary;
+          // In a real run end_flow's output is the flow result, so score
+          // against it instead of losing the accumulated tool state.
+          finalOutput = endFlowOutput(execution.output, toolState);
+        } else if (config.includeState === true) {
           toolState = [...toolState, { state }];
         }
         nextTaskId = null;
       } else if (toolKey === "display_block" || toolKey === "join") {
         nextTaskId = task.fallbackTaskId ?? null;
-      } else {
+      } else if (toolKey === "prompt") {
         const template =
           stringValue(config.prompt) ?? stringValue(task.prompt) ?? task.name;
         const prompt = interpolateEvalTemplate(template, state, toolState);
@@ -258,11 +318,60 @@ export async function simulateFlow(
           toolState,
         });
         step.output = output;
-        if (toolKey === "prompt") {
-          toolState = [...toolState, { text: output }];
-        } else {
-          toolState = [...toolState, { text: output, tool: toolKey }];
+        toolState = [...toolState, { text: output }];
+        nextTaskId = task.fallbackTaskId ?? null;
+      } else if (options.toolRunner) {
+        const execution = await options.toolRunner.run({
+          task,
+          state,
+          toolState,
+        });
+        for (const warning of execution.warnings ?? []) {
+          if (!warnings.includes(warning)) warnings.push(warning);
         }
+
+        // Evaluation treats foreach as one normal step: the aggregate result
+        // lands in tool state instead of fanning out queued tasks.
+        const outputType =
+          task.toolOutputType === "foreach"
+            ? "normal"
+            : (task.toolOutputType ?? "normal");
+        const appendOutput =
+          outputType === "normal" &&
+          (execution.appendOutput ?? Boolean(config.appendState));
+        toolState = applyExecutionToToolState(
+          toolState as ToolStateEntry[],
+          execution,
+          { appendOutput },
+        ) as Record<string, unknown>[];
+        if (execution.nextState !== undefined) state = execution.nextState;
+        step.output = execution.summary;
+
+        if (execution.endFlow === true) {
+          nextTaskId = null;
+        } else if (execution.branch === "true") {
+          nextTaskId = task.onTrueTaskId ?? task.fallbackTaskId ?? null;
+        } else if (execution.branch === "false") {
+          nextTaskId = task.onFalseTaskId ?? task.fallbackTaskId ?? null;
+        } else {
+          nextTaskId = execution.nextTaskId ?? task.fallbackTaskId ?? null;
+        }
+      } else {
+        // Historical offline behavior: a non-prompt tool without a runner is
+        // treated as a text prompt so fixtures still produce an output.
+        const template =
+          stringValue(config.prompt) ?? stringValue(task.prompt) ?? task.name;
+        const prompt = interpolateEvalTemplate(template, state, toolState);
+        const system = stringValue(config.system);
+        const output = await agent.runPrompt({
+          task,
+          prompt,
+          system,
+          state,
+          toolState,
+        });
+        step.output = output;
+        toolState = [...toolState, { text: output, tool: toolKey }];
         nextTaskId = task.fallbackTaskId ?? null;
       }
     }
@@ -276,7 +385,8 @@ export async function simulateFlow(
     error = `flow exceeded maxSteps (${maxSteps}) at task ${currentId}`;
   }
 
-  const output = state !== options.input ? state : toolStateOutput(toolState);
+  const output =
+    finalOutput ?? (state !== options.input ? state : toolStateOutput(toolState));
 
   return {
     output: output || state,
@@ -285,6 +395,7 @@ export async function simulateFlow(
     toolCalls,
     decisionAnswers,
     steps,
+    warnings,
     ...(error ? { error } : {}),
   };
 }

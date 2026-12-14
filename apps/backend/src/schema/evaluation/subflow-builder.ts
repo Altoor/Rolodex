@@ -43,6 +43,7 @@ import {
   setBuildStatus,
   type SubflowBuildJob,
 } from "./subflow-build-jobs";
+import { createEvaluationToolRunner } from "./evaluation-tool-runner";
 
 /** Attempts granted for the first build and for each "Continue trying". */
 export const DEFAULT_BUILD_ATTEMPTS = 5;
@@ -731,10 +732,12 @@ interface ScoredAttempt {
   toolCalls: string[];
   steps: unknown[];
   metrics: unknown[];
+  warnings: string[];
   error: string | null;
 }
 
 async function simulateAndScore(input: {
+  userId: number;
   definition: Record<string, unknown>;
   test: { input: string; expected: Record<string, unknown> };
   key: string;
@@ -749,11 +752,17 @@ async function simulateAndScore(input: {
     const chooser = await createOllamaDecisionChooser(input.decisionModel);
     const agent = createLiveAgent(generator, chooser);
     const { simulateFlow } = await import("@repo/evaluation");
+    const toolRunner = createEvaluationToolRunner({
+      userId: input.userId,
+      generationModel: input.generationModel,
+      decisionModel: input.decisionModel,
+    });
     const started = Date.now();
     const simulated = await simulateFlow({
       definition: input.definition as FlowDefinition,
       input: input.test.input,
       agent,
+      toolRunner,
     });
 
     const output =
@@ -767,6 +776,7 @@ async function simulateAndScore(input: {
       toolCalls: simulated.toolCalls,
       decisionAnswers: simulated.decisionAnswers,
       steps: simulated.steps,
+      warnings: simulated.warnings,
       latencyMs: Date.now() - started,
     };
 
@@ -808,6 +818,7 @@ async function simulateAndScore(input: {
       toolCalls: simulated.toolCalls,
       steps: simulated.steps,
       metrics: result?.metrics ?? [],
+      warnings: simulated.warnings,
       error: result?.error ?? simulated.error ?? null,
     };
   } catch (err) {
@@ -818,6 +829,7 @@ async function simulateAndScore(input: {
       toolCalls: [],
       steps: [],
       metrics: [],
+      warnings: [],
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -994,6 +1006,7 @@ export async function runBuildJob(job: SubflowBuildJob): Promise<void> {
       });
 
       const scored = await simulateAndScore({
+        userId: job.userId,
         definition: candidate.preview,
         test: { input: candidate.testInput, expected: candidate.expected },
         key: candidate.key,
@@ -1003,6 +1016,12 @@ export async function runBuildJob(job: SubflowBuildJob): Promise<void> {
         judgeModel: state.judgeModel,
         passThreshold: state.passThreshold,
       });
+
+      for (const warning of scored.warnings) {
+        if (!candidate.warnings.includes(warning)) {
+          candidate.warnings.push(warning);
+        }
+      }
 
       const feedback = scored.passed
         ? null

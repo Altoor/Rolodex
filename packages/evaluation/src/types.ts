@@ -33,6 +33,8 @@ export interface CaseActual {
   decisionAnswers?: Record<string, string>;
   /** Per-step trace for debugging and future trajectory metrics. */
   steps?: FlowStep[];
+  /** Notes about real tool results and simulated mutations. */
+  warnings?: string[];
   latencyMs?: number;
 }
 

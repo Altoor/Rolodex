@@ -4,7 +4,11 @@ import {
   type FlowAgent,
   type TextGenerator,
 } from "./flow-agent";
-import { interpolateEvalTemplate, simulateFlow } from "./flow-simulator";
+import {
+  interpolateEvalTemplate,
+  simulateFlow,
+  type FlowToolRunner,
+} from "./flow-simulator";
 import type {
   CaseActual,
   DecisionDefinition,
@@ -80,6 +84,11 @@ export interface FlowExecutorOptions {
   maxSteps?: number;
   /** Initial tool state, for example files materialized by the UI. */
   toolState?: Record<string, unknown>[];
+  /**
+   * Executes real getter tools and simulates mutations. Omit for offline
+   * scripted fixtures.
+   */
+  toolRunner?: FlowToolRunner;
 }
 
 /**
@@ -105,6 +114,7 @@ export function createFlowExecutor(options: FlowExecutorOptions): CaseExecutor {
         maxSteps: options.maxSteps,
         toolState: options.toolState,
         userDecisionAnswers: testCase.script?.userDecisions,
+        toolRunner: options.toolRunner,
       });
 
       return {
@@ -112,6 +122,7 @@ export function createFlowExecutor(options: FlowExecutorOptions): CaseExecutor {
         toolCalls: result.toolCalls,
         decisionAnswers: result.decisionAnswers,
         steps: result.steps,
+        warnings: result.warnings,
         latencyMs: Date.now() - started,
       };
     },
