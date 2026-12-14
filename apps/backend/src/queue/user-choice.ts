@@ -5,6 +5,7 @@ export type PendingChoiceKind =
   | "userDecision"
   | "decisionOutput"
   | "decisionTarget"
+  | "toolAsk"
   | "nextStep";
 export type PendingChoiceType = "yesNo" | "list" | "dropdown";
 export type PendingChoiceOptionSource = "static" | "dynamic" | "decisionResult";
@@ -23,6 +24,14 @@ export interface PendingChoiceOption {
    * `udo:12` or `String(result.id)`. Used to pick the right subflow exit.
    */
   sourceHandle?: string | null;
+  /** Replacement queued state when this option is chosen (tool asks). */
+  nextState?: string;
+  /** One child per state when the answer confirms a fan-out. */
+  nextStates?: string[];
+  /** Barrier task queued after a confirmed fan-out (foreach + join). */
+  joinTaskId?: number | null;
+  /** Explicit tool-state entry to append instead of `value`. */
+  toolStateAppend?: unknown;
 }
 
 export interface PendingChoice {
@@ -34,6 +43,33 @@ export interface PendingChoice {
   recommendedOptionId?: string | null;
   options: PendingChoiceOption[];
   createdAt: string;
+}
+
+/** The tool-state entry an answered option appends. */
+export function choiceAppendValue(option: PendingChoiceOption): unknown {
+  if (option.toolStateAppend !== undefined) return option.toolStateAppend;
+  return option.source === "decisionResult"
+    ? { decision: option.value }
+    : option.value;
+}
+
+/**
+ * Resolves the state(s) an answered option continues with. A `nextStates`
+ * array means the answer confirmed a fan-out, so the caller queues one child
+ * per state instead of one next step.
+ */
+export function choiceResumeStates(
+  option: PendingChoiceOption,
+  currentState: string,
+): { nextState: string; fanOutStates: string[] } {
+  const fanOutStates = Array.isArray(option.nextStates)
+    ? option.nextStates.filter(
+        (state): state is string =>
+          typeof state === "string" && state.length > 0,
+      )
+    : [];
+
+  return { nextState: option.nextState ?? currentState, fanOutStates };
 }
 
 /** Human-readable label for a decision result branch. */

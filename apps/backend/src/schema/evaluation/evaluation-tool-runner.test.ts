@@ -111,6 +111,38 @@ describe("createEvaluationToolRunner", () => {
     expect(execution.warnings?.join(" ")).toMatch(/apply=false/i);
   });
 
+  it("resolves a tool-initiated question to its recommended option", async () => {
+    const refine = getTool("refine_prompt");
+    if (!refine) throw new Error("refine_prompt is not registered");
+    vi.spyOn(refine, "execute").mockResolvedValue({
+      output: { status: "requires_user_input" },
+      summary: "Confirm the refined state",
+      ask: {
+        prompt: 'Did you mean "Mark it done"?',
+        recommendedOptionId: "refined",
+        options: [
+          {
+            id: "refined",
+            label: "Yes",
+            nextState: "Mark the todo as done.",
+          },
+          { id: "original", label: "Keep original", nextState: "I've talked to him" },
+        ],
+      },
+    });
+
+    const runner = createEvaluationToolRunner({ userId: 42 });
+    const execution = await runner.run({
+      task: task("refine_prompt"),
+      state: "I've talked to him",
+      toolState: [],
+    });
+
+    expect(execution.nextState).toBe("Mark the todo as done.");
+    expect(execution.ask).toBeUndefined();
+    expect(execution.warnings?.join(" ")).toMatch(/auto-answered/i);
+  });
+
   it("appends an empty result when a finder finds nothing", async () => {
     const findTodo = getTool("find_todo");
     if (!findTodo) throw new Error("find_todo is not registered");

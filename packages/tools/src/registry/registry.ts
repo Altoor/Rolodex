@@ -1,5 +1,6 @@
 import type { Tool, ToolDefinition } from "../model";
 import { promptTool } from "../tools/prompt/prompt";
+import { refinePromptTool } from "../tools/refine/refinePrompt";
 import { findTodoTool } from "../tools/todo/findTodo";
 import { findCategoryTool } from "../tools/category/findCategory";
 import { modelSelectorTool } from "../tools/modelSelector/modelSelector";
@@ -38,6 +39,7 @@ import { moveFilesTool } from "../tools/file/moveFiles";
 
 export const tools: Tool[] = [
   promptTool,
+  refinePromptTool,
   findTodoTool,
   findTodosTool,
   findCategoryTool,

@@ -1,4 +1,5 @@
 import { GraphQLError } from "graphql";
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db, queuedTasks } from "@repo/db";
 import { MAX_CHAIN_DEPTH } from "./constants";
@@ -8,6 +9,7 @@ import { settleStandardRunIfIdle } from "./run-store";
 import { enqueueStep, publish } from "./step-store";
 import type { QueuedRow } from "./types";
 import type { PendingChoice, PendingChoiceOption } from "./user-choice";
+import { choiceAppendValue, choiceResumeStates } from "./user-choice";
 import { triggerQueue } from "./processor";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -106,14 +108,13 @@ export async function answerUserDecision(
     note = note ? `${note}; ${maxNote}` : maxNote;
   }
 
-  const appendValue =
-    option.source === "decisionResult"
-      ? { decision: option.value }
-      : option.value;
+  const appendValue = choiceAppendValue(option);
 
   const nextToolState = option.appendState
     ? [...queued.toolState, appendValue]
     : queued.toolState;
+
+  const { nextState, fanOutStates } = choiceResumeStates(option, queued.state);
 
   const summary = `User chose "${option.label}"`;
   const previous = asRecord(queued.result) ?? {};
@@ -125,6 +126,8 @@ export async function answerUserDecision(
     selectedBy: "user",
     branch: nextTaskId != null ? "result" : "none",
     nextTaskId,
+    nextState,
+    ...(fanOutStates.length > 0 ? { fanOutCount: fanOutStates.length } : {}),
     summary,
     ...(note ? { note } : {}),
   };
@@ -154,19 +157,52 @@ export async function answerUserDecision(
   publish(updated, summary);
 
   if (enqueueNext && nextTaskId != null) {
-    await enqueueStep({
-      taskId: nextTaskId,
-      subflowInstanceId: nextSubflowInstanceId,
-      state: queued.state,
-      toolState: nextToolState,
-      depth: queued.depth + 1,
-      parentQueuedTaskId: queued.id,
-      runId: queued.runId,
-      queued_by: queued.queued_by,
-      model: queued.model,
-      decisionModel: queued.decisionModel,
-      ...inheritedForkFields(queued),
-    });
+    const states = fanOutStates.length > 0 ? fanOutStates : [nextState];
+    const forkGroupId =
+      fanOutStates.length > 0 && option.joinTaskId != null
+        ? randomUUID()
+        : null;
+
+    for (const [index, state] of states.entries()) {
+      await enqueueStep({
+        taskId: nextTaskId,
+        subflowInstanceId: nextSubflowInstanceId,
+        state,
+        toolState: nextToolState,
+        depth: queued.depth + 1,
+        parentQueuedTaskId: queued.id,
+        runId: queued.runId,
+        queued_by: queued.queued_by,
+        model: queued.model,
+        decisionModel: queued.decisionModel,
+        ...inheritedForkFields(queued),
+        ...(forkGroupId
+          ? { forkGroupId, forkIndex: index, isJoin: false }
+          : {}),
+      });
+    }
+
+    // A confirmed split behaves exactly like a foreach fan-out: the join row
+    // waits until every branch finishes, then releases the rest of the flow.
+    if (forkGroupId != null && option.joinTaskId != null) {
+      await enqueueStep({
+        taskId: option.joinTaskId,
+        subflowInstanceId: nextSubflowInstanceId,
+        state: nextState,
+        toolState: nextToolState,
+        depth: queued.depth + 1,
+        parentQueuedTaskId: queued.id,
+        runId: queued.runId,
+        queued_by: queued.queued_by,
+        model: queued.model,
+        decisionModel: queued.decisionModel,
+        ...inheritedForkFields(queued),
+        status: "waiting",
+        isJoin: true,
+        forkGroupId,
+        forkIndex: null,
+      });
+    }
   }
 
   // The next step (if any) will settle the run when it finishes.

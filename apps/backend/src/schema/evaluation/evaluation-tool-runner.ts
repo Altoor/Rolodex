@@ -35,6 +35,8 @@ const READ_ONLY_TOOLS = new Set([
   "scan_files",
   "filter_tool_state",
   "switch",
+  // Model-only state refinement; it never touches user data.
+  "refine_prompt",
 ]);
 
 const TODO_MUTATIONS = new Set([
@@ -100,6 +102,43 @@ function liftWarnings(
     }
   }
   return warnings;
+}
+
+/**
+ * Evaluations cannot wait for a person, so a tool-initiated question resolves
+ * deterministically to its recommended option (or the first option).
+ */
+function answerAsk(execution: FlowToolExecution): FlowToolExecution {
+  const ask = execution.ask;
+  if (!ask || ask.options.length === 0) return execution;
+
+  const chosen =
+    ask.options.find((option) => option.id === ask.recommendedOptionId) ??
+    ask.options[0]!;
+  const rest: FlowToolExecution = { ...execution };
+  delete rest.ask;
+  const warnings = [
+    ...(execution.warnings ?? []),
+    `Evaluation auto-answered "${ask.prompt}" with "${chosen.label}".`,
+  ];
+
+  if (chosen.nextStates && chosen.nextStates.length > 0) {
+    return {
+      ...rest,
+      warnings,
+      nextState: undefined,
+      foreach: {
+        items: chosen.nextStates.map((state) => ({
+          refine_task: { state },
+        })),
+        itemStates: chosen.nextStates,
+      },
+    };
+  }
+
+  return chosen.nextState !== undefined
+    ? { ...rest, warnings, nextState: chosen.nextState }
+    : { ...rest, warnings };
 }
 
 function replaceInToolState(
@@ -706,10 +745,10 @@ export function createEvaluationToolRunner(
           model: options.generationModel ?? null,
           decisionModel: options.decisionModel ?? null,
         });
-        const withWarnings: FlowToolExecution = {
+        const withWarnings: FlowToolExecution = answerAsk({
           ...execution,
           warnings: [...warnings, ...liftWarnings(execution, execution.output)],
-        };
+        });
 
         if (toolKey.startsWith("find_todo")) {
           return applyTodoOverlay(withWarnings, toolKey, todoOverlay);

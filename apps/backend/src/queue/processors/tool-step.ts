@@ -1,9 +1,14 @@
 import { getDecisionModelForUser, getModelForUser } from "@repo/ai";
-import type { ToolExecution, ToolStateEntry } from "@repo/tools";
+import type {
+  ToolAsk,
+  ToolExecution,
+  ToolStateEntry,
+} from "@repo/tools";
 import { MAX_CHAIN_DEPTH } from "../constants";
 import { loadJoinBranches } from "../joins";
-import { enqueueSteps, finishStep } from "../step-store";
+import { awaitStep, enqueueSteps, finishStep } from "../step-store";
 import type { QueuedRow, TaskRow } from "../types";
+import type { PendingChoice, PendingChoiceOption } from "../user-choice";
 import { applyToolState } from "./tool-step/apply-tool-state";
 import { buildToolResult } from "./tool-step/build-tool-result";
 import {
@@ -21,6 +26,10 @@ export interface ToolAttemptOutcome {
   nextState: string;
   nextToolState: ToolStateEntry[];
   nextSteps: QueuedStepInsert[];
+  /** Resolved first target, set even when the step parks before planning. */
+  nextTaskId: number | null;
+  /** Set when the tool needs the user to confirm a decision. */
+  ask?: ToolAsk;
 }
 
 export type ToolAttemptExecution =
@@ -141,6 +150,10 @@ export async function executeToolAttempt(
           ];
         }
       }
+    } else if (execution.ask) {
+      // A parked foreach step has not produced its items yet. Keep the fork
+      // target so the answer can fan out, but do not plan (and discard) rows.
+      nextTaskId = resolved.nextTaskId;
     } else {
       const foreach = planForeach({
         row,
@@ -188,12 +201,75 @@ export async function executeToolAttempt(
         nextState,
         nextToolState,
         nextSteps,
+        nextTaskId,
+        ...(execution.ask ? { ask: execution.ask } : {}),
       },
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, toolKey, note: `tool error: ${message}` };
   }
+}
+
+export interface AskResumeOptions {
+  /** Queue one child per `nextStates` entry (split confirmation). */
+  fanOut: boolean;
+  /** Barrier run after the fan-out, when the task has a join. */
+  joinTaskId: number | null;
+}
+
+/** Builds the parked choice for a tool-initiated question. */
+export function pendingChoiceForAsk(
+  task: Pick<TaskRow, "id">,
+  ask: ToolAsk,
+  resultTaskId: number | null,
+  resume: AskResumeOptions,
+): PendingChoice {
+  const options: PendingChoiceOption[] = ask.options.map((option, index) => {
+    // A foreach task with a join must enter through the fan-out path even for
+    // a single state, otherwise the barrier row is never created.
+    const nextStates =
+      resume.joinTaskId != null &&
+      resume.fanOut &&
+      option.nextStates === undefined &&
+      option.nextState !== undefined
+        ? [option.nextState]
+        : option.nextStates;
+
+    const value =
+      option.toolStateAppend ?? option.nextState ?? nextStates ?? null;
+
+    return {
+      id: option.id || `toolAsk:${index}`,
+      label: option.label,
+      ...(option.description ? { description: option.description } : {}),
+      value,
+      resultTaskId,
+      appendState: option.toolStateAppend !== undefined,
+      source: "dynamic",
+      sourceHandle: "fallback",
+      ...(nextStates !== undefined
+        ? { nextStates }
+        : option.nextState !== undefined
+          ? { nextState: option.nextState }
+          : {}),
+      ...(resume.joinTaskId != null ? { joinTaskId: resume.joinTaskId } : {}),
+      ...(option.toolStateAppend !== undefined
+        ? { toolStateAppend: option.toolStateAppend }
+        : {}),
+    };
+  });
+
+  return {
+    kind: "toolAsk",
+    taskId: task.id,
+    prompt: ask.prompt,
+    choiceType: ask.choiceType ?? "list",
+    acceptLabel: ask.acceptLabel ?? "Continue",
+    recommendedOptionId: ask.recommendedOptionId ?? null,
+    options,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 /** Executes a tool task and enqueues the resulting next step(s). */
@@ -211,7 +287,22 @@ export async function processToolStep(
     return;
   }
 
-  const { result, summary, nextSteps } = execution.outcome;
+  const { result, summary, nextSteps, ask, nextTaskId } = execution.outcome;
+
+  if (ask) {
+    const pendingChoice = pendingChoiceForAsk(task, ask, nextTaskId, {
+      fanOut: task.toolOutputType === "foreach",
+      joinTaskId:
+        task.toolOutputType === "foreach" ? (task.joinTaskId ?? null) : null,
+    });
+    await awaitStep(
+      row.id,
+      pendingChoice,
+      result,
+      summary ?? pendingChoice.prompt,
+    );
+    return;
+  }
 
   if (nextSteps.length > 0) {
     const ids = await enqueueSteps(nextSteps);

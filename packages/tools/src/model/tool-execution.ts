@@ -1,5 +1,34 @@
 import type { ToolStateEntry, ToolStateEntryInput } from "./tool-state";
 
+/** One option shown when a tool asks the user to confirm a decision. */
+export interface ToolAskOption {
+  /** Stable id returned by the answer mutation. */
+  id: string;
+  label: string;
+  description?: string;
+  /** Replacement queued state when this option is chosen. */
+  nextState?: string;
+  /**
+   * When set, one child step is queued per state instead of one next step.
+   * Used to confirm a multi-task split.
+   */
+  nextStates?: string[];
+  /** Tool-state entry appended when this option is chosen. */
+  toolStateAppend?: ToolStateEntryInput;
+}
+
+/**
+ * A tool-initiated question. The queue parks the step as `awaiting_input`
+ * instead of completing it, and resumes through the normal answer path.
+ */
+export interface ToolAsk {
+  prompt: string;
+  options: ToolAskOption[];
+  choiceType?: "list" | "dropdown" | "yesNo";
+  acceptLabel?: string;
+  recommendedOptionId?: string | null;
+}
+
 export interface ToolExecution {
   /** Arbitrary JSON stored as `queuedTasks.result.output`. */
   output: unknown;
@@ -27,6 +56,11 @@ export interface ToolExecution {
   /** Used when context.outputType === "foreach". */
   foreach?: {
     items: ToolStateEntryInput[];
+    /**
+     * Optional per-item replacement state, aligned with `items`. Children
+     * receive `itemStates[index]` instead of the shared next state.
+     */
+    itemStates?: (string | null)[];
     /** Optional per-fan-out next task override. */
     nextTaskId?: number | null;
   };
@@ -56,4 +90,10 @@ export interface ToolExecution {
    * task. Used by the `end_flow` tool.
    */
   endFlow?: boolean;
+
+  /**
+   * Ask the user before continuing. The queue parks the step and resumes it
+   * through the normal pending-choice path.
+   */
+  ask?: ToolAsk;
 }

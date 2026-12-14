@@ -12,6 +12,9 @@ export type ToolOutputType = "normal" | "foreach";
 export type ToolModelRole =
   "generation" | "decision" | "vision" | "ocr" | "embedding";
 
+/** Coarse side-effect class used by the future LLM harness. */
+export type ToolRisk = "read" | "write" | "destructive" | "flow";
+
 export interface ToolDefinition {
   /** Stable identifier stored on tasks, e.g. "prompt" or "find_todo". */
   key: string;
@@ -46,6 +49,13 @@ export interface ToolDefinition {
    * runs reject it instead of pretending the effect was sandboxed.
    */
   trialSafe?: boolean;
+  /**
+   * Safe to expose to an autonomous LLM tool loop. Defaults to false so a new
+   * tool is opt-in (harnessPlan §4.1).
+   */
+  llmExposed?: boolean;
+  /** Coarse risk class for the harness. Defaults to "write". */
+  risk?: ToolRisk;
 }
 
 export interface Tool {

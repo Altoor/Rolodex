@@ -140,7 +140,7 @@ export function planForeach({
   const nextSteps: QueuedStepInsert[] = items.map((item, index) => ({
     taskId: forkTaskId,
     subflowInstanceId: row.subflowInstanceId ?? null,
-    state: nextState,
+    state: execution.foreach?.itemStates?.[index] ?? nextState,
     toolState: [...nextToolState, item],
     depth: row.depth + 1,
     parentQueuedTaskId: row.id,
