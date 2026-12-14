@@ -1,0 +1,314 @@
+{
+  "format": "rolodex-subflow",
+  "version": 2,
+  "name": "Find Context and Refine Prompt",
+  "key": "find-context-and-refine-prompt",
+  "definitionVersion": 1,
+  "tasks": [
+    {
+      "name": "Find Category",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "find-files",
+      "toolKey": "find_category",
+      "toolConfig": {
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "find-category",
+      "slot": 341
+    },
+    {
+      "name": "Filter Tool State",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state-5",
+      "toolKey": "filter_tool_state",
+      "toolConfig": {
+        "mode": "blacklist",
+        "where": {
+          "eq": {
+            "path": "category",
+            "value": null
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "filter-tool-state",
+      "slot": 357
+    },
+    {
+      "name": "Filter Tool State",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state-3",
+      "toolKey": "filter_tool_state",
+      "toolConfig": {
+        "mode": "blacklist",
+        "where": {
+          "has": {
+            "path": "files"
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "filter-tool-state-2",
+      "slot": 358
+    },
+    {
+      "name": "Filter Tool State",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state-4",
+      "toolKey": "filter_tool_state",
+      "toolConfig": {
+        "mode": "blacklist",
+        "where": {
+          "has": {
+            "path": "folders"
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "filter-tool-state-3",
+      "slot": 359
+    },
+    {
+      "name": "Filter Tool State",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": null,
+      "toolKey": "filter_tool_state",
+      "toolConfig": {
+        "mode": "blacklist",
+        "where": {
+          "has": {
+            "path": "todos"
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "filter-tool-state-4",
+      "slot": 360
+    },
+    {
+      "name": "Find Files",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "find-folders",
+      "toolKey": "find_files",
+      "toolConfig": {
+        "limit": 10,
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "find-files",
+      "slot": 343
+    },
+    {
+      "name": "Filter Tool State",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state-2",
+      "toolKey": "filter_tool_state",
+      "toolConfig": {
+        "mode": "blacklist",
+        "where": {
+          "has": {
+            "path": "category"
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "filter-tool-state-5",
+      "slot": 361
+    },
+    {
+      "name": "Find Todos",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "find-category",
+      "toolKey": "find_todos",
+      "toolConfig": {
+        "limit": 10,
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "find-todos",
+      "slot": 340
+    },
+    {
+      "name": "Refine prompt",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state",
+      "toolKey": "refine_prompt",
+      "toolConfig": null,
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": false,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "refine-prompt",
+      "slot": 362
+    },
+    {
+      "name": "Find Folders",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "refine-prompt",
+      "toolKey": "find_folders",
+      "toolConfig": {
+        "limit": 10,
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "find-folders",
+      "slot": 356
+    }
+  ],
+  "decisions": [],
+  "inputMappings": [],
+  "outputMappings": [],
+  "maxDepth": 5,
+  "entryTaskId": "find-todos",
+  "entryName": "Enter",
+  "exits": [
+    {
+      "id": "out",
+      "name": "Out",
+      "sourceTaskId": "filter-tool-state-4",
+      "sourceHandle": null
+    }
+  ],
+  "subflowRefs": [],
+  "description": "",
+  "kind": "subflow",
+  "notes": "Added Context and refine"
+}
