@@ -30,6 +30,8 @@ const definition: ToolDefinition = {
   outputDescription:
     "The file, video metadata, and a streaming URL. Appended to toolState as `{ file, video, url }`.",
   exampleConfig: {},
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readVideoFileTool: Tool = {

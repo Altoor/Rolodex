@@ -63,6 +63,8 @@ const definition: ToolDefinition = {
     query: "invoices",
     limit: 15,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const findFilesTool: Tool = {

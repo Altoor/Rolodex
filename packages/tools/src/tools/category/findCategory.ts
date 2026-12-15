@@ -59,6 +59,8 @@ const definition: ToolDefinition = {
     query: "work",
     limit: 5,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const findCategoryTool: Tool = {

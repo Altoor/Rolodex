@@ -63,6 +63,8 @@ const definition: ToolDefinition = {
   exampleConfig: {
     limit: 5,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const findFileTool: Tool = {

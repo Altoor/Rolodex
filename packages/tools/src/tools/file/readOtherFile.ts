@@ -44,6 +44,8 @@ const definition: ToolDefinition = {
   exampleConfig: {
     includeBase64: false,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readOtherFileTool: Tool = {

@@ -63,6 +63,8 @@ const definition: ToolDefinition = {
     query: "archive",
     limit: 15,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const findFoldersTool: Tool = {
