@@ -77,6 +77,8 @@ const definition: ToolDefinition = {
     query: "pick up Johnny",
     limit: 15,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const findTodosTool: Tool = {

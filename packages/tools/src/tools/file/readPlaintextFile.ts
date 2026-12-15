@@ -36,6 +36,8 @@ const definition: ToolDefinition = {
   outputDescription:
     "The file and its UTF-8 content. Appended to toolState as `{ file, content }`.",
   exampleConfig: {},
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readPlaintextFileTool: Tool = {

@@ -115,6 +115,8 @@ const definition: ToolDefinition = {
   exampleConfig: {
     describe: true,
   },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readImageFileTool: Tool = {

@@ -64,6 +64,8 @@ const definition: ToolDefinition = {
   outputDescription:
     "The file, audio metadata, and a streaming URL. When transcription is enabled, `transcription` is included. Appended to toolState.",
   exampleConfig: { transcribe: false },
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readAudioFileTool: Tool = {

@@ -36,6 +36,8 @@ const definition: ToolDefinition = {
   outputDescription:
     "The file, extracted content (or null when unsupported), and format. Appended to toolState as `{ file, content, format }`.",
   exampleConfig: {},
+  llmExposed: true,
+  risk: "read",
 };
 
 export const readTextFileTool: Tool = {
