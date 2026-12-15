@@ -288,7 +288,6 @@ export function validateSubflowDefinition(definition: unknown): string[] {
   if (!Array.isArray(tasks)) {
     return ["Subflow definition is missing tasks array."];
   }
-  const taskIds = new Set(tasks.map((t: Record<string, unknown>) => t.id));
   for (const task of tasks as Record<string, unknown>[]) {
     const refs = [
       task.fallbackTaskId,
@@ -297,9 +296,14 @@ export function validateSubflowDefinition(definition: unknown): string[] {
       task.joinTaskId,
     ];
     for (const ref of refs) {
-      if (ref != null && !taskIds.has(ref)) {
+      if (ref == null) continue;
+      // A definition may point outside its own membership: an inline subflow
+      // runs as part of the parent flow, so its last member links straight to
+      // the parent's next task. Only malformed (non-numeric) references are
+      // invalid; external task ids are legitimate boundary links.
+      if (typeof ref !== "number" || !Number.isFinite(ref)) {
         warnings.push(
-          `Task "${String(task.name ?? "?")}" references unknown task id ${ref}.`,
+          `Task "${String(task.name ?? "?")}" has an invalid task id ${String(ref)}.`,
         );
       }
     }
