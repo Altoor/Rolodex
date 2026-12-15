@@ -3,9 +3,12 @@ import { GraphQLError } from "graphql";
 import { db, standardFlowSuppressions, subflows } from "@repo/db";
 import { contentFromSubflow, flowContentHash } from "../standardFlow/content";
 import {
+  definitionTaskIds,
   deleteInstancesForTemplate,
   forkSubflow,
   reconcileSubflowInstances,
+  retargetInboundLinksToEntry,
+  templateEntryTaskId,
 } from "./subflow-instance-service";
 import { deleteTemplateTasks } from "./template-tasks";
 
@@ -73,19 +76,36 @@ export async function createSubflow(userId: number, input: CreateSubflowInput) {
   const key = normaliseKey(input.key);
   await assertKeyUnique(key);
 
-  const [created] = await db
-    .insert(subflows)
-    .values({
-      ownerId: userId,
-      key,
-      name: input.name,
-      definition: input.definition,
-      inputMappings: input.inputMappings ?? [],
-      outputMappings: input.outputMappings ?? [],
-      maxDepth: input.maxDepth ?? 5,
-    })
-    .returning();
-  return created;
+  return db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(subflows)
+      .values({
+        ownerId: userId,
+        key,
+        name: input.name,
+        definition: input.definition,
+        inputMappings: input.inputMappings ?? [],
+        outputMappings: input.outputMappings ?? [],
+        maxDepth: input.maxDepth ?? 5,
+      })
+      .returning();
+
+    // Encapsulating existing parent tasks must not leave the parent wired to
+    // one of the new subflow's internals. Route every external edge through
+    // the declared entry instead.
+    const memberTaskIds = definitionTaskIds(input.definition);
+    const entryTaskId = templateEntryTaskId(input.definition);
+    if (created && entryTaskId != null) {
+      await retargetInboundLinksToEntry(
+        tx,
+        memberTaskIds,
+        entryTaskId,
+        memberTaskIds,
+      );
+    }
+
+    return created;
+  });
 }
 
 export async function updateSubflow(input: UpdateSubflowInput) {
