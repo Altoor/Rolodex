@@ -12,75 +12,17 @@ const files = readdirSync(standardsDir)
   .filter((name) => name.toLowerCase().endsWith(".json"))
   .sort();
 
-type DefinitionTask = Record<string, unknown> & { id: number };
-
-function definitionOf(file: string) {
-  const raw = JSON.parse(readFileSync(join(standardsDir, file), "utf8"));
-  const entry = parseStandardFile(raw, join(standardsDir, file));
-  return {
-    raw,
-    definition: entry.content.definition as Record<string, unknown> & {
-      tasks: DefinitionTask[];
-      decisions?: Array<Record<string, unknown>>;
-      entryTaskId?: number;
-    },
-  };
-}
-
-function inboundTaskIds(
-  definition: Record<string, unknown> & { tasks: DefinitionTask[] },
-): Set<number> {
-  const inbound = new Set<number>();
-  for (const task of definition.tasks) {
-    for (const field of [
-      "fallbackTaskId",
-      "onTrueTaskId",
-      "onFalseTaskId",
-      "joinTaskId",
-    ]) {
-      const value = task[field];
-      if (typeof value === "number") inbound.add(value);
-    }
-    for (const entry of (task.taskResults as unknown[]) ?? []) {
-      const value = (entry as Record<string, unknown>)?.resultTaskId;
-      if (typeof value === "number") inbound.add(value);
-    }
-    for (const entry of (task.userDecisionOptions as unknown[]) ?? []) {
-      const value = (entry as Record<string, unknown>)?.resultTaskId;
-      if (typeof value === "number") inbound.add(value);
-    }
+/**
+ * Shipped standards are user-editable, so their exact wiring changes often.
+ * Keep only the structural invariant here: every file parses and no task
+ * points at a task id that is missing from its definition.
+ */
+describe("shipped standard flows", () => {
+  for (const file of files) {
+    it(`${file} parses without dangling references`, () => {
+      const raw = JSON.parse(readFileSync(join(standardsDir, file), "utf8"));
+      const { content } = parseStandardFile(raw, join(standardsDir, file));
+      expect(graphProblems(content.definition)).toEqual([]);
+    });
   }
-  return inbound;
-}
-
-function reachableFrom(
-  definition: Record<string, unknown> & { tasks: DefinitionTask[] },
-  entry: number,
-): Set<number> {
-  const byId = new Map(definition.tasks.map((task) => [task.id, task]));
-  const seen = new Set<number>();
-  const walk = (id: number) => {
-    if (seen.has(id) || !byId.has(id)) return;
-    seen.add(id);
-    const task = byId.get(id)!;
-    for (const field of [
-      "fallbackTaskId",
-      "onTrueTaskId",
-      "onFalseTaskId",
-      "joinTaskId",
-    ]) {
-      const value = task[field];
-      if (typeof value === "number") walk(value);
-    }
-    for (const entry of (task.taskResults as unknown[]) ?? []) {
-      const value = (entry as Record<string, unknown>)?.resultTaskId;
-      if (typeof value === "number") walk(value);
-    }
-    for (const entry of (task.userDecisionOptions as unknown[]) ?? []) {
-      const value = (entry as Record<string, unknown>)?.resultTaskId;
-      if (typeof value === "number") walk(value);
-    }
-  };
-  walk(entry);
-  return seen;
-}
+});

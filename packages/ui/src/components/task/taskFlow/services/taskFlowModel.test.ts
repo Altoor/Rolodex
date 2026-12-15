@@ -126,7 +126,10 @@ describe("selectGraphTasks", () => {
       activeSubflow: subflow(10, "flow", "Flow"),
       memberTaskIds: new Set([1, 2]),
       boundaryIds: new Set([3]),
-      taskToSubflow: new Map([[1, 10], [2, 10]]),
+      taskToSubflow: new Map([
+        [1, 10],
+        [2, 10],
+      ]),
     });
 
     expect(result.map((entry) => entry.id)).toEqual([1, 2]);
@@ -143,6 +146,25 @@ describe("resolveRootSelection", () => {
   it("falls back to the saved default task, then the first task", () => {
     expect(resolveRootSelection(99, 1, graphTasks).effectiveRootId).toBe(1);
     expect(resolveRootSelection(99, 98, graphTasks).effectiveRootId).toBe(1);
+  });
+
+  it("anchors an open subflow chart at its declared entry", () => {
+    // graphTasks[0] is not necessarily the entry; the subflow definition wins.
+    expect(
+      resolveRootSelection(undefined, 98, graphTasks, 2).effectiveRootId,
+    ).toBe(2);
+  });
+
+  it("still lets an explicit first-task pick win over the subflow entry", () => {
+    expect(
+      resolveRootSelection(1, undefined, graphTasks, 2).effectiveRootId,
+    ).toBe(1);
+  });
+
+  it("ignores a preferred task that is not in the graph", () => {
+    expect(
+      resolveRootSelection(undefined, 1, graphTasks, 99).effectiveRootId,
+    ).toBe(1);
   });
 });
 
@@ -225,7 +247,12 @@ describe("subflow target resolution", () => {
 
   it("returns null for unknown exits", () => {
     expect(
-      resolveSubflowExitTarget("subflow-instance:5", "exit:missing", instances, []),
+      resolveSubflowExitTarget(
+        "subflow-instance:5",
+        "exit:missing",
+        instances,
+        [],
+      ),
     ).toBeNull();
     expect(
       resolveSubflowExitTarget("subflow:12", "exit:out", [], []),
