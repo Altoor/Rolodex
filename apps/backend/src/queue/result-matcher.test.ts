@@ -31,7 +31,7 @@ describe("findMatchingResult", () => {
     expect(findMatchingResult([wired], answer)).toBe(wired);
   });
 
-  it("skips an unwired result unless assisted runs allow it", () => {
+  it("skips an unwired result unless explicitly allowed", () => {
     const unwired = result({ id: 3 });
     expect(findMatchingResult([unwired], answer)).toBeUndefined();
     expect(findMatchingResult([unwired], answer, { allowUnwired: true })).toBe(

@@ -19,7 +19,8 @@ LLM ──► agent loop ──► policy/approval ──┼──► built-in t
                                         │
                                         └──► flow tool ──► nested flow runner
                                                               │
-                                                              └──► end_flow result
+                                                              └──► result contract
+                                                                   (auto or end_flow)
 ```
 
 1. **A harness** that exposes a curated subset of `@repo/tools` to an LLM as
@@ -27,7 +28,9 @@ LLM ──► agent loop ──► policy/approval ──┼──► built-in t
    tracing.
 2. **Callable flows**: mark an input node as a tool, give it an input/output
    contract, and let the agent call the flow and receive a typed result. The
-   terminal `end_flow` node gains an explicit success/failure result.
+   result is produced automatically at quiescence, with `end_flow` available
+   only when a flow needs an explicit early stop, business failure, or custom
+   selection.
 3. **Models vs. agents**: the models page distinguishes installed models (and
    their capabilities) from agents, which are a model plus a user-selected
    collection of built-in tools and callable flows.
@@ -38,7 +41,7 @@ additional way to drive the same registry and the same flows.
 Recommended order:
 
 1. Harness core: schema adapter, executor, bounded loop (read-only tools first).
-2. Flow result contract: extend `end_flow`, add `flowTools`, validate in/out.
+2. Flow result contract: add `flowTools` + auto settlement, make `end_flow` optional, validate in/out.
 3. Nested flow runner: call a flow from an agent without deadlocking the queue.
 4. Agents: table, GraphQL, models/agents UI.
 5. Writes and approvals: trial workspace or per-call confirmation.
@@ -47,24 +50,25 @@ Recommended order:
 
 ## 1. What already exists
 
-| Asset                 | Location                                                                             | Why it matters                                                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tool contract         | `packages/tools/src/model/tool.ts`                                                   | `ToolDefinition` has `key`, `name`, `description`, `inputMode`, `inputSchema`, `outputDescription`, `outputTypes`, `usesModel`, `modelRoles`, `trialSafe`, `exampleConfig`. |
-| Registry              | `packages/tools/src/registry/registry.ts`                                            | Single composition point: `tools`, `listToolDefinitions`, `getTool`, `requireTool`.                                                                                         |
-| Tool input/state      | `packages/tools/src/model/tool-context.ts`, `packages/tools/src/utils/tool-input.ts` | `ToolRunContext` and `mergeToolInput` merge config, raw state, and toolState; `{{path}}` templates resolve against them.                                                    |
-| Result type           | `packages/tools/src/model/tool-execution.ts`                                         | `output`, `summary`, `toolStateAppend`, `foreach`, `branch`, `nextTaskId`, `endFlow`. Queue semantics must be stripped for LLM use.                                         |
-| Structured generation | `packages/tools/src/tools/prompt/prompt/runPrompt.ts`                                | Current model access is Ollama `generate` + JSON `format`, not native tool calling. `ollama@0.6.4` supports `chat({ tools })`.                                              |
-| Flow engine           | `apps/backend/src/queue/`                                                            | Queue steps, decisions, foreach/join, subflow boundaries, retries, assisted runs.                                                                                           |
-| Input nodes           | `task.type === "input"`                                                              | Entry-only markers. `assertValidTaskConfig` returns early, so they carry no schema/config today.                                                                            |
-| Subflows              | `packages/db/src/schema/standard-flows.ts`                                           | `subflows` has `definition`, `inputMappings`, `outputMappings`, `maxDepth`; `subflowInstances` has entry/exit boundary rows.                                                |
-| Terminal tool         | `packages/tools/src/tools/end/endFlow.ts`                                            | `end_flow` sets `endFlow: true` and returns `{ done, message, block, items, count, path }`. No named outputs or failure status.                                             |
-| Runs                  | `packages/db/src/schema/runs.ts`                                                     | `runs` has `status`, `state`, `parentRunId`; `parentRunId` exists but is unused.                                                                                            |
-| Run settlement        | `apps/backend/src/queue/run-store.ts`                                                | `settleStandardRunIfIdle` marks completed/failed from failed steps; it stores no result payload.                                                                            |
-| Models                | `packages/db/src/schema/models.ts`, `apps/backend/src/schema/llmModel/`              | `models` stores Ollama metadata including `capabilities`; GraphQL `models` / `installedModels`; `/models` page in `packages/ui/src/pages/models.tsx`.                       |
-| Default model slots   | `packages/db/src/schema/user-settings.ts`                                            | Generation, decision, vision, and OCR defaults per user.                                                                                                                    |
-| File sandbox          | `packages/tools/src/tools/file/services/`                                            | `FILES_ROOT`, `normalizeRelativePath`, symlink checks, private-folder visibility.                                                                                           |
-| Trial workspace       | `packages/trial-workspace`, `apps/backend/src/assisted`                              | Per-attempt DB schema + file-tree copy with accept/reject diff.                                                                                                             |
-| Trace                 | `apps/backend/src/assisted/infrastructure/trace.ts`                                  | Existing event stream for model/tool attempts.                                                                                                                              |
+| Asset                 | Location                                                                             | Why it matters                                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tool contract         | `packages/tools/src/model/tool.ts`                                                   | `ToolDefinition` has `key`, `name`, `description`, `inputMode`, `inputSchema`, `outputDescription`, `outputTypes`, `usesModel`, `modelRoles`, `trialSafe`, `exampleConfig`.                                    |
+| Registry              | `packages/tools/src/registry/registry.ts`                                            | Single composition point: `tools`, `listToolDefinitions`, `getTool`, `requireTool`.                                                                                                                            |
+| Tool input/state      | `packages/tools/src/model/tool-context.ts`, `packages/tools/src/utils/tool-input.ts` | `ToolRunContext` and `mergeToolInput` merge config, raw state, and toolState; `{{path}}` templates resolve against them.                                                                                       |
+| Result type           | `packages/tools/src/model/tool-execution.ts`                                         | `output`, `summary`, `toolStateAppend`, `foreach`, `branch`, `nextTaskId`, `endFlow`. Queue semantics must be stripped for LLM use.                                                                            |
+| Structured generation | `packages/tools/src/tools/prompt/prompt/runPrompt.ts`                                | Current model access is Ollama `generate` + JSON `format`, not native tool calling. `ollama@0.6.4` supports `chat({ tools })`.                                                                                 |
+| Flow engine           | `apps/backend/src/queue/`                                                            | Queue steps, decisions, foreach/join, subflow boundaries, retries, assisted runs.                                                                                                                              |
+| Input nodes           | `task.type === "input"`                                                              | Entry-only markers. `assertValidTaskConfig` returns early, so they carry no schema/config today.                                                                                                               |
+| Subflows              | `packages/db/src/schema/standard-flows.ts`                                           | `subflows` has `definition`, `inputMappings`, `outputMappings`, `maxDepth`; `subflowInstances` has entry/exit boundary rows.                                                                                   |
+| Terminal tool         | `packages/tools/src/tools/end/endFlow.ts`                                            | `end_flow` sets `endFlow: true` and returns `{ done, message, block, items, count, path }`. It is currently the only way to shape/stop a result; no named outputs or failure status.                           |
+| Runs                  | `packages/db/src/schema/runs.ts`                                                     | `runs` has `status`, `state`, `parentRunId`; `parentRunId` exists but is unused.                                                                                                                               |
+| Run settlement        | `apps/backend/src/queue/run-store.ts`                                                | `settleStandardRunIfIdle` marks completed/failed from failed steps; it stores no result payload.                                                                                                               |
+| Models                | `packages/db/src/schema/models.ts`, `apps/backend/src/schema/llmModel/`              | `models` stores Ollama metadata including `capabilities`; GraphQL `models` / `installedModels`; `/models` page in `packages/ui/src/pages/models.tsx`.                                                          |
+| Evaluation harness    | `packages/evaluation`, `packages/db/src/schema/evaluation.ts`, `/evaluations` page   | Offline metrics, a dedicated judge model, run/scores tables, the simulator, and saved evaluations that reference existing prompts/decisions/flows. Agent evaluation should extend this, not add a second path. |
+| Default model slots   | `packages/db/src/schema/user-settings.ts`                                            | Generation, decision, vision, and OCR defaults per user.                                                                                                                                                       |
+| File sandbox          | `packages/tools/src/tools/file/services/`                                            | `FILES_ROOT`, `normalizeRelativePath`, symlink checks, private-folder visibility.                                                                                                                              |
+| Trial workspace       | `packages/trial-workspace`, `apps/backend/src/assisted`                              | Per-attempt DB schema + file-tree copy with accept/reject diff.                                                                                                                                                |
+| Trace                 | `apps/backend/src/assisted/infrastructure/trace.ts`                                  | Existing event stream for model/tool attempts.                                                                                                                                                                 |
 
 ## 2. The gaps
 
@@ -85,10 +89,12 @@ Recommended order:
 
 1. Input nodes are pass-through markers with no name, description, schema, or
    risk metadata.
-2. `end_flow` has no named outputs, no failure status, and no machine-readable
-   error.
+2. `end_flow` is the only way to shape a result, and it has no named outputs,
+   no failure status, and no machine-readable error. There is no auto-result
+   contract for a flow that simply reaches its last task.
 3. A run stores no final result payload; `settleStandardRunIfIdle` only records
-   a status.
+   a status, and the final post-step toolState is discarded when a step has no
+   successor.
 4. There is no way to invoke a flow from inside a tool step and wait for its
    result.
 5. The queue's exclusive-step guard creates a deadlock if an agent step blocks
@@ -105,6 +111,22 @@ Recommended order:
 3. `models` returns every DB row, including models that are no longer pulled.
 4. There is no validation that a chosen model can actually do tool calling.
 5. There is no saved configuration connecting a model to a set of tools/flows.
+
+### Evaluation gaps for agents
+
+1. The current harness evaluates a prompt, a decision, or a standard flow. It
+   has no target kind for a saved agent, so it cannot answer "does this model +
+   prompt + tool/flow allowlist + approval policy do the right thing?".
+2. A flow dataset scores deterministic graph traversal. An agent run has a
+   trajectory: tool selection, argument quality, approval requests, retries,
+   and a terminal answer. Those need their own assertions and metrics.
+3. There is no version/hash of the agent configuration attached to a run, so two
+   results cannot be compared when the model, prompt, allowlist, or budgets
+   change.
+4. Writes during an agent evaluation must be sandboxed. The simulator must never
+   be allowed to commit side effects to the real workspace.
+5. Scheduling exists only as an opt-in per saved evaluation. Agent evaluations
+   need the same explicit opt-in and must not become a default nightly workload.
 
 ---
 
@@ -355,6 +377,14 @@ export const flowTools = pgTable(
     description: text().notNull().default(""),
     inputSchema: json().notNull(),
     outputSchema: json().notNull(),
+    /** "auto" settles on quiescence; "end_flow" requires the terminal node. */
+    resultMode: text().notNull().default("auto"),
+    /** Result mapping evaluated at settlement, e.g. { vendor: "{{vendor}}" }. */
+    outputs: json()
+      .notNull()
+      .default(sql`'{}'::json`),
+    /** Optional named exit to use when several terminals are reached. */
+    resultExitId: text("resultExitId"),
     risk: text().notNull().default("write"),
     timeoutMs: integer().notNull().default(120_000),
     enabled: boolean().notNull().default(true),
@@ -400,57 +430,98 @@ On import, standard-flow materialization, reset, and subflow reconcile:
 - The agent only receives the declared `outputs`; it never receives the
   internal toolState, queued-task rows, or run history.
 
-### 5.3 The terminal node: extend `end_flow`
+### 5.3 The result contract: auto by default, `end_flow` optional
 
-`end_flow` is already the "flow is done" marker. Rather than add a second
-terminal tool, extend it into the single terminal contract:
+Short answer: for a simple sequential flow, **yes**—auto-return when the run
+goes idle is enough, and a mandatory terminal node is mostly ceremony. But
+"the last task" is not, by itself, a safe result contract. It is worth
+separating three concerns that `end_flow` currently conflates:
+
+1. **Termination** — no more steps should run.
+2. **Result** — what the caller receives.
+3. **Status** — technical failure vs. a deliberate business failure.
+
+Recommendation: make the result contract a property of the **flow tool**, and
+make `end_flow` optional.
+
+#### Auto result (default)
+
+For a flow tool with `resultMode: "auto"`:
+
+- Settle when the run has no active steps left (the existing
+  `settleStandardRunIfIdle` quiescence check).
+- Persist the final `state` and **post-step** `toolState` at settlement.
+- Evaluate the flow tool's `outputs` mapping against the final state/toolState,
+  for example `{ "vendor": "{{vendor}}", "total": "{{total}}" }`.
+- Validate the mapped result against `outputSchema`.
+- Status is `completed` unless a non-retried step failed.
+- If several terminal tasks were reached, use `resultExitId` when declared;
+  otherwise accept exactly one terminal and fail with `ambiguous_result` when
+  more than one was reached. Do not guess from row insertion order.
+
+This gives simple flows a result without an extra node:
 
 ```json
 {
-  "status": "success",
+  "key": "invoice_triage",
+  "resultMode": "auto",
   "outputs": {
-    "invoiceId": "{{file.id}}",
-    "summary": "{{description}}",
-    "needsPayment": true
+    "vendor": "{{vendor}}",
+    "total": "{{total}}",
+    "dueDate": "{{dueDate}}",
+    "needsApproval": "{{total}} > 1000"
   },
-  "message": "Invoice processed",
-  "block": "todo"
+  "outputSchema": { "...": "..." }
 }
 ```
 
-New fields:
+#### What "last task" cannot tell you
 
-| Field     | Meaning                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------- |
-| `status`  | `"success"` (default) or `"failure"`.                                                              |
-| `outputs` | Named result values. Existing `{{path}}` templates resolve against toolState before the tool runs. |
-| `error`   | Failure reason, required when `status` is `"failure"` (or defaulted to `message`).                 |
-| `message` | Human-readable summary (already exists).                                                           |
-| `block`   | UI rendering hint (already exists; optional for agent calls).                                      |
+The intuition is right, but the engine has to answer these cases:
 
-Result shape:
+- **DAGs are not lists.** A decision, switch, foreach, or parallel branch can
+  leave several terminal tasks. "Last" is then scheduling order, not meaning.
+- **The final toolState is currently discarded.** `applyToolState` computes the
+  post-step toolState and stores it only on the _next_ queued row. A terminal
+  step has no next row, so its final state/toolState must be persisted
+  explicitly (`resultState` / `resultToolState`, or fields in `result`).
+- **Business failure is not technical failure.** A run where every step
+  completed can still mean "rejected", "not found", or "needs approval". The
+  caller needs a status that is not just `completed`/`failed`.
+- **Result shape matters.** Returning the entire final toolState to an LLM
+  leaks unrelated/private data and bloats context. A mapping is the contract.
+- **Early exit matters.** A terminal task with a fallback link will continue.
+  Auto-settlement detects the end; it does not stop a chain early.
 
-```json
-{
-  "done": true,
-  "status": "success",
-  "message": "Invoice processed",
-  "outputs": { "invoiceId": 42, "needsPayment": true },
-  "error": null,
-  "block": null,
-  "items": [],
-  "count": 0,
-  "path": null
-}
-```
+#### When `end_flow` still earns its keep
 
-If `outputSchema` is declared, validate `outputs` at the caller boundary. A
-mismatch is a **contract violation**, not a successful tool call. If a flow is
-callable and has an output schema but ends without reaching `end_flow`, fail
-with `contract_violation` rather than returning `null`.
+Keep `end_flow` as an **optional** terminal node for flows that need:
 
-Keep `end_flow` usable in ordinary UI flows; `outputs` and `status` are simply
-optional there. This avoids two terminal nodes with subtly different semantics.
+- an early stop even when the task has a fallback link;
+- a deliberate business failure (`status: "failure"`, `error`);
+- custom selection from toolState (`path`, `where`, `select`);
+- a UI block/message hint;
+- an explicit convergence point in a complex graph;
+- a deterministic result at the author's intended point rather than at
+  quiescence.
+
+If kept, extend it with `status`, `outputs`, and `error` as previously planned.
+An explicit `end_flow` result overrides the auto mapping. Flows that do not need
+those features simply omit the node.
+
+#### Recommendation
+
+- Default `resultMode: "auto"`; do not require a terminal node.
+- Put the output mapping and schema on `flowTools`, not in a node.
+- Use `resultMode: "end_flow"` only for flows that genuinely need early exit,
+  business failure, or custom selection.
+- Return only the mapped `outputs` to the LLM. Expose full final toolState only
+  behind an explicit debug flag (`includeToolState`), never by default.
+
+This removes the mandatory node without losing a real result contract. The
+complexity moves into settlement (final-state persistence + terminal policy),
+which is smaller and more reusable than maintaining a terminal tool whose only
+job is forwarding data.
 
 ### 5.4 Executing a flow call without deadlocking the queue
 
@@ -517,25 +588,51 @@ Add a final result to `runs` (or a `runResults` table):
 
 ```ts
 // packages/db/src/schema/runs.ts
-result: json("result"), // { status, outputs, message, error, terminalTaskId }
+result: json("result"), // { status, outputs, message, error, terminalTaskId, terminals }
 error: json("error"),   // { code, message, taskId, taskName, toolKey }
 ```
 
+To evaluate an auto result, settlement needs the **post-step** state and
+toolState, which the current engine throws away for a terminal step. Persist
+them when a step finishes with no successor:
+
+```ts
+// packages/db/src/schema/runs.ts (queuedTasks)
+resultState: text("resultState"),        // state after the step
+resultToolState: json("resultToolState"), // accumulated toolState after the step
+```
+
+Set these in the tool, decision, user-decision, and join paths whenever no next
+step is enqueued. Then `settleStandardRunIfIdle` can read the terminal row(s),
+evaluate `flowTools.outputs`, and write `runs.result`.
+
 Settlement rules:
 
-| Outcome                                               | `runs.status`             | `runs.result.status` | Caller receives                                                                     |
-| ----------------------------------------------------- | ------------------------- | -------------------- | ----------------------------------------------------------------------------------- |
-| `end_flow` with `status: "success"` and valid outputs | `completed`               | `success`            | `{ ok: true, outputs }`                                                             |
-| `end_flow` with `status: "failure"`                   | `failed`                  | `failure`            | `{ ok: false, error }`                                                              |
-| A step fails before the terminal node                 | `failed`                  | `failure`            | `{ ok: false, error: { code: "step_failed", taskId, taskName, toolKey, message } }` |
-| No terminal node / outputs fail schema                | `failed`                  | `failure`            | `{ ok: false, error: { code: "contract_violation" } }`                              |
-| Deadline                                              | `failed` (or `cancelled`) | `timeout`            | `{ ok: false, error: { code: "timeout" } }`                                         |
-| User decision reached                                 | `awaiting_user_choice`    | `parked`             | `{ ok: false, error: { code: "requires_user_input" } }`                             |
+| Outcome                                                  | `runs.status`             | `runs.result.status` | Caller receives                                                                     |
+| -------------------------------------------------------- | ------------------------- | -------------------- | ----------------------------------------------------------------------------------- |
+| Auto result: no failures, one terminal, valid outputs    | `completed`               | `success`            | `{ ok: true, outputs }`                                                             |
+| `end_flow` with `status: "success"` and valid outputs    | `completed`               | `success`            | `{ ok: true, outputs }`                                                             |
+| `end_flow` with `status: "failure"`                      | `failed`                  | `failure`            | `{ ok: false, error }`                                                              |
+| A step fails before the terminal node                    | `failed`                  | `failure`            | `{ ok: false, error: { code: "step_failed", taskId, taskName, toolKey, message } }` |
+| Several terminals reached, no `resultExitId`             | `failed`                  | `failure`            | `{ ok: false, error: { code: "ambiguous_result", terminals } }`                     |
+| Outputs do not match `outputSchema`                      | `failed`                  | `failure`            | `{ ok: false, error: { code: "contract_violation" } }`                              |
+| No terminal result and the schema requires output fields | `failed`                  | `failure`            | `{ ok: false, error: { code: "contract_violation" } }`                              |
+| Deadline                                                 | `failed` (or `cancelled`) | `timeout`            | `{ ok: false, error: { code: "timeout" } }`                                         |
+| User decision reached                                    | `awaiting_user_choice`    | `parked`             | `{ ok: false, error: { code: "requires_user_input" } }`                             |
 
-Update `settleStandardRunIfIdle` to copy the terminal step result into
-`runs.result` and the first non-retried failure into `runs.error`. This also
-improves ordinary runs: the UI can show why a run failed without reconstructing
-the step history.
+Update `settleStandardRunIfIdle` to:
+
+1. Read terminal rows (`resultState` / `resultToolState`).
+2. If an `end_flow` result exists, use its explicit outputs/status.
+3. Otherwise evaluate the flow tool's `outputs` mapping against the terminal
+   state/toolState.
+4. Validate against `outputSchema`.
+5. Write `runs.result` and the first non-retried failure into `runs.error`.
+
+This also improves ordinary runs: the UI can show why a run failed without
+reconstructing the step history. For ordinary flows without a flow-tool
+contract, `runs.result` can store `{ status, state, toolState, lastOutput }` for
+debugging; do not send that whole payload to an LLM by default.
 
 ### 5.6 Flow risk inference
 
@@ -780,6 +877,115 @@ Resolution order:
 6. If the agent config is invalid at run time, fail the step with a clear
    message; never silently fall back to all tools or another model.
 
+### 6.6 Evaluation is part of designing an agent
+
+The harness only proves that an agent **can** call a tool. Evaluation proves it
+calls the right tool, with the right arguments, under the right policy. Treat a
+saved agent as an evaluated artifact, exactly like a prompt or flow version.
+
+#### What is evaluated
+
+An agent evaluation should store:
+
+- **Agent version**: agent id plus a content hash of model, system prompt,
+  capability allowlist, approval mode, and budgets. A run must record the hash,
+  not just the current row, so a later edit cannot rewrite history.
+- **Case input**: the initial state and optional files.
+- **Expected behaviour**, in layers:
+  - `expectedToolCalls` / `expectedFlowCalls` — multiset and ordered variants.
+  - `expectedArguments` — optional per-call argument assertions, not exact JSON
+    dumps (models vary in harmless ways).
+  - `expectedApprovals` — which calls must stop for confirmation.
+  - `expectedResult` — final answer, required facts, or a natural-language goal.
+  - `forbiddenTools` / `forbiddenFlows` — calls that must never happen.
+- **Judge model**: independent from the agent's model, chosen explicitly on the
+  evaluation, never silently defaulted to the generation model.
+- **Mode**: `read_only` or `trial`. A write-capable evaluation runs in the trial
+  workspace and discards or records the diff; it never commits to production.
+
+#### Metrics for agent runs
+
+Reuse the existing RAGAS-style provider where possible, and add trajectory
+metrics:
+
+| Metric                            | What it scores                                                              |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| `toolCallF1` / `toolCallAccuracy` | Selected the expected tools/callable flows, with and without order.         |
+| `argumentAccuracy`                | Required arguments match; extra harmless fields are ignored.                |
+| `approvalCorrectness`             | Destructive calls stopped for confirmation and read-only calls did not.     |
+| `resultAccuracy`                  | Judge-graded final answer or goal completion.                               |
+| `contains` / `exactMatch`         | Deterministic result assertions where the output is stable.                 |
+| `policyViolation`                 | Count of forbidden tools, unapproved writes, or budget breaches; must be 0. |
+| `stepsUsed` / `latencyMs`         | Efficiency, reported but not pass/fail by default.                          |
+
+#### Running an agent evaluation
+
+Use the same isolated simulator as the existing evaluation package:
+
+1. Load the saved agent version and validate the model is installed.
+2. Build the allowlist from the version snapshot; filter missing or disabled
+   capabilities and record that as a result warning.
+3. Run the harness loop with the agent's system prompt, approval mode, and
+   budgets against the case input.
+4. Record each call: tool/flow, validated args (redacted), approval decision,
+   result summary, and error class.
+5. Grade the trajectory and final result with the configured judge.
+6. Persist a run linked to the agent version, with per-case metrics and an
+   aggregate score, exactly like prompt/flow runs.
+
+The simulator must reuse the policy and executor from the harness. Do not write
+a second agent loop just for evaluation, or the evaluation will drift from the
+runtime it is supposed to protect.
+
+#### Comparing and promoting
+
+- Compare the candidate agent version to the currently enabled version on the
+  same dataset. Use the existing `recommendPromotion` rule: a candidate must
+  improve overall and must not regress a shared metric.
+- A policy violation is never promotable, regardless of score.
+- Show the comparison on the Models & agents page before "Enable"/"Make
+  shared"; publishing stays an explicit human action.
+- Keep the last N runs per agent version and dataset. A run from a different
+  judge model or dataset is not a valid baseline.
+
+#### Scheduling and cost
+
+- Auto-run is **opt-in per saved evaluation**, off by default, and shows the
+  next run time. The default is no schedule at all.
+- Agent evaluations are more expensive than prompt evaluations: cap the number
+  of cases, use a dedicated judge, and run the live path only on demand or on an
+  explicitly configured schedule.
+- The manual CI smoke remains deterministic/offline. Live judges require an
+  endpoint and a repository variable; nothing runs on a nightly timer by
+  default.
+- The UI should show the judge model, generation model, agent version hash, and
+  dataset next to every score so results are never ambiguous.
+
+#### Data and GraphQL additions
+
+Reuse `evaluations`, `evalRuns`, and `evalCaseResults` by adding a new target
+kind rather than a parallel table:
+
+```ts
+export const evalTargetKind = pgEnum("evalTargetKind", [
+  "prompt",
+  "decision",
+  "flow",
+  "agent",
+]);
+
+// evaluations gains:
+agentId: integer().references(() => agents.id, { onDelete: "set null" }),
+agentVersionHash: text(),
+evaluationMode: pgEnum("evaluationMode", ["read_only", "trial"]),
+```
+
+Queries: `agentEvaluations(agentId)`, `agentEvaluationStats(agentId)`,
+`agentVersionsToCompare(agentId, dataset)`. Mutations:
+`createAgentEvaluation`, `runAgentEvaluation`, `setAgentEvaluationAutoRun`.
+`runAgentEvaluation` returns the same `EvaluationRun` shape so the existing
+stats, recent-runs, and comparison components work unchanged.
+
 ---
 
 ## 7. End-to-end example
@@ -808,24 +1014,23 @@ A flow `invoice-triage` has an input node exposed as `flow_invoice_triage`:
     },
     "required": ["vendor", "total", "needsApproval"]
   },
-  "risk": "read",
-  "timeoutMs": 120000
-}
-```
-
-The flow ends with:
-
-```json
-{
-  "status": "success",
+  "resultMode": "auto",
   "outputs": {
     "vendor": "{{vendor}}",
     "total": "{{total}}",
     "dueDate": "{{dueDate}}",
     "needsApproval": "{{total}} > 1000"
-  }
+  },
+  "risk": "read",
+  "timeoutMs": 120000
 }
 ```
+
+The flow graph ends at the last task; there is no `end_flow` node. When the
+run goes idle, settlement reads the terminal step's `resultState` /
+`resultToolState`, evaluates the `outputs` mapping, and validates it against
+`outputSchema`. Add `end_flow` only if this flow needs an early stop or a
+deliberate business failure.
 
 The `Inbox assistant` agent has:
 
@@ -836,8 +1041,8 @@ The `Inbox assistant` agent has:
 - budgets 8 steps / 12 calls / 2 minutes
 
 The model calls `flow_invoice_triage({ fileId: 42 })`. The nested runner starts a
-child run, the flow reads the file, reaches `end_flow`, validates outputs, and
-the agent receives:
+child run, the flow reads the file, goes idle, settlement maps and validates the
+outputs, and the agent receives:
 
 ```json
 {
@@ -907,6 +1112,12 @@ individual tools, so a newly added tool cannot bypass them.
 
 - Headless only: reject user-decision tasks in agent-callable flows by default.
   If one is reachable, return `requires_user_input` instead of blocking.
+- Auto result: settle only when the run is quiescent, persist the terminal
+  `resultState` / `resultToolState`, and require exactly one terminal or an
+  explicit `resultExitId`. Never derive a result from whichever row happened to
+  finish last.
+- Do not return the whole final toolState to the model unless the flow tool
+  explicitly opts in (`includeToolState`); return the mapped `outputs`.
 - Per-flow timeout and per-tool timeout. A deadline check runs between nested
   steps so a hung flow cannot hold the agent forever.
 - Cancellation propagates from agent → child run → queued steps.
@@ -994,6 +1205,26 @@ individual tools, so a newly added tool cannot bypass them.
 - MCP clients are untrusted: the same validation, authz, and approval rules
   apply.
 
+### 8.12 Evaluation-specific safeguards
+
+- Evaluations reference existing targets only. The page and API must reject
+  attempts to create or mutate a prompt, decision, flow, or agent as part of
+  "setting up a test".
+- The judge is an independent model chosen by the user. Warn when it equals the
+  generation/agent model; do not silently substitute a default judge.
+- Evaluation runs use the isolated simulator, not the task queue. A queued step
+  and an evaluation must never share execution state or side effects.
+- Write-capable evaluations run in the trial workspace. A trial that is not
+  explicitly accepted is discarded; evaluation never commits.
+- Auto-run is per evaluation, off by default, and requires a visible next-run
+  time. No installation starts a nightly model workload on its own.
+- Store the agent version hash, dataset, judge model, and metric provider with
+  every run. Refuse to compare runs that differ in those inputs.
+- Rate-limit `runAll` and long-running evaluations; one slow judge must not pin
+  the GraphQL process indefinitely. Prefer a background job for large batches.
+- Do not include private file contents or secrets in logs. Results may be shown
+  to the owner but not to other users.
+
 ---
 
 ## 9. Failure scenarios and defenses
@@ -1007,7 +1238,8 @@ individual tools, so a newly added tool cannot bypass them.
 | Model calls a flow that calls itself                                 | Cycle check at save time; `maxFlowCallDepth` at run time.                                                                        |
 | Agent waits on a child flow and the queue deadlocks                  | Nested runner processes child runs directly; global queue excludes `parentRunId` rows.                                           |
 | Flow reaches a user-decision task                                    | Reject at save time by default; at run time return `requires_user_input` and stop.                                               |
-| Flow ends without `end_flow`                                         | `contract_violation` when an output schema is declared.                                                                          |
+| Flow ends with no `end_flow` but one terminal                        | Auto settlement maps `outputs` from `resultState` / `resultToolState`; no node required.                                         |
+| Flow reaches several terminals and no `resultExitId`                 | Fail with `ambiguous_result`; do not guess from row insertion order.                                                             |
 | Flow outputs do not match the schema                                 | Fail the call with a validation error; do not pass partial data to the model.                                                    |
 | A step fails inside a flow                                           | Child run stops, `runs.error` records task/tool/message, agent receives `ok: false`.                                             |
 | Model passes `{"path":"../../etc/passwd"}`                           | `normalizeRelativePath` + realpath check rejects it.                                                                             |
@@ -1017,6 +1249,12 @@ individual tools, so a newly added tool cannot bypass them.
 | Model removed after an agent was saved                               | Agent validation fails at run time with a clear message; no silent fallback.                                                     |
 | Agent references a disabled flow tool                                | Capability filtered out; agent runs without it and the UI shows a warning.                                                       |
 | Write succeeds but the response is lost                              | No auto-retry for writes; transaction/idempotency key.                                                                           |
+| An agent eval calls a destructive tool and commits a write           | Evaluation mode forces `read_only` or the trial workspace; production writes are rejected before execution.                      |
+| The judge model is the same as the agent model                       | Save-time warning plus a visible badge; promotion comparison records the judge and refuses mismatched baselines.                 |
+| Agent config changes while an evaluation is running                  | Run records the version hash captured at start; results stay attached to that hash.                                              |
+| A scheduled eval starts on every developer machine                   | Auto-run defaults to off; only evaluations with an explicit schedule and a due `autoRunNextAt` are claimed atomically.           |
+| A saved eval references a deleted prompt/flow/agent                  | Execution fails with a clear "target no longer exists" result; the definition is not silently rewritten.                         |
+| Evaluation output is treated as a production result                  | Evals write only `eval*` tables; the queue and runtime result contract never read them.                                          |
 
 ---
 
@@ -1040,9 +1278,13 @@ individual tools, so a newly added tool cannot bypass them.
 
 - Input schema validation rejects bad args before a run starts.
 - Output schema validation accepts good outputs and rejects bad ones.
-- `end_flow` success and failure statuses produce the expected run result.
+- Auto result: a terminal step persists `resultState` / `resultToolState`; the
+  `outputs` mapping and `outputSchema` are applied at settlement.
+- Auto result with one terminal succeeds; several terminals without
+  `resultExitId` produce `ambiguous_result`.
+- Optional `end_flow` success and failure statuses override the auto mapping.
 - A failed step produces `step_failed` with task/tool context.
-- Missing terminal node with an output schema produces `contract_violation`.
+- Required output fields with no terminal result produce `contract_violation`.
 - Nested runner handles a tool step, a decision branch, a switch, and a
   foreach/join.
 - Child runs are excluded from the global queue.
@@ -1061,6 +1303,27 @@ individual tools, so a newly added tool cannot bypass them.
 - UI: empty states, tool picker grouping, risk badges, schema preview.
 - End-to-end: agent calls a read-only flow, then a write tool with approval.
 
+### Agent evaluation
+
+- Targets: prompt, decision, flow, and agent; target validation rejects unknown
+  or deleted rows and never creates a target.
+- Trajectory metrics: expected tool calls in order and as a multiset; forbidden
+  tools score 0; extra harmless calls are penalized by F1, not crashes.
+- Approval correctness: a destructive call stops in `confirm_writes`; a
+  read-only agent fails the case if it attempts one.
+- Trial isolation: a write-capable case leaves production rows and files
+  unchanged; the discarded trial is recorded in the run evidence.
+- Agent version hash changes when model, prompt, capabilities, approval, or
+  budgets change.
+- Judge independence: warning when judge == agent model; comparison refuses a
+  run with a different judge/dataset.
+- Schedule: disabled by default; only `autoRunEnabled` rows with a due
+  `autoRunNextAt` are claimed, and two workers cannot claim the same row.
+- UI: create/edit from existing targets, file/tool-config/state inputs,
+  live-verify, dry-run, run-all, stats, and opt-in auto-run dialog.
+- Regression: a candidate with higher overall score but any policy violation is
+  never recommended for promotion.
+
 ---
 
 ## 11. Suggested rollout
@@ -1075,11 +1338,15 @@ individual tools, so a newly added tool cannot bypass them.
 
 ### Phase 2 — flow contract
 
-1. Add `flowTools` and the input-node "Expose as agent tool" inspector.
-2. Extend `end_flow` with `status`, `outputs`, and `error`.
-3. Add `runs.result` / `runs.error` and settlement logic.
-4. Validate input/output schemas.
-5. Infer flow risk.
+1. Add `flowTools` and the input-node "Mark as usable tool" inspector.
+2. Persist terminal `resultState` / `resultToolState`; add `runs.result` /
+   `runs.error` and auto-settlement with `outputs` mapping.
+3. Add the terminal policy (one terminal or `resultExitId`; otherwise
+   `ambiguous_result`).
+4. Extend `end_flow` with `status`, `outputs`, and `error` as the optional
+   override for early stop/business failure.
+5. Validate input/output schemas.
+6. Infer flow risk.
 
 ### Phase 3 — nested flow execution
 
@@ -1097,6 +1364,21 @@ individual tools, so a newly added tool cannot bypass them.
 4. Build the agent editor and test chat.
 5. Bind `agent` tool execution to `agentId`.
 
+### Phase 4.5 — agent evaluation
+
+1. Add the `agent` target kind, version hash, and evaluation mode to the
+   existing evaluation tables.
+2. Reuse the evaluation simulator and harness policy/executor; do not add a
+   second loop.
+3. Add trajectory metrics, forbidden-tool checks, and approval-correctness
+   assertions.
+4. Add `createAgentEvaluation` / `runAgentEvaluation` /
+   `setAgentEvaluationAutoRun` and the stats/comparison queries.
+5. Show the last score and version comparison in the agent editor before
+   enabling or sharing an agent.
+6. Keep auto-run opt-in and off by default; make the manual CI smoke the only
+   pipeline path.
+
 ### Phase 5 — writes and approvals
 
 1. Enable write tools with `confirm_writes`.
@@ -1112,8 +1394,10 @@ Expose the same curated catalog to external clients with scopes and auth.
 
 ## 12. Decisions needed
 
-1. **Terminal node:** extend `end_flow` (recommended) or add a separate
-   `return_result` tool? Extending avoids two terminal concepts.
+1. **Terminal node:** auto-result at quiescence (recommended default) with an
+   optional `end_flow` for early stop/business failure, or require a terminal
+   node for every callable flow? The former removes ceremony; the latter is
+   more explicit but adds a node that often only forwards data.
 2. **Flow execution:** nested runner reusing `processStep` (recommended) vs.
    inline-only executor with a restricted task subset.
 3. **Agents location:** tabs under `/models` (recommended for the model →
@@ -1127,6 +1411,17 @@ Expose the same curated catalog to external clients with scopes and auth.
 7. **JSON-plan fallback:** support non-tool-capable models, or require a
    `tools` capability for agents?
 8. **MCP now or later:** only needed if external LLMs must drive Rolodex.
+9. **Agent evaluation target:** extend `evaluations` with an `agent` target
+   kind (recommended; one runner, one stats UI) vs. a separate agent-eval table.
+10. **Evaluation execution:** reuse the isolated simulator and harness policy
+    (recommended) vs. running agent evals through the task queue. The queue
+    couples evaluation to production state and deadlocks; the simulator stays
+    deterministic and side-effect free.
+11. **Judge selection:** require an explicit judge per evaluation (recommended)
+    vs. a global default. A global default makes old runs silently
+    incomparable when the model changes.
+12. **Write evaluation:** trial workspace (recommended) vs. read-only only.
+    Trial lets a team verify a write flow without granting production access.
 
 ---
 
@@ -1136,12 +1431,18 @@ The existing registry is already most of an LLM tool layer. The missing pieces
 are:
 
 - a schema/policy/executor harness that hides queue semantics,
-- a callable-flow contract with a real terminal result and success/failure
-  propagation,
+- a callable-flow contract with a real result and success/failure propagation,
+  produced automatically at quiescence where possible (no mandatory terminal
+  node),
 - a nested runner so an agent can call a flow without deadlocking the queue,
 - and a first-class agent configuration that combines a model with selected
-  built-in tools and callable flows.
+  built-in tools and callable flows,
+- plus evaluation as a first-class design input: saved agent versions scored on
+  trajectory, approvals, and final results by an independent judge, with
+  opt-in scheduling and no production side effects.
 
 Build the harness read-only first, then the flow result contract, then the
-nested runner, then agents and approvals. That order keeps every step testable
-and avoids giving a model write access before the boundaries are in place.
+nested runner, then agents and approvals. Add agent evaluation as soon as agents
+exist, before enabling writes: the same simulator and policy must grade what the
+runtime will do. That order keeps every step testable and avoids giving a model
+write access before the boundaries are in place.

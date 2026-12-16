@@ -4,7 +4,11 @@ import { mergeToolInput, readBoolean } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
 import { loadCategoriesForTodo } from "../category/services/category";
 import { canManageTodo } from "./services/permissions";
-import { resolveTodoId, toToolTodo } from "./services/todo";
+import {
+  replaceTodoInToolState,
+  resolveTodoId,
+  toToolTodo,
+} from "./services/todo";
 
 const definition: ToolDefinition = {
   key: "archive_todo",
@@ -61,12 +65,15 @@ export const archiveTodoTool: Tool = {
     }
 
     const categories = await loadCategoriesForTodo(updated.id);
+    const toolTodo = await toToolTodo(updated, { categories });
 
     return {
-      output: { todo: await toToolTodo(updated, { categories }) },
+      output: { todo: toolTodo },
       summary: archived
         ? `Archived todo "${updated.name}"`
         : `Restored todo "${updated.name}"`,
+      // Keep the find_todo snapshot in sync for a following display_todo.
+      toolState: replaceTodoInToolState(context.toolState, toolTodo),
     };
   },
 };

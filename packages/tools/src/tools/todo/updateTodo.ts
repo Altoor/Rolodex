@@ -11,6 +11,7 @@ import { parseTodoDateTimeLenient, todoDateWarning } from "./services/date";
 import { canManageTodo } from "./services/permissions";
 import { resolveOptionalActor } from "./services/actor";
 import {
+  replaceTodoInToolState,
   resolveTodoId,
   saveTodoWithEmbedding,
   toToolTodo,
@@ -226,15 +227,19 @@ export const updateTodoTool: Tool = {
       await saveTodoWithEmbedding(updated);
     }
 
+    const toolTodo = await toToolTodo(updated, {
+      categories: categories ?? (await loadCategoriesForTodo(updated.id)),
+      actorName: actor?.name,
+    });
+
     return {
       output: {
-        todo: await toToolTodo(updated, {
-          categories: categories ?? (await loadCategoriesForTodo(updated.id)),
-          actorName: actor?.name,
-        }),
+        todo: toolTodo,
         ...(warnings.length > 0 ? { warnings } : {}),
       },
       summary: `Updated todo "${updated.name}"`,
+      // Keep the find_todo snapshot in sync for a following display_todo.
+      toolState: replaceTodoInToolState(context.toolState, toolTodo),
     };
   },
 };

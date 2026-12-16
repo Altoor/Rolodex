@@ -42,12 +42,10 @@ function AuthenticatedUserPage({ user }: { user: CurrentUser }) {
   const { logout } = useAuth();
   const [saved, setSaved] = useState(false);
   const settingsKey = `${user.settings?.defaultTaskId ?? "none"}-${
-    user.settings?.autoImprovement ? "assisted" : "standard"
-  }-${user.settings?.defaultModelName ?? "none"}-${
-    user.settings?.defaultDecisionModelName ?? "none"
-  }-${user.settings?.defaultVisionModelName ?? "none"}-${
-    user.settings?.defaultOcrModelName ?? "none"
-  }`;
+    user.settings?.defaultModelName ?? "none"
+  }-${user.settings?.defaultDecisionModelName ?? "none"}-${
+    user.settings?.defaultVisionModelName ?? "none"
+  }-${user.settings?.defaultOcrModelName ?? "none"}`;
 
   return (
     <PageContainer>
@@ -67,7 +65,6 @@ function AuthenticatedUserPage({ user }: { user: CurrentUser }) {
       <UserSettingsForm
         key={settingsKey}
         initialDefaultTaskId={user.settings?.defaultTaskId ?? null}
-        initialAutoImprovement={user.settings?.autoImprovement ?? false}
         initialDefaultModelName={user.settings?.defaultModelName ?? null}
         initialDefaultDecisionModelName={
           user.settings?.defaultDecisionModelName ?? null

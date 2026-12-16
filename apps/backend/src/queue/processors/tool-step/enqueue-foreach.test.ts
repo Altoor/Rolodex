@@ -84,6 +84,32 @@ describe("planForeach", () => {
     });
   });
 
+  it("uses per-item states when the tool supplies them", () => {
+    const plan = planForeach({
+      row: row(),
+      execution: {
+        output: null,
+        summary: "",
+        foreach: {
+          items: [{ refine_task: { state: "A" } }, { refine_task: { state: "B" } }],
+          itemStates: ["Task A", "Task B"],
+        },
+      },
+      nextTaskId: 20,
+      nextState: "A and B",
+      nextToolState: [],
+    });
+
+    expect(plan.nextSteps.map((step) => step.state)).toEqual([
+      "Task A",
+      "Task B",
+    ]);
+    expect(plan.nextSteps.map((step) => step.toolState)).toEqual([
+      [{ refine_task: { state: "A" } }],
+      [{ refine_task: { state: "B" } }],
+    ]);
+  });
+
   it("keeps the old no-join fan-out free of fork lineage", () => {
     const plan = planForeach({
       row: row(),

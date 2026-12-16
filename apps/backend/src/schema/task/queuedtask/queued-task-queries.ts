@@ -43,11 +43,7 @@ export const StandardRun = builder
     }),
   });
 
-/**
- * Standard task-queue views deliberately exclude assisted steps. Assisted
- * steps are visible through the assisted-run read model and disappear with
- * the run when it is cancelled.
- */
+/** Standard task-queue views only include runnable queue rows. */
 function standardSteps(userId: number) {
   return and(eq(queuedTasks.queued_by, userId), eq(runs.mode, "standard"));
 }

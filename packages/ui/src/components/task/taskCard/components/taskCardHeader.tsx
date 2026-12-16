@@ -17,8 +17,6 @@ import {
   SelectValue,
 } from "#components/ui/select";
 import { useFormContext } from "react-hook-form";
-import { Bot } from "lucide-react";
-import { Button } from "#components/ui/button";
 import type { ToolDetailsData } from "#components/tools/toolDetails";
 import type { TaskFormValues } from "../../task-form";
 import { TASK_TYPES } from "../taskCard.types";
@@ -28,16 +26,12 @@ interface TaskCardHeaderProps {
   save: () => void;
   saving: boolean;
   tools: ToolDetailsData[];
-  onAssist?: () => void;
-  assistOpen?: boolean;
 }
 
 const TaskCardHeader = ({
   save,
   saving,
   tools,
-  onAssist,
-  assistOpen = false,
 }: TaskCardHeaderProps) => {
   const { register, control, getValues, setValue } =
     useFormContext<TaskFormValues>();
@@ -101,19 +95,6 @@ const TaskCardHeader = ({
       </CardContent>
 
       <CardAction className="flex items-center gap-2">
-        {onAssist ? (
-          <Button
-            type="button"
-            variant={assistOpen ? "secondary" : "outline"}
-            size="icon"
-            title="Build this task with the assistant"
-            aria-label="Build this task with the assistant"
-            aria-pressed={assistOpen}
-            onClick={onAssist}
-          >
-            <Bot />
-          </Button>
-        ) : null}
         <SaveTaskButton save={save} saving={saving} />
       </CardAction>
     </CardHeader>

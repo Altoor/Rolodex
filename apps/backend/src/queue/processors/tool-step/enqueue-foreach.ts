@@ -34,8 +34,7 @@ export interface ForeachPlan {
 
 /**
  * Plans the fan-out rows for a foreach tool. Planning is separated from
- * insertion so the standard queue can enqueue immediately while an assisted
- * step can wait for acceptance.
+ * insertion so the caller can validate the whole fan-out first.
  */
 export function planForeach({
   row,
@@ -141,7 +140,7 @@ export function planForeach({
   const nextSteps: QueuedStepInsert[] = items.map((item, index) => ({
     taskId: forkTaskId,
     subflowInstanceId: row.subflowInstanceId ?? null,
-    state: nextState,
+    state: execution.foreach?.itemStates?.[index] ?? nextState,
     toolState: [...nextToolState, item],
     depth: row.depth + 1,
     parentQueuedTaskId: row.id,

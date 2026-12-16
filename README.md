@@ -163,6 +163,72 @@ Assisted runs execute one step at a time, including `foreach` children, even
 when the task allows parallelism. Standard runs keep their normal parallel and
 auto-commit behaviour.
 
+## Offline evaluation harness
+
+`packages/evaluation` scores prompts, decisions, and standard flows against
+golden datasets. It is a separate, offline path: the task queue and runtime
+prompt/flow execution never import it.
+
+- **Datasets** live in `evaluation/datasets/*.json` and describe a target plus
+  cases with `expected` assertions. Prompt cases can assert an exact output,
+  required substrings, or facts. Decision cases assert the chosen option. Flow
+  cases assert the expected tool-call sequence and a natural-language goal.
+- **Metrics**: the native provider implements RAGAS-style scoring in
+  TypeScript — exact match, factual correctness, decision accuracy, tool-call
+  accuracy, tool-call F1, and goal accuracy. `MetricProvider` is pluggable, so
+  faithfulness and context precision/recall (or an official Python RAGAS
+  adapter) can be added later without changing the runner or storage.
+- **Judge model**: grading uses a dedicated Ollama model, not the generation
+  model. Configure it with `EVAL_JUDGE_MODEL` (or `--judge`). Generation and
+  decision models used in the run are configured with
+  `EVAL_GENERATION_MODEL`/`--model` and `EVAL_DECISION_MODEL`.
+- **Storage**: runs, per-case metrics, and per-version aggregates are stored in
+  the `evalRuns`, `evalCaseResults`, and `evalVersionScores` tables. The
+  `standardFlowEvaluations` GraphQL query exposes the newest score per catalog
+  version so a publisher can compare a candidate with the current standard.
+
+Run everything on demand:
+
+```bash
+# Deterministic fixture smoke run (no model calls)
+pnpm --filter backend eval -- --dataset evaluation/datasets --offline
+
+# Live judge and generation models for one flow
+pnpm --filter backend eval -- --dataset evaluation/datasets \
+  --kind flow --key standard-quick-summary \
+  --judge llama3.1:8b --model gemma4:e4b
+
+# Do not write rows; exit non-zero unless the candidate beats the standard
+pnpm --filter backend eval -- --no-record --fail-on-regression
+```
+
+`.github/workflows/eval-nightly.yml` runs the offline smoke path manually and
+is intentionally non-blocking. Set `EVAL_ENABLE_LIVE=true` as a repository
+variable to run the live judge path when an Ollama endpoint is reachable.
+Evaluations are never scheduled by default; the Advanced > Evaluations page has
+a per-evaluation **Auto-run** opt-in instead.
+
+### Evaluations page
+
+Advanced > Evaluations lists saved checks and creates new ones from **existing**
+prompt tasks, decisions, or standard flows. A saved evaluation stores:
+
+- the target key (and flow version, when relevant),
+- an input state, optional tool-config overrides, selected files, and a todo
+  override,
+- drag-and-drop text files stored with the evaluation (not in the shared Files
+  tree) and removed with it,
+- the expected output/option/tool calls/goal,
+- generation, decision, and dedicated judge models,
+- an optional pass threshold.
+
+**Verify live** runs the isolated simulator against the configured models;
+**Dry run** uses deterministic fixtures and the heuristic judge. The page also
+shows run statistics and recent results. Auto-run is opt-in per evaluation and
+defaults to off, so no machine starts a nightly model workload on its own. Files
+are exposed to templates as `{{files.0.text}}` and `{{files.0.name}}`. Todos are
+exposed as `{{todos}}` and `{{todos.0.name}}`.
+
 ## Parallel task execution
 
 Every task has a **Can run in parallel** setting in the task builder. It

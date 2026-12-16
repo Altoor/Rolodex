@@ -36,9 +36,7 @@ import {
   toBranchTaskOptions,
   toModelNames,
 } from "./task-builder-service";
-import { buildTaskSnapshot } from "./build-task-snapshot";
 import TaskDecisionSection from "./components/taskDecisionSection";
-import TaskBuilderAssistant from "./components/taskBuilderAssistant";
 import UserDecisionSection from "./components/userDecisionSection";
 
 interface TaskBuilderProps {
@@ -63,7 +61,6 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
   const [createdTaskId, setCreatedTaskId] = useState<number | undefined>(
     undefined,
   );
-  const [assistantOpen, setAssistantOpen] = useState(false);
   // Remember the decision the server has, so selecting a different one can
   // preview its result branches before the task is saved.
   const loadedDecisionIdRef = useRef<number | undefined>(undefined);
@@ -258,20 +255,6 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
         {error ? (
           <ErrorState title="Task operation failed" error={error} />
         ) : null}
-        {assistantOpen ? (
-          <TaskBuilderAssistant
-            taskId={taskId}
-            getSnapshot={() =>
-              buildTaskSnapshot(getValues(), selectedDecisionId)
-            }
-            onStarted={(nextTaskId) => {
-              if (nextTaskId != null && taskId === undefined) {
-                setCreatedTaskId(nextTaskId);
-              }
-            }}
-            onClose={() => setAssistantOpen(false)}
-          />
-        ) : null}
         <TaskCard
           resultFields={fields}
           tools={tools}
@@ -281,8 +264,6 @@ const TaskBuilder = ({ selectedTaskId }: TaskBuilderProps) => {
           saving={creatingTask || updatingTask}
           canEditResults={taskId !== undefined}
           pathSuggestions={pathSuggestions}
-          onAssist={() => setAssistantOpen((open) => !open)}
-          assistOpen={assistantOpen}
         />
         <TaskDecisionSection
           type={type}

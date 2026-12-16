@@ -76,8 +76,6 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.tasks.id,
     }),
     steps: r.many.queuedTasks(),
-    attempts: r.many.stepAttempts(),
-    traceEvents: r.many.traceEvents(),
   },
 
   apiEndpoints: {
@@ -123,30 +121,6 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.runs.id,
     }),
 
-    attempts: r.many.stepAttempts(),
-  },
-
-  stepAttempts: {
-    step: r.one.queuedTasks({
-      from: r.stepAttempts.queuedTaskId,
-      to: r.queuedTasks.id,
-    }),
-    run: r.one.runs({
-      from: r.stepAttempts.runId,
-      to: r.runs.id,
-    }),
-    traceEvents: r.many.traceEvents(),
-  },
-
-  traceEvents: {
-    run: r.one.runs({
-      from: r.traceEvents.runId,
-      to: r.runs.id,
-    }),
-    attempt: r.one.stepAttempts({
-      from: r.traceEvents.attemptId,
-      to: r.stepAttempts.id,
-    }),
   },
 
   tasks: {
@@ -253,6 +227,51 @@ export const relations = defineRelations(schema, (r) => ({
     owner: r.one.users({
       from: r.standardFlowSuppressions.ownerId,
       to: r.users.id,
+    }),
+  },
+
+  evaluations: {
+    author: r.one.users({
+      from: r.evaluations.authorId,
+      to: r.users.id,
+    }),
+    runs: r.many.evalRuns({
+      from: r.evaluations.id,
+      to: r.evalRuns.evaluationId,
+    }),
+    attachments: r.many.evaluationAttachments({
+      from: r.evaluations.id,
+      to: r.evaluationAttachments.evaluationId,
+    }),
+  },
+
+  evaluationAttachments: {
+    evaluation: r.one.evaluations({
+      from: r.evaluationAttachments.evaluationId,
+      to: r.evaluations.id,
+    }),
+  },
+
+  evalRuns: {
+    evaluation: r.one.evaluations({
+      from: r.evalRuns.evaluationId,
+      to: r.evaluations.id,
+    }),
+    cases: r.many.evalCaseResults(),
+    scores: r.many.evalVersionScores(),
+  },
+
+  evalCaseResults: {
+    run: r.one.evalRuns({
+      from: r.evalCaseResults.runId,
+      to: r.evalRuns.id,
+    }),
+  },
+
+  evalVersionScores: {
+    run: r.one.evalRuns({
+      from: r.evalVersionScores.runId,
+      to: r.evalRuns.id,
     }),
   },
 }));
