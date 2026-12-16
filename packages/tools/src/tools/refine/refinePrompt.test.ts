@@ -194,6 +194,32 @@ describe("refinePromptTool", () => {
     expect(execution.output).toMatchObject({ method: "split" });
   });
 
+  it("splits high-confidence tasks without asking when multipleTasks is false", async () => {
+    const tasks = [
+      "Mark the todo 'Check in with Kristian' as done.",
+      "Mark the todo 'Talk to Kasper' as done.",
+    ];
+    runPrompt.mockResolvedValue({
+      text: generated({
+        multipleTasks: false,
+        tasks,
+        taskConfidence: 0.9,
+      }),
+      model: "gen:model",
+    });
+
+    const execution = await refinePromptTool.execute(
+      context(
+        {},
+        { outputType: "foreach", state: "I've talked to kristian and Casper" },
+      ),
+    );
+
+    expect(execution.ask).toBeUndefined();
+    expect(execution.foreach?.itemStates).toEqual(tasks);
+    expect(execution.output).toMatchObject({ method: "split" });
+  });
+
   it("refuses to split when the task is not configured for foreach", async () => {
     runPrompt.mockResolvedValue({
       text: generated({

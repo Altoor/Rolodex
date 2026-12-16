@@ -84,16 +84,11 @@ export function decideRefinement(
 
   const wantsSplit =
     thresholds.allowSplit && (response.multipleTasks || tasks.length > 1);
-  // `multipleTasks: false` with several task strings is a contradiction. The
-  // model is not sure enough to split on its own, so the user decides.
-  const splitIsContradictory =
-    wantsSplit && !response.multipleTasks && tasks.length > 1;
 
-  if (
-    wantsSplit &&
-    !splitIsContradictory &&
-    response.taskConfidence >= thresholds.certaintyScore
-  ) {
+  // High task confidence is enough to split, even if the model left
+  // `multipleTasks` false while listing several tasks. Only ask when the
+  // split confidence is below the certainty threshold.
+  if (wantsSplit && response.taskConfidence >= thresholds.certaintyScore) {
     return {
       ...base,
       mode: "split",
