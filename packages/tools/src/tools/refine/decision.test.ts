@@ -174,7 +174,7 @@ describe("decideRefinement", () => {
     expect(decision.askReason).toBe("multiple-tasks");
   });
 
-  it("asks when several task strings contradict multipleTasks: false", () => {
+  it("splits several task strings with high confidence even when multipleTasks is false", () => {
     const decision = decideRefinement({
       response: response({
         multipleTasks: false,
@@ -186,8 +186,8 @@ describe("decideRefinement", () => {
       score: null,
     });
 
-    expect(decision.mode).toBe("ask");
-    expect(decision.askReason).toBe("multiple-tasks");
+    expect(decision.mode).toBe("split");
+    expect(decision.tasks).toEqual(["Task A", "Task B"]);
   });
 
   it("keeps one state when splitting is disabled", () => {
