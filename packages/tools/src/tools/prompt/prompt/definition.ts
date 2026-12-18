@@ -28,6 +28,12 @@ export const promptDefinition: ToolDefinition = {
           'Add the current date and time to the system prompt. Enable when the model must resolve relative dates such as "tomorrow" or "before Saturday".',
         default: false,
       },
+      includeUsers: {
+        type: "boolean",
+        description:
+          "Add a directory of known users (id and display name, never emails) and the caller's identity to the system prompt. Enable when the model must assign work to another account by name. Defaults to false.",
+        default: false,
+      },
       timeZone: {
         type: "string",
         description:

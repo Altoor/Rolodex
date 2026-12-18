@@ -118,7 +118,11 @@ subscription drops.
   checks reject symlink escapes. Unexpected errors are logged server-side and
   returned without absolute paths.
 - Browser auth tokens expire after 7 days by default
-  (`AUTH_TOKEN_TTL_SECONDS`).
+  (`AUTH_TOKEN_TTL_SECONDS`). Tokens carry only the account id and purpose;
+  they never embed the user row, email, or password hashes.
+- Password hashes are never exposed by any GraphQL field. The assignable-user
+  query (`users`) exposes only id and display name; the tool user directory and
+  todo assignment paths use the same two fields.
 - Private folders and their descendants are filtered from GraphQL, search,
   scans, downloads, uploads, and live updates for every other user.
 
@@ -187,6 +191,72 @@ Assisted runs execute one step at a time, including `foreach` children, even
 when the task allows parallelism. Standard runs keep their normal parallel and
 auto-commit behaviour.
 
+## Offline evaluation harness
+
+`packages/evaluation` scores prompts, decisions, and standard flows against
+golden datasets. It is a separate, offline path: the task queue and runtime
+prompt/flow execution never import it.
+
+- **Datasets** live in `evaluation/datasets/*.json` and describe a target plus
+  cases with `expected` assertions. Prompt cases can assert an exact output,
+  required substrings, or facts. Decision cases assert the chosen option. Flow
+  cases assert the expected tool-call sequence and a natural-language goal.
+- **Metrics**: the native provider implements RAGAS-style scoring in
+  TypeScript — exact match, factual correctness, decision accuracy, tool-call
+  accuracy, tool-call F1, and goal accuracy. `MetricProvider` is pluggable, so
+  faithfulness and context precision/recall (or an official Python RAGAS
+  adapter) can be added later without changing the runner or storage.
+- **Judge model**: grading uses a dedicated Ollama model, not the generation
+  model. Configure it with `EVAL_JUDGE_MODEL` (or `--judge`). Generation and
+  decision models used in the run are configured with
+  `EVAL_GENERATION_MODEL`/`--model` and `EVAL_DECISION_MODEL`.
+- **Storage**: runs, per-case metrics, and per-version aggregates are stored in
+  the `evalRuns`, `evalCaseResults`, and `evalVersionScores` tables. The
+  `standardFlowEvaluations` GraphQL query exposes the newest score per catalog
+  version so a publisher can compare a candidate with the current standard.
+
+Run everything on demand:
+
+```bash
+# Deterministic fixture smoke run (no model calls)
+pnpm --filter backend eval -- --dataset evaluation/datasets --offline
+
+# Live judge and generation models for one flow
+pnpm --filter backend eval -- --dataset evaluation/datasets \
+  --kind flow --key standard-quick-summary \
+  --judge llama3.1:8b --model gemma4:e4b
+
+# Do not write rows; exit non-zero unless the candidate beats the standard
+pnpm --filter backend eval -- --no-record --fail-on-regression
+```
+
+`.github/workflows/eval-nightly.yml` runs the offline smoke path manually and
+is intentionally non-blocking. Set `EVAL_ENABLE_LIVE=true` as a repository
+variable to run the live judge path when an Ollama endpoint is reachable.
+Evaluations are never scheduled by default; the Advanced > Evaluations page has
+a per-evaluation **Auto-run** opt-in instead.
+
+### Evaluations page
+
+Advanced > Evaluations lists saved checks and creates new ones from **existing**
+prompt tasks, decisions, or standard flows. A saved evaluation stores:
+
+- the target key (and flow version, when relevant),
+- an input state, optional tool-config overrides, selected files, and a todo
+  override,
+- drag-and-drop text files stored with the evaluation (not in the shared Files
+  tree) and removed with it,
+- the expected output/option/tool calls/goal,
+- generation, decision, and dedicated judge models,
+- an optional pass threshold.
+
+**Verify live** runs the isolated simulator against the configured models;
+**Dry run** uses deterministic fixtures and the heuristic judge. The page also
+shows run statistics and recent results. Auto-run is opt-in per evaluation and
+defaults to off, so no machine starts a nightly model workload on its own. Files
+are exposed to templates as `{{files.0.text}}` and `{{files.0.name}}`. Todos are
+exposed as `{{todos}}` and `{{todos.0.name}}`.
+
 ## Parallel task execution
 
 Every task has a **Can run in parallel** setting in the task builder. It
@@ -221,8 +291,11 @@ To publish a change, edit or build the flow in a checkout, use **Admin →
 Standard flows → Publish version**, then commit the generated
 `standard-flows/<key>.json` and ship the image. Users can also export any
 subflow to a file and import it on another installation from the task queue
-toolbar. See [`standard-flows/README.md`](standard-flows/README.md) for the file
-format, versioning rules, and how to remove a standard.
+toolbar. Exports use a portable format where tasks and decisions are referenced
+by stable string keys (never database ids), and imports allocate fresh ids and
+recreate embedded decisions, so a file is safe to move between installations.
+See [`standard-flows/README.md`](standard-flows/README.md) for the file format,
+versioning rules, and how to remove a standard.
 
 Subflow deletion has two distinct contracts. **Dissolve** keeps the old
 behaviour: it removes the container and placements but returns the member tasks
@@ -346,9 +419,19 @@ the decision model. In the task builder, **Decision model context** offers
 `files.0.name`). This only changes the decision model prompt; the run's state
 and tool state passed to later tasks are unchanged.
 
-Generated choice results start with a probability threshold of `0.8`. New result
-rows added in the draft editor use the same default; the threshold remains
-editable per result.
+Decision tasks create their result branches automatically from the selected
+decision. A **choice** decision gets one branch per option, a **score** decision
+gets one branch with an empty score threshold, and a **noul** decision gets one
+branch. New choice branches start with probability `0.8` and confidence `0.5`;
+noul branches use probability `0.8` and confidence `0.5`; score branches use
+confidence `0.5` and leave the score empty. Thresholds stay editable per result
+and are saved with the task's main **Save** button. Branches cannot be added or
+removed by hand; the decision controls which branches exist.
+
+Saving a task with a different decision, changing its type, or editing the
+shared decision's outputs re-syncs the branches to match: missing outputs are
+added, existing matching branches keep their edits, and branches for removed
+options (or an old decision type) are deleted with their canvas edges.
 
 ### Task flow layout
 

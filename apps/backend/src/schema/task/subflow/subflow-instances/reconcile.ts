@@ -1,6 +1,9 @@
 import { eq, inArray } from "drizzle-orm";
 import { subflowInstances, subflows, tasks } from "@repo/db";
-import { clearBoundaryReferences } from "./boundaries";
+import {
+  clearBoundaryReferences,
+  retargetSubflowEntryLinks,
+} from "./boundaries";
 import {
   templateEntryTaskId,
   templateExitsWithSource,
@@ -124,6 +127,16 @@ export async function reconcileSubflowInstances(
     .select()
     .from(subflowInstances)
     .where(eq(subflowInstances.subflowId, subflowId));
+
+  // Moving a subflow input changes which task the parent has to enter through.
+  // Inline subflows have no placements, so this is the only path that rewires
+  // their parent links. It must run before the empty-instance early return.
+  await retargetSubflowEntryLinks(
+    executor,
+    previousDefinition,
+    definition,
+    instances,
+  );
 
   if (instances.length === 0) {
     await failRemovedTemplateSteps(executor, previousDefinition, definition);

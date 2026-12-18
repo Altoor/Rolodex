@@ -268,6 +268,19 @@ const TaskFlow = ({
     subflowId: currentSubflowId,
   });
 
+  // The toolbar's "New Task" button has no click position. Create the node in
+  // the middle of the visible canvas so it lands inside the chart instead of
+  // the unreachable grid below it.
+  const getDefaultTaskPosition = useCallback((): XYPosition | undefined => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const instance = flowInstance.current;
+    if (!rect || !instance) return undefined;
+    return instance.screenToFlowPosition({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+  }, []);
+
   const {
     handleInsertOnEdge,
     handleDeleteEdge,
@@ -297,6 +310,7 @@ const TaskFlow = ({
     closeContextMenu,
     onEdgesDelete,
     addCreatedTaskToSubflow,
+    getDefaultTaskPosition,
   });
 
   const {

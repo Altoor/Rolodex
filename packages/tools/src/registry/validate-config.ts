@@ -30,7 +30,7 @@ function matchesType(property: ToolInputProperty, value: unknown): boolean {
  *
  * Only declared properties are checked; tools may keep extra UI/forward-
  * compatible keys. Missing required values and wrong primitive types are
- * rejected so an assisted revision cannot save a config the tool cannot run.
+ * rejected so a saved revision cannot store a config the tool cannot run.
  */
 export function validateToolConfig(
   definition: ToolDefinition,

@@ -7,6 +7,7 @@ import type {
   SubflowRow,
 } from "../subflowTypes";
 import { computePositions } from "../services/layout";
+import { getSubflowEntryTaskId } from "../services/subflowGraph";
 import { boundaryTaskIds } from "../services/subflowInstanceGraph";
 import { buildTaskToSubflowMap } from "../services/subflowMembership";
 import {
@@ -57,11 +58,20 @@ export function useTaskFlowModel({
     () =>
       activeSubflowId == null
         ? null
-        : subflows.find((subflow) => subflow.id === activeSubflowId) ?? null,
+        : (subflows.find((subflow) => subflow.id === activeSubflowId) ?? null),
     [subflows, activeSubflowId],
   );
 
   const currentSubflowId = activeSubflow?.id ?? null;
+
+  // Inside a subflow, lay out the chart from its declared input. Falling back
+  // to the first task in the definition can leave the real entry (and any
+  // newly added, not-yet-connected task) below the flow.
+  const subflowEntryTaskId = useMemo(
+    () =>
+      activeSubflow ? getSubflowEntryTaskId(activeSubflow.definition) : null,
+    [activeSubflow],
+  );
 
   const subflowOptions = useMemo(
     () => subflows.map((subflow) => ({ id: subflow.id, name: subflow.name })),
@@ -99,15 +109,20 @@ export function useTaskFlowModel({
   );
 
   const { effectiveRootId } = useMemo(
-    () => resolveRootSelection(rootTask, defaultTaskId, graphTasks),
-    [defaultTaskId, graphTasks, rootTask],
+    () =>
+      resolveRootSelection(
+        rootTask,
+        defaultTaskId,
+        graphTasks,
+        subflowEntryTaskId,
+      ),
+    [defaultTaskId, graphTasks, rootTask, subflowEntryTaskId],
   );
 
   // Lay out over every task, including hidden subflow members, so the main
   // flow keeps its shape and collapsed nodes land where their group starts.
   const layoutPositions = useMemo(
-    () =>
-      computePositions(activeSubflow ? graphTasks : tasks, effectiveRootId),
+    () => computePositions(activeSubflow ? graphTasks : tasks, effectiveRootId),
     [activeSubflow, effectiveRootId, graphTasks, tasks],
   );
 
@@ -123,11 +138,7 @@ export function useTaskFlowModel({
 
   const subflowPositionBySubflow = useMemo(
     () =>
-      buildSubflowPositionMap(
-        subflows,
-        entryTaskBySubflow,
-        layoutPositions,
-      ),
+      buildSubflowPositionMap(subflows, entryTaskBySubflow, layoutPositions),
     [entryTaskBySubflow, layoutPositions, subflows],
   );
 

@@ -3,7 +3,11 @@ import { db, todos } from "@repo/db";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { ToolInputError, type Tool, type ToolDefinition } from "../../model";
 import { loadCategoriesForTodo } from "../category/services/category";
-import { resolveTodoId, toToolTodo } from "./services/todo";
+import {
+  replaceTodoInToolState,
+  resolveTodoId,
+  toToolTodo,
+} from "./services/todo";
 
 const definition: ToolDefinition = {
   key: "mark_todo_done",
@@ -54,12 +58,16 @@ export const markTodoDoneTool: Tool = {
     }
 
     const categories = await loadCategoriesForTodo(updated.id);
+    const toolTodo = await toToolTodo(updated, { categories });
 
     return {
-      output: { todo: toToolTodo(updated, categories) },
+      output: { todo: toolTodo },
       summary: done
         ? `Marked todo "${updated.name}" as done`
         : `Marked todo "${updated.name}" as not done`,
+      // Keep the find_todo snapshot in sync so a following display_todo shows
+      // the new done state instead of the stale pre-mutation todo.
+      toolState: replaceTodoInToolState(context.toolState, toolTodo),
     };
   },
 };

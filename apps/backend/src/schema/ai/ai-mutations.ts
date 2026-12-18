@@ -7,6 +7,7 @@ import { setupQuestions } from "./ai-service";
 import { isValidDecisionPremise } from "./decision-premise";
 import { getOllamaClient, getOllamaKeepAlive } from "@repo/ai";
 import { requireUserId } from "../auth";
+import { syncResultBranchesForDecision } from "../task/task/task-result-branch-sync-db";
 
 function assertPremise(value: string): void {
   if (!isValidDecisionPremise(value)) {
@@ -164,7 +165,21 @@ builder.mutationType({
           .where(eq(decisions.id, id))
           .returning();
 
-        return updatedDecision[0];
+        const updated = updatedDecision[0];
+
+        // Keep every referencing decision task's result branches in step with
+        // the edited outputs. Unchanged definitions are a no-op.
+        if (updated) {
+          const outputsChanged =
+            updated.type !== decision.type ||
+            JSON.stringify(updated.options) !== JSON.stringify(decision.options);
+
+          if (outputsChanged) {
+            await syncResultBranchesForDecision(id);
+          }
+        }
+
+        return updated;
       },
     }),
 

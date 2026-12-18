@@ -1,14 +1,20 @@
 import type {
+  DecisionType,
   GetModelsQuery,
   GetTasksQuery,
 } from "@repo/queries/__generated__/graphql";
 import {
   NO_BRANCH_TASK,
   USE_USER_DEFAULT_MODEL,
+  type TaskDecisionFormValue,
   type TaskFormValues,
   type TaskResultFormValues,
   type UserDecisionOptionFormValues,
 } from "../task-form";
+
+/** Defaults the backend applies to auto-created result branches. */
+export const DEFAULT_PROBABILITY_THRESHOLD = 0.8;
+export const DEFAULT_CONFIDENCE_THRESHOLD = 0.5;
 
 export interface BranchTaskOption {
   id: number;
@@ -149,6 +155,117 @@ export function buildTaskResultVariables(
     resultTaskId: result.resultTaskId ?? null,
     option: result.option ?? null,
   };
+}
+
+const resultKey = (
+  result: Pick<TaskResultFormValues, "type" | "option">,
+): string =>
+  result.type === "choice"
+    ? `choice:${result.option?.trim() ?? ""}`
+    : result.type;
+
+interface DesiredResultBranch {
+  type: DecisionType;
+  option: string | null;
+  scoreThreshold: number | null;
+  probabilityThreshold: number | null;
+  confidenceThreshold: number | null;
+}
+
+/** The branches a decision should produce, using the backend's defaults. */
+function desiredResultBranches(
+  decision: Pick<TaskDecisionFormValue, "type" | "options">,
+): DesiredResultBranch[] {
+  switch (decision.type) {
+    case "choice": {
+      const seen = new Set<string>();
+      const branches: DesiredResultBranch[] = [];
+
+      for (const raw of decision.options) {
+        const option = raw?.trim();
+        if (!option || seen.has(option)) continue;
+        seen.add(option);
+        branches.push({
+          type: "choice",
+          option,
+          scoreThreshold: null,
+          probabilityThreshold: DEFAULT_PROBABILITY_THRESHOLD,
+          confidenceThreshold: DEFAULT_CONFIDENCE_THRESHOLD,
+        });
+      }
+
+      return branches;
+    }
+    case "score":
+      return [
+        {
+          type: "score",
+          option: null,
+          scoreThreshold: null,
+          probabilityThreshold: null,
+          confidenceThreshold: DEFAULT_CONFIDENCE_THRESHOLD,
+        },
+      ];
+    case "noul":
+      return [
+        {
+          type: "noul",
+          option: null,
+          scoreThreshold: null,
+          probabilityThreshold: DEFAULT_PROBABILITY_THRESHOLD,
+          confidenceThreshold: DEFAULT_CONFIDENCE_THRESHOLD,
+        },
+      ];
+  }
+}
+
+/**
+ * Mirrors a decision's outputs onto the form's result branches.
+ *
+ * Branches that still match (same type, and same option for choice decisions)
+ * keep their ids and customized thresholds; stale branches disappear and
+ * missing branches are added with the backend's defaults. This is the client
+ * counterpart of the server-side sync, so the builder reflects a newly
+ * selected decision before the task is saved.
+ */
+/** Whether two results describe the same decision output. */
+export function sameResultBranch(
+  a: Pick<TaskResultFormValues, "type" | "option">,
+  b: Pick<TaskResultFormValues, "type" | "option">,
+): boolean {
+  return resultKey(a) === resultKey(b);
+}
+
+export function mirrorResultsToDecision(
+  decision: Pick<TaskDecisionFormValue, "type" | "options"> | null,
+  current: TaskResultFormValues[],
+  taskId: number | null = current[0]?.taskId ?? null,
+): TaskResultFormValues[] {
+  if (!decision) return [];
+
+  const unmatched = [...current];
+
+  return desiredResultBranches(decision).map((branch) => {
+    const index = unmatched.findIndex(
+      (result) => resultKey(result) === resultKey(branch),
+    );
+
+    if (index >= 0) {
+      const [match] = unmatched.splice(index, 1);
+      if (match) return match;
+    }
+
+    return {
+      id: null,
+      type: branch.type,
+      taskId,
+      scoreThreshold: branch.scoreThreshold,
+      resultTaskId: null,
+      confidenceThreshold: branch.confidenceThreshold,
+      option: branch.option,
+      probabilityThreshold: branch.probabilityThreshold,
+    };
+  });
 }
 
 export function toBranchTaskOptions(

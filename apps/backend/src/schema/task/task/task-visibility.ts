@@ -7,9 +7,9 @@ type TaskVisibility = Pick<TaskRow, "isDraft" | "draftOwnerId">;
 
 /**
  * A task is visible to a user when it is a normal (non-draft) task, or when it
- * is an assisted draft owned by that user. Every read, run, wiring, transfer,
- * and endpoint path must apply this rule; drafts are otherwise a cross-user
- * data leak.
+ * is a draft owned by that user. Every read, run, wiring, transfer, and
+ * endpoint path must apply this rule; drafts are otherwise a cross-user data
+ * leak.
  */
 export function visibleTaskCondition(userId: number): SQL {
   return or(eq(tasks.isDraft, false), eq(tasks.draftOwnerId, userId))!;

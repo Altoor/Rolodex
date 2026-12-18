@@ -41,6 +41,20 @@ const categoryDeleteRefetchOptions = {
   awaitRefetchQueries: true,
 };
 
+/**
+ * Maps the form draft to the GraphQL argument names. A null assignee is left
+ * out so create keeps the caller and update keeps the current assignee.
+ */
+function todoVariables(draft: TodoDraft) {
+  return {
+    name: draft.name,
+    description: draft.description,
+    doByDate: draft.doByDate,
+    categories: draft.categories,
+    actor_id: draft.actorId ?? undefined,
+  };
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
@@ -135,7 +149,7 @@ export function useTodoActions({
 
     try {
       const { data, error: mutationError } = await createMutation({
-        variables: draft,
+        variables: todoVariables(draft),
       });
       if (mutationError) throw mutationError;
 
@@ -176,7 +190,7 @@ export function useTodoActions({
 
     return run(id, async () => {
       const { data, error: mutationError } = await updateMutation({
-        variables: { id, ...draft },
+        variables: { id, ...todoVariables(draft) },
       });
       if (mutationError) throw mutationError;
 

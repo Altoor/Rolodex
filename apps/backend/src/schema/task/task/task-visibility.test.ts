@@ -11,7 +11,7 @@ describe("isTaskVisible", () => {
     expect(isTaskVisible(shared, 7)).toBe(true);
   });
 
-  it("keeps assisted drafts private to their owner", () => {
+  it("keeps draft tasks private to their owner", () => {
     expect(isTaskVisible(ownDraft, 7)).toBe(true);
     expect(isTaskVisible(foreignDraft, 7)).toBe(false);
   });

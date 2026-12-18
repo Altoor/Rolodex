@@ -83,6 +83,55 @@ Models do not know the actual current date, so relative wording such as
 The injected block includes the ISO timestamp, weekday, zone and a reminder to
 resolve relative dates against it.
 
+## Known users and assigning todos
+
+To let a model assign work to another account, set `includeUsers: true`. The
+prompt receives a delimited directory of every account as `id: display name`,
+plus a line naming the caller, for example `You are Alice, id 1.` Emails, admin
+flags, and password material are never included. The option is opt-in and
+combines with `includeCurrentTime`.
+
+```json
+{
+  "prompt": "Assign the following request to the right person:\n\n{{state}}",
+  "includeUsers": true,
+  "fields": {
+    "name": { "type": "string" },
+    "actorId": {
+      "type": "number",
+      "description": "Id of the assigned user from the known-users directory."
+    }
+  }
+}
+```
+
+Then pass the id to `create_todo`:
+
+```json
+{
+  "name": "{{name}}",
+  "actorId": "{{actorId}}"
+}
+```
+
+`create_todo` always makes the caller the author; only the assignee changes.
+`actorName` is an alternative when the model returns a name:
+
+```json
+{ "name": "{{name}}", "actorName": "{{actorName}}" }
+```
+
+Names are matched case-insensitively after trimming. An unknown or ambiguous
+name fails with a clear error instead of silently assigning the caller, so
+prefer `actorId` when display names repeat. `update_todo` accepts the same
+`actorId`/`actorName` inputs for reassignment, and only the author may use them.
+The returned todo includes both `actorId` and `actorName`.
+
+The prompt directory is capped at 100 accounts and notes when more exist; actor
+resolution still checks every account. If installations grow well beyond that,
+a dedicated `find_user` tool is the intended follow-up rather than expanding
+the prompt block.
+
 ## Tool config templates
 
 Every tool config string supports `{{path}}` placeholders that resolve against

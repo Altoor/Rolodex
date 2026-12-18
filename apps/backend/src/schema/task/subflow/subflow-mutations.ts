@@ -37,10 +37,10 @@ builder.mutationType({
           outputMappings: args.outputMappings ?? undefined,
           maxDepth: args.maxDepth ?? undefined,
         };
-        // Mirror the update path: a definition whose links point at ids that
-        // are not members would import a broken template.
+        // Mirror the update path: malformed definitions would import a broken
+        // template.
         const warnings = validateSubflowDefinition(input.definition);
-        if (warnings.some((w) => w.includes("unknown task id"))) {
+        if (warnings.length > 0) {
           throw new GraphQLError(warnings.join("\n"), {
             extensions: { code: "BAD_USER_INPUT" },
           });
@@ -74,7 +74,7 @@ builder.mutationType({
         // Validate definition if provided
         if (input.definition != null) {
           const warnings = validateSubflowDefinition(input.definition);
-          if (warnings.some((w) => w.includes("unknown task id"))) {
+          if (warnings.length > 0) {
             throw new GraphQLError(warnings.join("\n"), {
               extensions: { code: "BAD_USER_INPUT" },
             });
