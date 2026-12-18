@@ -353,6 +353,137 @@ export async function fileSearchScopeCondition(
   );
 }
 
+/**
+ * Read-only lock rules.
+ *
+ * `isReadOnly` locks entries for non-owners. The flag is independent of
+ * `isPrivate` and applies to both files and folders.
+ *
+ * When a folder is read-only, its entire subtree is locked for any viewer who
+ * is not the folder owner — the nearest read-only ancestor governs, mirroring
+ * the privacy inheritance model.  Admins have no override (consistent with
+ * the existing privacy behaviour).
+ */
+
+/**
+ * Finds the read-only lock nearest to `relativePath` (including the path
+ * itself).  Returns `null` when no read-only ancestor exists.
+ */
+function findNearestReadOnlyLock(
+  relativePath: string,
+  rows: readonly {
+    relativePath: string;
+    ownerId: number | null;
+    isReadOnly: boolean;
+    deletedAt: Date | null;
+  }[],
+): { relativePath: string; ownerId: number | null } | null {
+  let nearest: { relativePath: string; ownerId: number | null } | null = null;
+
+  for (const row of rows) {
+    if (!row.isReadOnly || row.deletedAt !== null) continue;
+
+    const isSelf = relativePath === row.relativePath;
+    const isDescendant = relativePath.startsWith(`${row.relativePath}/`);
+    if (!isSelf && !isDescendant) continue;
+
+    if (
+      nearest === null ||
+      row.relativePath.length > nearest.relativePath.length
+    ) {
+      nearest = { relativePath: row.relativePath, ownerId: row.ownerId ?? null };
+    }
+  }
+
+  return nearest;
+}
+
+/**
+ * Checks whether a path is locked by `isReadOnly` for a viewer who is not the
+ * owner of that lock.  Returns the path of the nearest read-only ancestor
+ * (including the path itself) when the viewer may *see* the entry but not
+ * modify it.
+ *
+ * The result is `null` when:
+ *  - the entry is not covered by any read-only lock, or
+ *  - the viewer *owns* the nearest read-only ancestor (owner always bypasses), or
+ *  - the nearest read-only ancestor has no owner (null-owner locks do not
+ *    block writes; only explicit owners trigger the lock).
+ *
+ * The nearest ancestor governs, like privacy.
+ */
+export function nearestReadOnlyAncestor(
+  relativePath: string,
+  rows: readonly {
+    relativePath: string;
+    ownerId: number | null;
+    isReadOnly: boolean;
+    deletedAt: Date | null;
+  }[],
+  viewerId: number,
+): { relativePath: string; ownerId: number | null } | null {
+  const nearest = findNearestReadOnlyLock(relativePath, rows);
+  if (!nearest) return null;
+
+  // Null-owner locks do not block anyone; only explicit owners trigger the
+  // lock, consistent with the `ownerId` semantics for private entries.
+  if (nearest.ownerId === null) return null;
+  // Owner always bypasses their own lock.
+  if (nearest.ownerId === viewerId) return null;
+
+  return nearest;
+}
+
+/**
+ * True when the viewer may write (update, delete, move, create child) at
+ * `relativePath`.
+ *
+ * Write is denied when a non-owner viewer hits an `isReadOnly` barrier on the
+ * entry itself or any ancestor folder.  The nearest read-only ancestor governs,
+ * exactly like the privacy inheritance model.  Admins have no override
+ * (matching privacy behaviour).
+ */
+export function canWriteFileEntry(
+  relativePath: string,
+  rows: readonly {
+    relativePath: string;
+    ownerId: number | null;
+    isReadOnly: boolean;
+    deletedAt: Date | null;
+  }[],
+  viewerId: number,
+): boolean {
+  const lock = nearestReadOnlyAncestor(relativePath, rows, viewerId);
+  return lock === null;
+}
+
+/**
+ * Loads read-only locks needed for write-checking.
+ */
+export async function loadReadOnlyLocks(): Promise<
+  {
+    relativePath: string;
+    ownerId: number | null;
+    isReadOnly: boolean;
+    deletedAt: Date | null;
+  }[]
+> {
+  return db
+    .select({
+      relativePath: fileEntries.relativePath,
+      ownerId: fileEntries.ownerId,
+      isReadOnly: fileEntries.isReadOnly,
+      deletedAt: fileEntries.deletedAt,
+    })
+    .from(fileEntries)
+    .where(
+      and(
+        eq(fileEntries.isReadOnly, true),
+        isNull(fileEntries.deletedAt),
+      ),
+    );
+}
+
 function countScanChanges(entries: ScanEntry[]): ScanCounts {
   const counts: ScanCounts = {
     added: 0,

@@ -51,6 +51,7 @@ export const fileEntries = pgTable(
       onDelete: "set null",
     }),
     isPrivate: boolean("isPrivate").notNull().default(false),
+    isReadOnly: boolean("isReadOnly").notNull().default(false),
     fileType: fileType("fileType"),
     mimeType: text("mimeType"),
     size: bigint("size", { mode: "number" }),

@@ -1,3 +1,4 @@
+import type { FileEntryRow } from "@repo/tools/tools/file/services/entry";
 import { builder } from "../builder";
 import { viewerRootFolderId } from "./viewer-root";
 
@@ -24,6 +25,12 @@ export const FileEntry = builder.drizzleObject("fileEntries", {
     private: t.field({
       type: "Boolean",
       resolve: (parent) => parent.isPrivate,
+    }),
+    readOnly: t.field({
+      type: "Boolean",
+      description:
+        "True when this entry is locked; only its owner may modify it.",
+      resolve: (parent) => parent.isReadOnly,
     }),
     root: t.field({
       type: "Boolean",
@@ -68,6 +75,53 @@ export const FileEntry = builder.drizzleObject("fileEntries", {
     }),
   }),
 });
+
+export interface MoveFileFailurePayload {
+  id: number;
+  path: string;
+  message: string;
+}
+
+export const MoveFileFailure = builder
+  .objectRef<MoveFileFailurePayload>("MoveFileFailure")
+  .implement({
+    fields: (t) => ({
+      id: t.exposeInt("id"),
+      path: t.exposeString("path"),
+      message: t.exposeString("message"),
+    }),
+  });
+
+export interface MoveFileEntriesPayload {
+  destination: FileEntryRow | null;
+  moved: FileEntryRow[];
+  unchanged: FileEntryRow[];
+  failed: MoveFileFailurePayload[];
+}
+
+export const MoveFileEntriesResult = builder
+  .objectRef<MoveFileEntriesPayload>("MoveFileEntriesResult")
+  .implement({
+    fields: (t) => ({
+      destination: t.field({
+        type: FileEntry,
+        nullable: true,
+        resolve: (parent) => parent.destination,
+      }),
+      moved: t.field({
+        type: [FileEntry],
+        resolve: (parent) => parent.moved,
+      }),
+      unchanged: t.field({
+        type: [FileEntry],
+        resolve: (parent) => parent.unchanged,
+      }),
+      failed: t.field({
+        type: [MoveFileFailure],
+        resolve: (parent) => parent.failed,
+      }),
+    }),
+  });
 
 export interface FileViewTokenPayload {
   url: string;

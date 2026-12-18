@@ -14,14 +14,14 @@ import {
 import type { FileEntry } from "./types";
 
 interface DeleteEntryDialogProps {
-  entry: FileEntry | null;
+  entries: readonly FileEntry[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: () => Promise<void>;
 }
 
 export function DeleteEntryDialog({
-  entry,
+  entries,
   open,
   onOpenChange,
   onDelete,
@@ -29,9 +29,12 @@ export function DeleteEntryDialog({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  if (!entry) return null;
+  if (entries.length === 0) return null;
 
-  const isFolder = entry.kind === "folder";
+  const count = entries.length;
+  const single = count === 1 ? entries[0] : null;
+  const isFolder = single?.kind === "folder";
+  const includesFolder = entries.some((entry) => entry.kind === "folder");
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -51,11 +54,21 @@ export function DeleteEntryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete {isFolder ? "folder" : "file"}?</DialogTitle>
+          <DialogTitle>
+            {single
+              ? `Delete ${isFolder ? "folder" : "file"}?`
+              : `Delete ${count} entries?`}
+          </DialogTitle>
           <DialogDescription>
-            {isFolder
-              ? `This permanently deletes "${entry.name}" and everything inside it. This cannot be undone.`
-              : `This permanently deletes "${entry.name}". This cannot be undone.`}
+            {single
+              ? isFolder
+                ? `This permanently deletes "${single.name}" and everything inside it. This cannot be undone.`
+                : `This permanently deletes "${single.name}". This cannot be undone.`
+              : `This permanently deletes the ${count} selected entries${
+                  includesFolder
+                    ? " and everything inside the selected folders"
+                    : ""
+                }. This cannot be undone.`}
           </DialogDescription>
         </DialogHeader>
 
