@@ -1,6 +1,12 @@
 "use client";
 
-import { Card, CardContent } from "#components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "#components/ui/card";
 import { FormProvider, useForm } from "react-hook-form";
 import { useMutation } from "@apollo/client/react";
 import { TEST_TOOL } from "@repo/queries/tools/tool-mutations";
@@ -10,15 +16,15 @@ import {
   ToolTestInputError,
   type ToolTestInputs,
 } from "./tool-test-service";
-import ToolCardHeader from "./components/toolCardHeader";
 import ToolTestForm from "./components/toolTestForm";
 import ToolTestResult from "./components/toolTestResult";
 
-interface ToolCardProps {
+interface ToolTestPanelProps {
   tool: ToolView;
 }
 
-export default function ToolCard({ tool }: ToolCardProps) {
+/** Runs a tool with a hand-written state and shows the mutation result. */
+export default function ToolTestPanel({ tool }: ToolTestPanelProps) {
   const [testTool, { data, error, loading }] = useMutation(TEST_TOOL);
 
   const methods = useForm<ToolTestInputs>({
@@ -51,7 +57,13 @@ export default function ToolCard({ tool }: ToolCardProps) {
 
   return (
     <Card>
-      <ToolCardHeader tool={tool} />
+      <CardHeader>
+        <CardTitle>Test tool</CardTitle>
+        <CardDescription>
+          Run this tool against a state. Tools can create, update, or delete
+          real data.
+        </CardDescription>
+      </CardHeader>
 
       <CardContent className="flex flex-col gap-4">
         <FormProvider {...methods}>

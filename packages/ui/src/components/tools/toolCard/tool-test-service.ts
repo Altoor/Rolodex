@@ -2,6 +2,10 @@ import type { GetToolsQuery } from "@repo/queries/__generated__/graphql";
 
 export type ToolView = NonNullable<GetToolsQuery["tools"]>[number];
 
+/** Stable identifier used for list keys, selection, and the `?tool=` deep link. */
+export const toolIdentity = (tool: ToolView): string =>
+  tool.key ?? tool.name ?? "";
+
 export type ToolTestInputs = {
   state: string;
   toolConfig: string;
@@ -69,10 +73,7 @@ export const parseToolState = (value: string): unknown[] => {
 };
 
 /** Builds the testTool mutation variables from the form values. */
-export function buildTestToolVariables(
-  tool: ToolView,
-  inputs: ToolTestInputs,
-) {
+export function buildTestToolVariables(tool: ToolView, inputs: ToolTestInputs) {
   if (!tool.key) {
     throw new ToolTestInputError("root", "Tool has no key");
   }
