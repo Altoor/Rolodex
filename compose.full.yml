@@ -32,12 +32,20 @@ services:
       - /usr/lib/wsl/lib:/usr/lib/wsl/lib
     environment:
       # One slot at 16k context keeps vision/OCR models around 3-4 GB instead
-      # of ~11 GB. Allow up to four models because a run can use generation,
-      # decision, vision, and OCR at the same time.
-      OLLAMA_MAX_LOADED_MODELS: 4
-      OLLAMA_KEEP_ALIVE: 30m
+      # of ~11 GB. Keep at most two models resident: a 26B model plus one
+      # helper fits in 31 GB of RAM, more pushes the big model into swap.
+      OLLAMA_MAX_LOADED_MODELS: 2
+      # Keep the model an hour past the last request: long enough that short
+      # breaks keep the prompt cache, short enough to release idle RAM.
+      OLLAMA_KEEP_ALIVE: 1h
       OLLAMA_NUM_PARALLEL: 1
       OLLAMA_CONTEXT_LENGTH: 16384
+      # Long-context prompt processing is bound by attention memory traffic.
+      # Flash attention plus an 8-bit KV cache cuts that roughly in half.
+      OLLAMA_FLASH_ATTENTION: 1
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      # CPU-only prefill of a 26B model can exceed the 5 min default.
+      OLLAMA_LOAD_TIMEOUT: 15m
       LD_LIBRARY_PATH: /usr/lib/wsl/lib
     devices:
       - /dev/dxg:/dev/dxg
