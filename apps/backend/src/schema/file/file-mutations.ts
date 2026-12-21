@@ -1,9 +1,10 @@
 import { builder } from "../builder";
 import { requireUserId } from "../auth";
-import { FileEntry, FileEntryKind } from "./file";
+import { FileEntry, FileEntryKind, MoveFileEntriesResult } from "./file";
 import {
   createFileEntryForApi,
   deleteFileEntryForApi,
+  moveFileEntriesForApi,
   updateFileEntryForApi,
   writeFileTextForApi,
 } from "./file-entry-write-service";
@@ -21,6 +22,7 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         content: t.arg.string({ required: false }),
         private: t.arg.boolean({ required: false }),
+        readOnly: t.arg.boolean({ required: false }),
         root: t.arg.boolean({ required: false }),
       },
       resolve: (_root, args, ctx) => {
@@ -32,6 +34,7 @@ builder.mutationType({
           description: args.description,
           content: args.content,
           private: args.private,
+          readOnly: args.readOnly,
           root: args.root,
           userId,
         });
@@ -46,6 +49,7 @@ builder.mutationType({
         description: t.arg.string({ required: false }),
         parentId: t.arg.int({ required: false }),
         private: t.arg.boolean({ required: false }),
+        readOnly: t.arg.boolean({ required: false }),
         root: t.arg.boolean({ required: false }),
       },
       resolve: (_root, args, ctx) => {
@@ -58,10 +62,24 @@ builder.mutationType({
           parentIdProvided: "parentId" in args,
           private: args.private,
           privateProvided: "private" in args,
+          readOnly: args.readOnly,
+          readOnlyProvided: "readOnly" in args,
           root: args.root,
           rootProvided: "root" in args,
           userId,
         });
+      },
+    }),
+
+    moveFileEntries: t.field({
+      type: MoveFileEntriesResult,
+      args: {
+        ids: t.arg.intList({ required: true }),
+        parentId: t.arg.int({ required: false }),
+      },
+      resolve: (_root, { ids, parentId }, ctx) => {
+        const userId = requireUserId(ctx);
+        return moveFileEntriesForApi({ ids, parentId, userId });
       },
     }),
 

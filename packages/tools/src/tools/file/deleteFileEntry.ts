@@ -2,8 +2,8 @@ import type { Tool, ToolDefinition } from "../../model";
 import { ToolInputError } from "../../model";
 import { mergeToolInput, readBoolean } from "../../utils";
 import { asToolInputError } from "./services/errors";
+import { canWriteFileEntry, loadReadOnlyLocks, subtreeHasForeignPrivateEntries } from "./services/access";
 import { softDeleteFileEntryTree, type FileEntryRow } from "./services/entry";
-import { subtreeHasForeignPrivateEntries } from "./services/access";
 import { resolveFileEntryRow } from "./services/search";
 import { deleteEntry, listDirectory, pathExists } from "./services/storage";
 
@@ -48,6 +48,14 @@ export const deleteFileEntryTool: Tool = {
       const input = mergeToolInput(context);
       const recursive = readBoolean(input, "recursive") ?? false;
       const row = await resolveFileEntryRow(context);
+
+      // Check both the entry and its ancestors.
+      const locks = await loadReadOnlyLocks();
+      if (!canWriteFileEntry(row.relativePath, locks, context.userId)) {
+        throw new ToolInputError(
+          `"${row.relativePath}" is read-only; only its owner can change it`,
+        );
+      }
 
       if (
         await subtreeHasForeignPrivateEntries(row.relativePath, context.userId)

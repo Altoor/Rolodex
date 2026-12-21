@@ -3,6 +3,7 @@
 import { AuthGate } from "../components/auth/auth-gate";
 import { CreateEntryDialog } from "../components/files/create-entry-dialog";
 import { DeleteEntryDialog } from "../components/files/delete-entry-dialog";
+import { FileMoveDialog } from "../components/files/file-move-dialog";
 import { FilePreviewCard } from "../components/files/file-preview-card";
 import { FileTaskRunner } from "../components/files/file-task-runner";
 import { FileTreeCard } from "../components/files/file-tree-card";
@@ -26,7 +27,7 @@ function FilesPageContent() {
     <PageContainer>
       <PageHeader
         title="Files"
-        description="Browse, edit, create, and upload files in the shared tree."
+        description="Browse, select, edit, create, move, and upload files in the shared tree. Shift+click selects a range."
       />
 
       {files.liveNotice ? (
@@ -61,7 +62,7 @@ function FilesPageContent() {
           tree={files.tree}
           entryCount={files.entries.length}
           loading={files.loadingEntries}
-          selectedId={files.selectedEntry?.id ?? null}
+          selectedIds={files.selectedIds}
           expandedIds={files.expandedIds}
           dragOverId={files.dragOverId}
           rootDragOver={files.rootDragOver}
@@ -69,7 +70,10 @@ function FilesPageContent() {
           refreshing={files.refreshing}
           onSelect={files.handleSelect}
           onToggle={files.handleToggle}
-          onDropFiles={files.handleDropFiles}
+          onDrop={files.handleDrop}
+          onInvalidDrop={files.handleInvalidDrop}
+          onDragStartEntry={files.handleDragStartEntry}
+          onDragEnd={files.handleDragEnd}
           onDragOverFolder={(id) => {
             files.setDragOverId(id);
             files.setRootDragOver(false);
@@ -82,10 +86,6 @@ function FilesPageContent() {
             files.setDragOverId(null);
           }}
           onRootDragLeave={() => files.setRootDragOver(false)}
-          onRootDrop={(dataTransfer) => {
-            files.setRootDragOver(false);
-            files.handleDropFiles(dataTransfer, null);
-          }}
           onCreateFolder={() => files.setCreateKind("folder")}
           onCreateFile={() => files.setCreateKind("file")}
           onUpload={(uploaded) => {
@@ -98,14 +98,19 @@ function FilesPageContent() {
 
         <FilePreviewCard
           entry={files.selectedEntry}
+          selectedEntries={files.selectedEntries}
+          lockedEntries={files.lockedSelection}
           ancestors={files.ancestors}
           entryCount={files.entries.length}
           loading={files.loadingEntries}
+          moving={files.moving}
           editingMetadata={files.editingMetadata}
           onSelectFolder={files.handleBreadcrumbFolder}
           onEdit={files.startEditingMetadata}
           onCancelEdit={files.cancelEditingMetadata}
           onDelete={() => files.setDeleteOpen(true)}
+          onMove={() => files.setMoveOpen(true)}
+          onClearSelection={files.clearSelection}
           onSaveMetadata={files.handleMetadataSave}
           onSaveText={files.handleSaveText}
           onDirtyChange={files.handlePreviewDirtyChange}
@@ -116,9 +121,7 @@ function FilesPageContent() {
         parentId={files.targetFolderId}
         parentLabel={files.targetFolderLabel}
         folderIds={
-          files.selectedEntry?.kind === "folder"
-            ? [files.selectedEntry.id]
-            : []
+          files.selectedEntry?.kind === "folder" ? [files.selectedEntry.id] : []
         }
         onUploaded={files.handleRunnerUploaded}
       />
@@ -136,9 +139,19 @@ function FilesPageContent() {
         }
       />
 
+      <FileMoveDialog
+        key={`move-${files.moveOpen ? "open" : "closed"}`}
+        open={files.moveOpen}
+        onOpenChange={files.setMoveOpen}
+        selectedEntries={files.selectedEntries}
+        folders={files.moveFolderOptions}
+        defaultDestinationId={files.moveDefaultDestinationId}
+        onMove={files.handleMoveSelected}
+      />
+
       <DeleteEntryDialog
         key={`delete-${files.deleteOpen ? "open" : "closed"}`}
-        entry={files.selectedEntry ?? null}
+        entries={files.deleteTargets}
         open={files.deleteOpen}
         onOpenChange={files.setDeleteOpen}
         onDelete={files.handleDelete}
