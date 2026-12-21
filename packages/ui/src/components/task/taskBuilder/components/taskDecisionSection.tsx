@@ -6,12 +6,15 @@ interface TaskDecisionSectionProps {
   type: TaskType;
   selectedDecisionId: number | undefined;
   onSelectDecision: (id: number | undefined) => void;
+  /** Called after the selected decision's definition is saved. */
+  onDecisionUpdated?: () => void;
 }
 
 const TaskDecisionSection = ({
   type,
   selectedDecisionId,
   onSelectDecision,
+  onDecisionUpdated,
 }: TaskDecisionSectionProps) => {
   if (type !== "decision") return null;
 
@@ -26,6 +29,7 @@ const TaskDecisionSection = ({
       <DecisionBuilder
         selectedDecisionId={selectedDecisionId}
         onCreated={onSelectDecision}
+        onUpdated={onDecisionUpdated}
       />
     </>
   );

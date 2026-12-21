@@ -20,12 +20,7 @@ const TaskCard = ({
   save,
   saving = false,
   canEditResults,
-  onAddResult,
-  onSaveResult,
-  onDeleteResult,
   pathSuggestions,
-  onAssist,
-  assistOpen = false,
 }: TaskCardProps) => {
   const { control, setValue } = useFormContext<TaskFormValues>();
   const type = useWatch({ control, name: "type" });
@@ -55,8 +50,6 @@ const TaskCard = ({
         save={save}
         saving={saving}
         tools={tools}
-        onAssist={onAssist}
-        assistOpen={assistOpen}
       />
 
       <CardContent className="flex flex-col gap-5">
@@ -133,9 +126,6 @@ const TaskCard = ({
               resultFields={resultFields}
               options={decision?.options ?? []}
               canEditResults={canEditResults}
-              onAddResult={onAddResult}
-              onSaveResult={onSaveResult}
-              onDeleteResult={onDeleteResult}
             />
           </>
         ) : null}

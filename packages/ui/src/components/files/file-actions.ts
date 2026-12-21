@@ -5,6 +5,7 @@ import type { FileEntryFieldsFragment } from "@repo/queries/__generated__/graphq
 import {
   CREATE_FILE_ENTRY,
   DELETE_FILE_ENTRY,
+  MOVE_FILE_ENTRIES,
   UPDATE_FILE_ENTRY,
   WRITE_FILE_TEXT,
 } from "@repo/queries/files/file-mutations";
@@ -29,6 +30,19 @@ export interface UpdateEntryOptions {
   private?: boolean;
   readOnly?: boolean;
   root?: boolean;
+}
+
+export interface MoveEntryFailure {
+  id: number;
+  path: string;
+  message: string;
+}
+
+export interface MoveEntriesResult {
+  destination: FileEntry | null;
+  moved: FileEntry[];
+  unchanged: FileEntry[];
+  failed: MoveEntryFailure[];
 }
 
 interface UploadResponse {
@@ -129,6 +143,7 @@ export function useFileActions() {
   const [createEntryMutation] = useMutation(CREATE_FILE_ENTRY);
   const [updateEntryMutation] = useMutation(UPDATE_FILE_ENTRY);
   const [deleteEntryMutation] = useMutation(DELETE_FILE_ENTRY);
+  const [moveEntriesMutation] = useMutation(MOVE_FILE_ENTRIES);
   const [writeTextMutation] = useMutation(WRITE_FILE_TEXT);
 
   const createEntry = async (
@@ -167,6 +182,45 @@ export function useFileActions() {
     return requireEntry(result.data?.updateFileEntry);
   };
 
+  const moveEntries = async (
+    ids: number[],
+    parentId: number | null,
+  ): Promise<MoveEntriesResult> => {
+    const result = await moveEntriesMutation({
+      variables: { ids, parentId },
+    });
+    const payload = result.data?.moveFileEntries;
+
+    if (!payload) {
+      throw new Error("The server did not return a move result.");
+    }
+
+    return {
+      destination: payload.destination
+        ? toFileEntry(payload.destination)
+        : null,
+      moved: (payload.moved ?? []).flatMap((fragment) => {
+        const entry = toFileEntry(fragment);
+        return entry ? [entry] : [];
+      }),
+      unchanged: (payload.unchanged ?? []).flatMap((fragment) => {
+        const entry = toFileEntry(fragment);
+        return entry ? [entry] : [];
+      }),
+      failed: (payload.failed ?? []).flatMap((failure) =>
+        failure.id === null
+          ? []
+          : [
+              {
+                id: failure.id,
+                path: failure.path ?? String(failure.id),
+                message: failure.message ?? "Move failed.",
+              },
+            ],
+      ),
+    };
+  };
+
   const deleteEntry = async (id: number, recursive = false) => {
     const result = await deleteEntryMutation({
       variables: { id, recursive },
@@ -188,6 +242,7 @@ export function useFileActions() {
       createEntry("folder", options),
     createFile: (options: CreateEntryOptions) => createEntry("file", options),
     updateEntry,
+    moveEntries,
     deleteEntry,
     saveText,
     uploadFiles: (files: File[], parentId: number | null) =>

@@ -25,10 +25,5 @@ export interface TaskCardProps {
   save: () => void;
   saving?: boolean;
   canEditResults: boolean;
-  onAddResult: () => void;
-  onSaveResult: (index: number) => void;
-  onDeleteResult: (index: number) => void;
   pathSuggestions: ToolStatePathSuggestion[];
-  onAssist?: () => void;
-  assistOpen?: boolean;
 }

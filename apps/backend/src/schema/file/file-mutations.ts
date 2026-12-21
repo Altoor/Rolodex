@@ -1,9 +1,10 @@
 import { builder } from "../builder";
 import { requireUserId } from "../auth";
-import { FileEntry, FileEntryKind } from "./file";
+import { FileEntry, FileEntryKind, MoveFileEntriesResult } from "./file";
 import {
   createFileEntryForApi,
   deleteFileEntryForApi,
+  moveFileEntriesForApi,
   updateFileEntryForApi,
   writeFileTextForApi,
 } from "./file-entry-write-service";
@@ -67,6 +68,18 @@ builder.mutationType({
           rootProvided: "root" in args,
           userId,
         });
+      },
+    }),
+
+    moveFileEntries: t.field({
+      type: MoveFileEntriesResult,
+      args: {
+        ids: t.arg.intList({ required: true }),
+        parentId: t.arg.int({ required: false }),
+      },
+      resolve: (_root, { ids, parentId }, ctx) => {
+        const userId = requireUserId(ctx);
+        return moveFileEntriesForApi({ ids, parentId, userId });
       },
     }),
 

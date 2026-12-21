@@ -18,7 +18,9 @@ export function PromptFieldsHint() {
       <code className="font-mono">includeCurrentTime</code> to give the model
       the current date, optionally with an IANA{" "}
       <code className="font-mono">timeZone</code> such as{" "}
-      <code className="font-mono">Europe/Copenhagen</code>.{" "}
+      <code className="font-mono">Europe/Copenhagen</code>. Set{" "}
+      <code className="font-mono">includeUsers</code> to expose known users as
+      ids and display names (never emails) so the model can assign work by name.{" "}
       {fieldNames.length > 0 ? (
         <>
           <code className="font-mono">fields</code> publishes these downstream

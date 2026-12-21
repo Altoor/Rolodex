@@ -61,6 +61,32 @@ export function stableStringify(value: unknown): string {
 }
 
 /**
+ * Portable `key`/`slot` metadata is not user-editable content. Ignoring it in
+ * the hash means adding stable file keys does not make every seeded copy look
+ * customized or force a spurious version bump.
+ */
+function stripPortableMetadata(definition: unknown): unknown {
+  if (definition == null || typeof definition !== "object") return definition;
+  const source = definition as Record<string, unknown>;
+  const result: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(source)) {
+    if ((field === "tasks" || field === "decisions") && Array.isArray(value)) {
+      result[field] = value.map((entry) => {
+        if (entry == null || typeof entry !== "object") return entry;
+        const { key: _key, slot: _slot, ...rest } = entry as Record<
+          string,
+          unknown
+        >;
+        return rest;
+      });
+    } else {
+      result[field] = value;
+    }
+  }
+  return result;
+}
+
+/**
  * A flow's identity (`key`) is tracked through `sourceKey`, not through the
  * content hash: resetting a copy must never change its local key. Everything
  * else that a user can edit is covered.
@@ -70,7 +96,7 @@ export function hashableContent(
 ): Omit<FlowContent, "key"> {
   return {
     name: content.name,
-    definition: content.definition,
+    definition: stripPortableMetadata(content.definition),
     inputMappings: content.inputMappings,
     outputMappings: content.outputMappings,
     maxDepth: content.maxDepth,
@@ -348,6 +374,17 @@ export function seededDecisionId(subflowId: number, index: number): number {
   return -(subflowId * 100_000 + 50_000 + index + 1);
 }
 
+/**
+ * Decision slots are 1-based so a file that only changes order can still keep
+ * ids stable when each decision records its slot.
+ */
+export function seededDecisionIdForSlot(
+  subflowId: number,
+  slot: number,
+): number {
+  return -(subflowId * 100_000 + 50_000 + slot);
+}
+
 function remapId(value: unknown, idMap: Map<number, number>): unknown {
   if (typeof value !== "number") return value;
   return idMap.get(value) ?? null;
@@ -412,9 +449,14 @@ export function materializeStandardDefinition(
     : [];
   decisions.forEach((decision, index) => {
     if (typeof decision.id === "number") {
-      const nextId = seededDecisionId(subflowId, index);
+      const slot =
+        typeof decision.slot === "number" && decision.slot > 0
+          ? decision.slot
+          : index + 1;
+      const nextId = seededDecisionIdForSlot(subflowId, slot);
       decisionMap.set(decision.id, nextId);
       decision.id = nextId;
+      decision.slot = slot;
     }
   });
 

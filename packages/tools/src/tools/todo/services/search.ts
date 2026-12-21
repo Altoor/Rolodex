@@ -98,12 +98,14 @@ function categoryMatch(categoryIds: readonly number[]) {
 async function listUserTodos(
   userId: number,
   includeArchived: boolean,
+  includeDone: boolean,
   categoryIds?: readonly number[],
 ): Promise<TodoRow[]> {
   return db.query.todos.findMany({
     where: {
       OR: [{ authorId: userId }, { actorId: userId }],
       ...(includeArchived ? {} : { archivedAt: { isNull: true } }),
+      ...(includeDone ? { done: true } : { done: false }),
       ...(categoryIds && categoryIds.length > 0
         ? { categories: { id: { in: [...categoryIds] } } }
         : {}),
@@ -220,11 +222,14 @@ async function loadUserTodo(userId: number, id: number): Promise<TodoRow> {
  */
 export async function findTodoMatches(
   context: ToolRunContext,
-  options: { includeArchived?: boolean } = {},
+  options: { includeArchived?: boolean; includeDone?: boolean } = {},
 ): Promise<TodoMatches> {
   const input = mergeToolInput(context);
   const includeArchived =
     options.includeArchived ?? readBoolean(input, "includeArchived") ?? false;
+
+  const includeDone =
+    options.includeDone ?? readBoolean(input, "includeDone") ?? false;
 
   const categoryFilterIds = await readCategoryIds(context.userId, input);
 
@@ -329,6 +334,7 @@ export async function findTodoMatches(
           ownership,
           isNotNull(todos.descriptionEmbedding),
           includeArchived ? undefined : isNull(todos.archivedAt),
+          includeDone ? undefined : eq(todos.done, false),
           categoryFilterIds && categoryFilterIds.length > 0
             ? categoryMatch(categoryFilterIds)
             : undefined,
@@ -373,6 +379,7 @@ export async function findTodoMatches(
         and(
           ownership,
           includeArchived ? undefined : isNull(todos.archivedAt),
+          includeDone ? undefined : eq(todos.done, false),
           categoryFilterIds && categoryFilterIds.length > 0
             ? categoryMatch(categoryFilterIds)
             : undefined,
@@ -401,6 +408,7 @@ export async function findTodoMatches(
     const userTodos = await listUserTodos(
       context.userId,
       includeArchived,
+      includeDone,
       categoryFilterIds,
     );
     if (userTodos.length === 0) {

@@ -35,6 +35,38 @@ export interface WriteTextOptions {
   createParent?: boolean;
 }
 
+/**
+ * Translates raw errno failures (missing file, permissions, full disk) into a
+ * `FilesystemError` so the GraphQL layer can show an actionable message.
+ * Without this the sanitiser collapses them into "File operation failed",
+ * which hides the fact that an entry's bytes are gone from `FILES_ROOT`.
+ */
+function toFilesystemError(
+  err: unknown,
+  relativePath: string,
+  action: string,
+): unknown {
+  if (err instanceof FilesystemError) return err;
+
+  switch ((err as NodeJS.ErrnoException | undefined)?.code) {
+    case "ENOENT":
+      return new FilesystemError(`"${relativePath}" is missing on disk`);
+    case "EACCES":
+    case "EPERM":
+      return new FilesystemError(
+        `permission denied while trying to ${action} "${relativePath}"`,
+      );
+    case "ENOTDIR":
+      return new FilesystemError(`"${relativePath}" is not a folder`);
+    case "EISDIR":
+      return new FilesystemError(`"${relativePath}" is a folder`);
+    case "ENOSPC":
+      return new FilesystemError("no space left on disk");
+    default:
+      return err;
+  }
+}
+
 /** Returns metadata for a path, or null when it does not exist. */
 export async function statEntry(
   relativePath: string,
@@ -276,14 +308,22 @@ export async function moveEntry(
   try {
     await fs.rename(from, to);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") {
+      throw toFilesystemError(err, fromRelativePath, "move");
+    }
 
-    await fs.cp(from, to, {
-      recursive: true,
-      errorOnExist: true,
-      force: false,
-    });
-    await fs.rm(from, { recursive: true, force: true });
+    // Cross-device move: copy then unlink. Report a partial copy failure in
+    // the same user-facing way instead of leaking a raw errno.
+    try {
+      await fs.cp(from, to, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+      });
+      await fs.rm(from, { recursive: true, force: true });
+    } catch (copyErr) {
+      throw toFilesystemError(copyErr, fromRelativePath, "move");
+    }
   }
 }
 

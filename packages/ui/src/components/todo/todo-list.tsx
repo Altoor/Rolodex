@@ -2,12 +2,14 @@ import { EmptyState } from "#components/feedback/empty-state";
 import { ItemGroup } from "#components/ui/item";
 import { cn } from "cn";
 import { TodoItem } from "./todo-item";
-import type { TodoCategory, TodoDraft, TodoItemData } from "./types";
+import type { TodoCategory, TodoDraft, TodoItemData, TodoUser } from "./types";
 
 interface TodoListProps {
   todos: TodoItemData[];
   /** All categories, so an edit form can offer more than the todo's own. */
   categories?: readonly TodoCategory[];
+  /** Known accounts, used for assignee badges and pickers. */
+  users?: readonly TodoUser[];
   editable?: boolean;
   /** Current user id; controls for other users' todos are hidden. */
   viewerId?: number | null;
@@ -28,6 +30,7 @@ interface TodoListProps {
 export function TodoList({
   todos,
   categories,
+  users,
   editable = false,
   viewerId,
   pendingIds,
@@ -63,6 +66,7 @@ export function TodoList({
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
                 categories={categories}
+                users={users}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}
@@ -87,6 +91,7 @@ export function TodoList({
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
                 categories={categories}
+                users={users}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}
@@ -111,6 +116,7 @@ export function TodoList({
                 key={todo.id ?? `${todo.name}-${todo.description}`}
                 todo={todo}
                 categories={categories}
+                users={users}
                 editable={editable}
                 viewerId={viewerId}
                 pending={todo.id != null && pendingIds?.has(todo.id)}

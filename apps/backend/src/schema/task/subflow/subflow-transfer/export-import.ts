@@ -14,15 +14,128 @@ import type {
 import { remapSwitchConfig } from "../../task/task-transfer/remap";
 import { assertKeyUnique, normaliseKey } from "../subflow-service";
 import {
+  MAX_PORTABLE_SLOT,
+  normalizeFileDefinition,
+} from "./normalize";
+import {
   FORMAT,
-  definitionFromFile,
-  subflowRefsFromDefinition,
-  type SubflowDefinitionFile,
-  type SubflowTask,
   VERSION,
+  subflowRefsFromDefinition,
 } from "./types";
 
-/** Exports a subflow (including its nested tasks) as a JSON file blob. */
+type TaskRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): TaskRecord | null {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as TaskRecord;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) ? value : null;
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function uniqueKey(desired: string, used: Set<string>): string {
+  const base = normaliseKey(desired) || "task";
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  for (let suffix = 2; suffix < 10_000; suffix += 1) {
+    const candidate = `${base}-${suffix}`;
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+  throw new Error(`Could not allocate a unique key for "${desired}"`);
+}
+
+function validSlot(value: unknown): number | null {
+  const numeric = asNumber(value);
+  return numeric != null && numeric >= 1 && numeric <= MAX_PORTABLE_SLOT
+    ? numeric
+    : null;
+}
+
+/**
+ * Rewrites a `switch` config's numeric targets to portable task keys. Mirrors
+ * `remapSwitchConfig`, which is used for the numeric internal definition.
+ */
+function remapSwitchKeys(
+  config: unknown,
+  mapTask: (taskId: number) => string | null,
+): unknown {
+  const record = asRecord(config);
+  if (!record) return config;
+
+  const cases = Array.isArray(record.cases)
+    ? record.cases.map((entry) => {
+        const row = asRecord(entry);
+        const next = row ? asNumber(row.nextTaskId) : null;
+        if (!row || next == null) return entry;
+        return { ...row, nextTaskId: mapTask(next) };
+      })
+    : record.cases;
+
+  const defaultId = asNumber(record.defaultTaskId);
+  return defaultId == null
+    ? { ...record, cases }
+    : { ...record, cases, defaultTaskId: mapTask(defaultId) };
+}
+
+interface PortableIdentity {
+  key: string;
+  slot: number;
+}
+
+function assignIdentities(
+  entries: TaskRecord[],
+  usedKeys: Set<string>,
+  usedSlots: Set<number>,
+): Map<number, PortableIdentity> {
+  const byId = new Map<number, PortableIdentity>();
+
+  // Keys first so duplicate names get stable, readable suffixes.
+  const keysById = new Map<number | null, string>();
+  for (const entry of entries) {
+    const id = asNumber(entry.id);
+    const existing = typeof entry.key === "string" ? entry.key.trim() : "";
+    let key: string;
+    if (existing && !usedKeys.has(existing)) {
+      usedKeys.add(existing);
+      key = existing;
+    } else {
+      key = uniqueKey(
+        existing || (typeof entry.name === "string" ? entry.name : "task"),
+        usedKeys,
+      );
+    }
+    keysById.set(id, key);
+  }
+
+  entries.forEach((entry, index) => {
+    const id = asNumber(entry.id);
+    if (id == null) return;
+    let slot =
+      validSlot(entry.slot) ?? (id > 0 ? validSlot(id) : null) ?? index + 1;
+    if (slot > MAX_PORTABLE_SLOT) slot = ((slot - 1) % MAX_PORTABLE_SLOT) + 1;
+    while (usedSlots.has(slot)) {
+      slot = slot >= MAX_PORTABLE_SLOT ? 1 : slot + 1;
+    }
+    usedSlots.add(slot);
+    byId.set(id, { key: keysById.get(id) ?? `task-${slot}`, slot });
+  });
+
+  return byId;
+}
+
+/** Exports a subflow (including its nested tasks) as a portable JSON file. */
 export async function exportSubflowFile(
   id: number,
 ): Promise<Record<string, unknown>> {
@@ -36,45 +149,137 @@ export async function exportSubflowFile(
     throw new Error("Subflow not found");
   }
 
-  const def = subflow.definition;
-  if (
-    def == null ||
-    typeof def !== "object" ||
-    Array.isArray(def) ||
-    !Array.isArray((def as Record<string, unknown>).tasks)
-  ) {
+  const def = asRecord(subflow.definition);
+  if (!def || !Array.isArray(def.tasks)) {
     throw new Error("Invalid subflow definition");
   }
 
-  const definition = def as Record<string, unknown>;
-  const taskList = definition.tasks as Array<Record<string, unknown>>;
+  const taskList = asArray(def.tasks)
+    .map(asRecord)
+    .filter((task): task is TaskRecord => task != null);
+  const embeddedDecisions = asArray(def.decisions)
+    .map(asRecord)
+    .filter((decision): decision is TaskRecord => decision != null);
 
-  // Collect decision IDs referenced by nested tasks
+  // Collect decision rows referenced by nested tasks.
   const decisionIds = [
     ...new Set(
       taskList
-        .map((t) => t.decisionId)
-        .filter((id): id is number => id != null),
+        .map((task) => asNumber(task.decisionId))
+        .filter((value): value is number => value != null),
     ),
   ];
 
-  let decisionRows: Array<{
-    id: number;
-    name: string;
-    type: string;
-    decisionPremise: string;
-    instruction: string;
-    options: string[] | null;
-    optionDescriptions: string[] | null;
-  }> = [];
+  const decisionRows =
+    decisionIds.length > 0
+      ? await db
+          .select()
+          .from(decisions)
+          .where(inArray(decisions.id, decisionIds))
+          .orderBy(decisions.id)
+      : [];
 
-  if (decisionIds.length > 0) {
-    decisionRows = await db
-      .select()
-      .from(decisions)
-      .where(inArray(decisions.id, decisionIds))
-      .orderBy(decisions.id);
+  const usedTaskKeys = new Set<string>();
+  const usedTaskSlots = new Set<number>();
+  const taskIdentity = assignIdentities(
+    taskList,
+    usedTaskKeys,
+    usedTaskSlots,
+  );
+
+  const usedDecisionKeys = new Set<string>();
+  const usedDecisionSlots = new Set<number>();
+  const decisionEntries: TaskRecord[] = [];
+  for (const row of decisionRows) {
+    const embedded = embeddedDecisions.find(
+      (entry) => asNumber(entry.id) === row.id,
+    );
+    decisionEntries.push({ ...embedded, ...row, id: row.id });
   }
+  for (const embedded of embeddedDecisions) {
+    const id = asNumber(embedded.id);
+    if (id == null || decisionRows.some((row) => row.id === id)) continue;
+    decisionEntries.push(embedded);
+  }
+  const decisionIdentity = assignIdentities(
+    decisionEntries,
+    usedDecisionKeys,
+    usedDecisionSlots,
+  );
+
+  const taskKey = (value: unknown): string | null => {
+    const numeric = asNumber(value);
+    if (numeric == null) return null;
+    return taskIdentity.get(numeric)?.key ?? null;
+  };
+  const decisionKey = (value: unknown): string | null => {
+    const numeric = asNumber(value);
+    if (numeric == null) return null;
+    return decisionIdentity.get(numeric)?.key ?? null;
+  };
+
+  const portableTasks = taskList.map((task) => {
+    const id = asNumber(task.id);
+    const identity = id == null ? null : taskIdentity.get(id);
+    const { id: _id, ...rest } = task;
+    const decisionId = decisionKey(task.decisionId);
+    return {
+      ...rest,
+      key: identity?.key ?? uniqueKey(String(task.name ?? "task"), usedTaskKeys),
+      slot: identity?.slot ?? 1,
+      decisionId,
+      fallbackTaskId: taskKey(task.fallbackTaskId),
+      onTrueTaskId: taskKey(task.onTrueTaskId),
+      onFalseTaskId: taskKey(task.onFalseTaskId),
+      joinTaskId: taskKey(task.joinTaskId),
+      ...(task.toolKey === "switch"
+        ? {
+            toolConfig: remapSwitchKeys(task.toolConfig, taskKey),
+          }
+        : {}),
+      taskResults: asArray(task.taskResults).map((entry) => {
+        const result = asRecord(entry);
+        if (!result) return entry;
+        return { ...result, resultTaskId: taskKey(result.resultTaskId) };
+      }),
+      userDecisionOptions: asArray(task.userDecisionOptions).map((entry) => {
+        const option = asRecord(entry);
+        if (!option) return entry;
+        return { ...option, resultTaskId: taskKey(option.resultTaskId) };
+      }),
+    };
+  });
+
+  const portableDecisions = decisionEntries.map((decision) => {
+    const id = asNumber(decision.id);
+    const identity = id == null ? null : decisionIdentity.get(id);
+    return {
+      key: identity?.key ?? "decision",
+      slot: identity?.slot ?? 1,
+      name: typeof decision.name === "string" ? decision.name : "Decision",
+      type: typeof decision.type === "string" ? decision.type : "choice",
+      decisionPremise:
+        typeof decision.decisionPremise === "string"
+          ? decision.decisionPremise
+          : "",
+      instruction:
+        typeof decision.instruction === "string" ? decision.instruction : "",
+      options: Array.isArray(decision.options) ? decision.options : null,
+      optionDescriptions: Array.isArray(decision.optionDescriptions)
+        ? decision.optionDescriptions
+        : null,
+    };
+  });
+
+  const mapMappings = (value: unknown): unknown[] =>
+    asArray(value).map((entry) => {
+      const mapping = asRecord(entry);
+      if (!mapping) return entry;
+      return {
+        ...mapping,
+        subflowTaskId: taskKey(mapping.subflowTaskId),
+      };
+    });
 
   return {
     format: FORMAT,
@@ -83,90 +288,31 @@ export async function exportSubflowFile(
     name: subflow.name,
     key: subflow.key,
     definitionVersion: subflow.version,
-    tasks: taskList.map((task) => ({
-      id: task.id as number,
-      name: task.name as string,
-      type: task.type as string,
-      decisionId: task.decisionId as number | null,
-      fallbackTaskId: task.fallbackTaskId as number | null,
-      toolKey: task.toolKey as string | null,
-      toolConfig: task.toolConfig,
-      toolOutputType: task.toolOutputType as string,
-      onTrueTaskId: task.onTrueTaskId as number | null,
-      onFalseTaskId: task.onFalseTaskId as number | null,
-      joinTaskId: task.joinTaskId as number | null,
-      model: task.model as string | null,
-      decisionModel: task.decisionModel as string | null,
-      decisionStateConfig: task.decisionStateConfig,
-      forceUserDecideIfNoMatch: task.forceUserDecideIfNoMatch as boolean,
-      canRunInParallel: task.canRunInParallel as boolean,
-      prioritize: task.prioritize as boolean,
-      userDecisionType: task.userDecisionType as string,
-      userDecisionConfig: task.userDecisionConfig,
-      ...(typeof task.subflowKey === "string" && task.subflowKey
-        ? { subflowKey: task.subflowKey }
-        : {}),
-      ...(typeof task.subflowVersion === "number"
-        ? { subflowVersion: task.subflowVersion }
-        : {}),
-      taskResults: (
-        (task.taskResults as Array<Record<string, unknown>>) ?? []
-      ).map((r) => ({
-        type: r.type as string,
-        option: r.option as string | null,
-        scoreThreshold: r.scoreThreshold as number | null,
-        probabilityThreshold: r.probabilityThreshold as number | null,
-        confidenceThreshold: r.confidenceThreshold as number | null,
-        resultTaskId: r.resultTaskId as number | null,
-        appendState: r.appendState as boolean,
-      })),
-      userDecisionOptions: (
-        (task.userDecisionOptions as Array<Record<string, unknown>>) ?? []
-      ).map((o) => ({
-        kind: o.kind as string,
-        label: o.label as string | null,
-        description: o.description as string | null,
-        value: o.value as string | null,
-        selector: o.selector,
-        labelPath: o.labelPath as string | null,
-        descriptionPath: o.descriptionPath as string | null,
-        valuePath: o.valuePath as string | null,
-        resultTaskId: o.resultTaskId as number | null,
-        appendState: o.appendState as boolean,
-        sortOrder: o.sortOrder as number,
-      })),
-    })),
-    decisions: decisionRows.map((d) => ({
-      id: d.id,
-      name: d.name,
-      type: d.type,
-      decisionPremise: d.decisionPremise,
-      instruction: d.instruction,
-      options: d.options,
-      optionDescriptions: d.optionDescriptions,
-    })),
-    inputMappings: subflow.inputMappings
-      ? (subflow.inputMappings as Array<Record<string, unknown>>)
-      : [],
-    outputMappings: subflow.outputMappings
-      ? (subflow.outputMappings as Array<Record<string, unknown>>)
-      : [],
+    tasks: portableTasks,
+    decisions: portableDecisions,
+    inputMappings: mapMappings(subflow.inputMappings),
+    outputMappings: mapMappings(subflow.outputMappings),
     maxDepth: subflow.maxDepth,
-    ...(typeof definition.entryTaskId === "number"
-      ? { entryTaskId: definition.entryTaskId }
+    ...(def.entryTaskId != null
+      ? { entryTaskId: taskKey(def.entryTaskId) }
       : {}),
-    ...(typeof definition.entryName === "string"
-      ? { entryName: definition.entryName }
+    ...(typeof def.entryName === "string"
+      ? { entryName: def.entryName }
       : {}),
-    exits: Array.isArray(definition.exits) ? definition.exits : [],
+    exits: asArray(def.exits).map((entry) => {
+      const exit = asRecord(entry);
+      if (!exit) return entry;
+      return { ...exit, sourceTaskId: taskKey(exit.sourceTaskId) };
+    }),
     subflowRefs: subflowRefsFromDefinition(def),
   };
 }
 
 /**
- * Imports a subflow file. Creates a new subflow row and the nested tasks.
- * When `reuseExisting` is true, references to existing tasks outside the file
- * are kept.
+ * Imports a portable or legacy subflow file. Creates a new subflow row, the
+ * nested tasks, and every embedded decision. Decision ids are always freshly
+ * allocated: a file never binds to an unrelated decision that happens to share
+ * its source id.
  */
 export async function importSubflowFile(
   userId: number,
@@ -182,22 +328,72 @@ export async function importSubflowFile(
     throw new Error(`Unsupported subflow format: ${String(file.format)}`);
   }
 
-  const warnings: string[] = [];
-  const taskList = (file.tasks as Array<Record<string, unknown>>) ?? [];
+  const normalized = normalizeFileDefinition(file);
+  const definition = normalized.definition;
+  const warnings = [...normalized.warnings];
+  const taskList = asArray(definition.tasks)
+    .map(asRecord)
+    .filter((task): task is TaskRecord => task != null);
+  const decisionList = asArray(definition.decisions)
+    .map(asRecord)
+    .filter((decision): decision is TaskRecord => decision != null);
+
   const key = normaliseKey(String(file.key ?? file.name ?? "imported-subflow"));
   // Keys are unique across the shared library; reject a conflicting import
   // before any tasks are created.
   await assertKeyUnique(key);
 
   return db.transaction(async (tx) => {
-    // First pass: create all nested tasks
+    // Decisions come first so tasks can point at their freshly allocated ids.
+    const decisionIdMap = new Map<number, number>();
+    for (const decision of decisionList) {
+      const sourceId = asNumber(decision.id);
+      if (sourceId == null) continue;
+      const [created] = await tx
+        .insert(decisions)
+        .values({
+          name:
+            typeof decision.name === "string" ? decision.name : "Imported decision",
+          type: (typeof decision.type === "string"
+            ? decision.type
+            : "choice") as DecisionType,
+          decisionPremise:
+            typeof decision.decisionPremise === "string"
+              ? decision.decisionPremise
+              : "",
+          instruction:
+            typeof decision.instruction === "string"
+              ? decision.instruction
+              : "",
+          options: Array.isArray(decision.options)
+            ? (decision.options as string[])
+            : null,
+          optionDescriptions: Array.isArray(decision.optionDescriptions)
+            ? (decision.optionDescriptions as string[])
+            : null,
+          authorId: userId,
+        })
+        .returning({ id: decisions.id });
+      if (!created) {
+        throw new Error("Could not create a decision during subflow import");
+      }
+      decisionIdMap.set(sourceId, created.id);
+    }
+
+    const mapDecision = (value: unknown): number | null => {
+      const source = asNumber(value);
+      if (source == null) return null;
+      return decisionIdMap.get(source) ?? null;
+    };
+
+    // First pass: create all nested tasks.
     const taskIdMap = new Map<number, number>();
 
     for (const task of taskList) {
       const taskValues = {
         name: (task.name as string) ?? "Untitled",
         type: (task.type as string) ?? "decision",
-        decisionId: (task.decisionId as number | null) ?? null,
+        decisionId: mapDecision(task.decisionId),
         fallbackTaskId: null,
         toolKey: (task.toolKey as string | null) ?? null,
         toolConfig: task.toolConfig,
@@ -218,32 +414,41 @@ export async function importSubflowFile(
 
       const [created] = await tx
         .insert(tasks)
-        .values(taskValues as any)
+        .values(taskValues as never)
         .returning({ id: tasks.id });
 
       if (!created) {
         throw new Error("Could not create a task during subflow import");
       }
-      taskIdMap.set(task.id as number, created.id);
+      taskIdMap.set(asNumber(task.id) as number, created.id);
     }
 
-    // Second pass: wire up internal references
+    const remapTaskId = (value: unknown): number | null => {
+      const source = asNumber(value);
+      if (source == null) return null;
+      return taskIdMap.get(source) ?? null;
+    };
+
+    // Second pass: wire up internal references.
     for (const task of taskList) {
-      const newId = taskIdMap.get(task.id as number);
+      const newId = taskIdMap.get(asNumber(task.id) as number);
       if (!newId) continue;
 
-      const remap = (oldId: number | null): number | null => {
-        if (oldId == null) return null;
-        return taskIdMap.get(oldId) ?? null;
-      };
+      const decisionId = mapDecision(task.decisionId);
+      if (task.decisionId != null && decisionId == null) {
+        warnings.push(
+          `Task "${String(task.name ?? task.id)}" referenced a decision that is not in the file; it was cleared.`,
+        );
+      }
 
       await tx
         .update(tasks)
         .set({
-          fallbackTaskId: remap(task.fallbackTaskId as number | null),
-          onTrueTaskId: remap(task.onTrueTaskId as number | null),
-          onFalseTaskId: remap(task.onFalseTaskId as number | null),
-          joinTaskId: remap(task.joinTaskId as number | null),
+          decisionId,
+          fallbackTaskId: remapTaskId(task.fallbackTaskId),
+          onTrueTaskId: remapTaskId(task.onTrueTaskId),
+          onFalseTaskId: remapTaskId(task.onFalseTaskId),
+          joinTaskId: remapTaskId(task.joinTaskId),
           ...(task.toolKey === "switch"
             ? {
                 toolConfig: remapSwitchConfig(
@@ -256,121 +461,155 @@ export async function importSubflowFile(
         .where(eq(tasks.id, newId));
 
       // Task results
-      const results =
-        (task.taskResults as Array<Record<string, unknown>>) ?? [];
+      const results = asArray(task.taskResults);
       if (results.length > 0) {
         await tx.insert(taskResults).values(
-          results.map((r) => ({
-            taskId: newId,
-            type: r.type as DecisionType,
-            option: r.option as string | null,
-            scoreThreshold: r.scoreThreshold as number | null,
-            probabilityThreshold: r.probabilityThreshold as number | null,
-            confidenceThreshold: r.confidenceThreshold as number | null,
-            resultTaskId: remap(r.resultTaskId as number | null),
-            appendState: r.appendState as boolean,
-          })) as unknown as any,
+          results.map((entry) => {
+            const result = asRecord(entry) ?? {};
+            return {
+              taskId: newId,
+              type: (result.type as DecisionType) ?? "choice",
+              option: (result.option as string | null) ?? null,
+              scoreThreshold: (result.scoreThreshold as number | null) ?? null,
+              probabilityThreshold:
+                (result.probabilityThreshold as number | null) ?? null,
+              confidenceThreshold:
+                (result.confidenceThreshold as number | null) ?? null,
+              resultTaskId: remapTaskId(result.resultTaskId),
+              appendState: result.appendState === true,
+            };
+          }) as never,
         );
       }
 
       // User decision options
-      const options =
-        (task.userDecisionOptions as Array<Record<string, unknown>>) ?? [];
+      const options = asArray(task.userDecisionOptions);
       if (options.length > 0) {
         await tx.insert(userDecisionOptions).values(
-          options.map((o, index) => ({
-            taskId: newId,
-            kind: o.kind as UserDecisionOptionKind,
-            label: o.label as string | null,
-            description: o.description as string | null,
-            value: o.value as string | null,
-            selector: o.selector,
-            labelPath: o.labelPath as string | null,
-            descriptionPath: o.descriptionPath as string | null,
-            valuePath: o.valuePath as string | null,
-            resultTaskId: remap(o.resultTaskId as number | null),
-            appendState: o.appendState as boolean,
-            sortOrder: o.sortOrder as number,
-          })) as unknown as any,
+          options.map((entry, index) => {
+            const option = asRecord(entry) ?? {};
+            return {
+              taskId: newId,
+              kind: (option.kind as UserDecisionOptionKind) ?? "static",
+              label: (option.label as string | null) ?? null,
+              description: (option.description as string | null) ?? null,
+              value: (option.value as string | null) ?? null,
+              selector: option.selector ?? null,
+              labelPath: (option.labelPath as string | null) ?? null,
+              descriptionPath:
+                (option.descriptionPath as string | null) ?? null,
+              valuePath: (option.valuePath as string | null) ?? null,
+              resultTaskId: remapTaskId(option.resultTaskId),
+              appendState: option.appendState === true,
+              sortOrder:
+                typeof option.sortOrder === "number"
+                  ? option.sortOrder
+                  : index,
+            };
+          }) as never,
         );
       }
     }
 
     // Create the subflow row. The stored definition must use the new ids too,
     // otherwise exporting the imported flow again would emit stale links.
-    const remapImportedId = (value: unknown): number | null =>
-      typeof value === "number" ? (taskIdMap.get(value) ?? null) : null;
-    const reimportedTasks = taskList.map((task) => {
-      const remap = (value: unknown): number | null => remapImportedId(value);
-      return {
-        ...task,
-        id: taskIdMap.get(task.id as number) ?? task.id,
-        fallbackTaskId: remap(task.fallbackTaskId),
-        onTrueTaskId: remap(task.onTrueTaskId),
-        onFalseTaskId: remap(task.onFalseTaskId),
-        joinTaskId: remap(task.joinTaskId),
-        toolConfig:
-          task.toolKey === "switch"
-            ? remapSwitchConfig(
-                task.toolConfig,
-                (oldId) => taskIdMap.get(oldId) ?? null,
-              )
-            : task.toolConfig,
-        taskResults: (
-          (task.taskResults as Array<Record<string, unknown>>) ?? []
-        ).map((result) => ({
+    const reimportedTasks = taskList.map((task) => ({
+      ...task,
+      id: taskIdMap.get(asNumber(task.id) as number) ?? task.id,
+      decisionId: mapDecision(task.decisionId),
+      fallbackTaskId: remapTaskId(task.fallbackTaskId),
+      onTrueTaskId: remapTaskId(task.onTrueTaskId),
+      onFalseTaskId: remapTaskId(task.onFalseTaskId),
+      joinTaskId: remapTaskId(task.joinTaskId),
+      toolConfig:
+        task.toolKey === "switch"
+          ? remapSwitchConfig(
+              task.toolConfig,
+              (oldId) => taskIdMap.get(oldId) ?? null,
+            )
+          : task.toolConfig,
+      taskResults: asArray(task.taskResults).map((entry) => {
+        const result = asRecord(entry);
+        if (!result) return entry;
+        return {
           ...result,
-          resultTaskId: remap(result.resultTaskId),
-        })),
-        userDecisionOptions: (
-          (task.userDecisionOptions as Array<Record<string, unknown>>) ?? []
-        ).map((option) => ({
+          resultTaskId: remapTaskId(result.resultTaskId),
+        };
+      }),
+      userDecisionOptions: asArray(task.userDecisionOptions).map((entry) => {
+        const option = asRecord(entry);
+        if (!option) return entry;
+        return {
           ...option,
-          resultTaskId: remap(option.resultTaskId),
-        })),
-      };
-    });
-    const importedExits = Array.isArray(file.exits)
-      ? (file.exits as Array<Record<string, unknown>>).flatMap((exit) => {
-          if (exit == null || typeof exit !== "object") return [];
-          const sourceTaskId = remapImportedId(exit.sourceTaskId);
-          if (sourceTaskId == null) return [];
-          const id =
-            typeof exit.id === "string" && exit.id.trim()
-              ? exit.id
-              : String(sourceTaskId);
-          return [
-            {
-              id,
-              name:
-                typeof exit.name === "string" && exit.name.trim()
-                  ? exit.name
-                  : id,
-              sourceTaskId,
-              sourceHandle:
-                typeof exit.sourceHandle === "string"
-                  ? exit.sourceHandle
-                  : null,
-            },
-          ];
-        })
-      : undefined;
+          resultTaskId: remapTaskId(option.resultTaskId),
+        };
+      }),
+    }));
 
-    const definition = definitionFromFile({
-      ...(file as unknown as SubflowDefinitionFile),
-      tasks: reimportedTasks as unknown as SubflowTask[],
-      decisions: ((file.decisions as Array<Record<string, unknown>>) ?? []).map(
-        (d) => ({
-          ...d,
-          id: taskIdMap.get(d.id as number) ?? (d.id as number),
-        }),
-      ) as SubflowDefinitionFile["decisions"],
-      entryTaskId: remapImportedId(file.entryTaskId),
-      ...(typeof file.entryName === "string"
-        ? { entryName: file.entryName }
-        : {}),
-      ...(importedExits != null ? { exits: importedExits } : {}),
+    const reimportedDecisions = decisionList.map((decision) => ({
+      ...decision,
+      id:
+        decisionIdMap.get(asNumber(decision.id) as number) ?? decision.id,
+    }));
+
+    const importedExits = asArray(definition.exits).flatMap((entry) => {
+      const exit = asRecord(entry);
+      if (!exit) return [];
+      const sourceTaskId = remapTaskId(exit.sourceTaskId);
+      if (sourceTaskId == null) return [];
+      const id =
+        typeof exit.id === "string" && exit.id.trim()
+          ? exit.id
+          : String(sourceTaskId);
+      return [
+        {
+          id,
+          name:
+            typeof exit.name === "string" && exit.name.trim()
+              ? exit.name
+              : id,
+          sourceTaskId,
+          sourceHandle:
+            typeof exit.sourceHandle === "string" ? exit.sourceHandle : null,
+        },
+      ];
     });
+
+    const remapMappings = (value: unknown): unknown[] =>
+      asArray(value).map((entry) => {
+        const mapping = asRecord(entry);
+        if (!mapping) return entry;
+        return {
+          ...mapping,
+          subflowTaskId: remapTaskId(mapping.subflowTaskId),
+        };
+      });
+
+    const importedDefinition: Record<string, unknown> = {
+      format: "rolodex-tasks",
+      version: 1,
+      tasks: reimportedTasks,
+      decisions: reimportedDecisions,
+    };
+    if (Array.isArray(definition.subflowRefs)) {
+      importedDefinition.subflowRefs = definition.subflowRefs;
+    }
+    const entryTaskId = remapTaskId(definition.entryTaskId);
+    if (entryTaskId != null) importedDefinition.entryTaskId = entryTaskId;
+    if (typeof definition.entryName === "string") {
+      importedDefinition.entryName = definition.entryName;
+    }
+    if (importedExits.length > 0) importedDefinition.exits = importedExits;
+    if (Array.isArray(definition.inputMappings)) {
+      importedDefinition.inputMappings = remapMappings(
+        definition.inputMappings,
+      );
+    }
+    if (Array.isArray(definition.outputMappings)) {
+      importedDefinition.outputMappings = remapMappings(
+        definition.outputMappings,
+      );
+    }
 
     const [subflow] = await tx
       .insert(subflows)
@@ -378,9 +617,9 @@ export async function importSubflowFile(
         ownerId: userId,
         key,
         name: (file.name as string) ?? "Imported Subflow",
-        definition,
-        inputMappings: (file.inputMappings as unknown[]) ?? [],
-        outputMappings: (file.outputMappings as unknown[]) ?? [],
+        definition: importedDefinition,
+        inputMappings: importedDefinition.inputMappings ?? [],
+        outputMappings: importedDefinition.outputMappings ?? [],
         maxDepth:
           typeof file.maxDepth === "number" && file.maxDepth > 0
             ? file.maxDepth

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { db, queuedTasks, runs, stepAttempts, tasks } from "@repo/db";
+import { db, queuedTasks, runs, tasks } from "@repo/db";
 import { publishQueuedTaskEvent } from "./pubsub";
 import { warmQueuedRows } from "./model-warmup";
 import type { QueuedRow } from "./types";
@@ -39,10 +39,7 @@ export async function findNextQueuedStep(
   // decoder".
   const conditions = [eq(queuedTasks.status, "queued")];
   if (options.onlyParallel) {
-    // Assisted runs are always sequential: only a standard step may run
-    // beside other work.
     conditions.push(eq(tasks.canRunInParallel, true));
-    conditions.push(eq(runs.mode, "standard"));
   }
   // A run can be stopped between dismissing it and completing its rows.
   // Excluding it here avoids repeatedly handing the queue a row that
@@ -76,7 +73,7 @@ export async function hasPrioritizedExclusiveStep(): Promise<boolean> {
   const conditions = [
     eq(queuedTasks.status, "queued"),
     eq(tasks.prioritize, true),
-    or(eq(tasks.canRunInParallel, false), eq(runs.mode, "assisted")),
+    eq(tasks.canRunInParallel, false),
   ];
   if (dismissedRuns.size > 0) {
     conditions.push(notInArray(queuedTasks.runId, [...dismissedRuns]));
@@ -99,31 +96,6 @@ export async function resetRunningSteps(): Promise<number> {
     .set({ status: "queued" })
     .where(eq(queuedTasks.status, "running"))
     .returning();
-
-  // Attempts that were in flight when the process died would otherwise stay
-  // "running" in history forever, even though their step was requeued.
-  if (stale.length > 0) {
-    await db
-      .update(stepAttempts)
-      .set({
-        status: "failed",
-        finishedAt: new Date(),
-        review: {
-          superseded: true,
-          reason: "server restarted while the step was running",
-          reviewedAt: new Date().toISOString(),
-        },
-      })
-      .where(
-        and(
-          inArray(
-            stepAttempts.queuedTaskId,
-            stale.map((step) => step.id),
-          ),
-          eq(stepAttempts.status, "running"),
-        ),
-      );
-  }
 
   return stale.length;
 }
@@ -197,48 +169,6 @@ export async function finishStep(
  * from `awaiting_input` to `running`; the winner performs the commit and marks
  * the step completed. A loser must not enqueue continuations.
  */
-export async function claimReviewedStep(
-  id: number,
-): Promise<QueuedRow | undefined> {
-  const [updated] = await db
-    .update(queuedTasks)
-    .set({ status: "running", pendingChoice: null })
-    .where(
-      and(eq(queuedTasks.id, id), eq(queuedTasks.status, "awaiting_input")),
-    )
-    .returning();
-
-  if (updated) publish(updated, "review accepted");
-  return updated;
-}
-
-/** Returns a claimed step to review after the accepted transition failed. */
-export async function releaseReviewedStepClaim(id: number): Promise<void> {
-  await db
-    .update(queuedTasks)
-    .set({ status: "awaiting_input" })
-    .where(and(eq(queuedTasks.id, id), eq(queuedTasks.status, "running")));
-}
-
-/**
- * Reopens a reviewed step so a revised attempt can run and park again. The
- * accepted/rejected state itself is tracked on the attempt, not the row.
- */
-export async function resumeReviewedStep(
-  id: number,
-): Promise<QueuedRow | undefined> {
-  const [updated] = await db
-    .update(queuedTasks)
-    .set({ status: "running", pendingChoice: null })
-    .where(
-      and(eq(queuedTasks.id, id), eq(queuedTasks.status, "awaiting_input")),
-    )
-    .returning();
-
-  if (updated) publish(updated, "revising step");
-  return updated;
-}
-
 export async function enqueueStep(
   values: typeof queuedTasks.$inferInsert,
 ): Promise<void> {

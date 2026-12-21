@@ -308,6 +308,18 @@ export const moveFilesTool: Tool = {
       }
 
       const parent = await resolveDestinationParent(input, context.userId);
+
+      // The destination is a write target too: a different owner's read-only
+      // folder must reject new children, just like create_file does.
+      if (
+        parent &&
+        !canWriteFileEntry(parent.relativePath, locks, context.userId)
+      ) {
+        throw new ToolInputError(
+          `destination "${parent.relativePath}" is read-only; only its owner can change it`,
+        );
+      }
+
       const folderName = readString(input, "folderName");
       const destinationPath =
         folderName !== undefined

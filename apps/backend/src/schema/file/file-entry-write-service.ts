@@ -306,6 +306,11 @@ export async function updateFileEntryForApi(input: {
 
     if (input.parentIdProvided) {
       const parent = await resolveParent(input.parentId, input.userId);
+
+      // Moving is a write in the destination as well as at the source: a
+      // read-only destination must reject new children just like create does.
+      if (parent) await assertWritable(parent.relativePath, input.userId);
+
       parentId = parent?.id ?? null;
       parentPath = parent?.relativePath ?? "";
     }
@@ -400,6 +405,114 @@ export async function updateFileEntryForApi(input: {
   } catch (err) {
     throw asGraphQLError(err);
   }
+}
+
+export interface MoveFileFailure {
+  id: number;
+  path: string;
+  message: string;
+}
+
+export interface MoveFileEntriesForApiResult {
+  destination: FileEntryRow | null;
+  moved: FileEntryRow[];
+  unchanged: FileEntryRow[];
+  failed: MoveFileFailure[];
+}
+
+function moveFailureMessage(err: unknown): string {
+  if (err instanceof GraphQLError) return err.message;
+
+  // Reuse the normal sanitiser so an unexpected batch failure cannot leak an
+  // absolute path or database detail into the per-entry message.
+  return asGraphQLError(err).message;
+}
+
+/**
+ * Moves several entries into one destination as a best-effort batch.
+ *
+ * Filesystem moves are not transactional, so each entry is validated and moved
+ * independently: a collision or permission failure on one entry does not roll
+ * back the entries that already moved. Descendants of a selected folder are
+ * skipped because the folder move already carries them. The destination is
+ * checked once up front; every source is still checked by
+ * `updateFileEntryForApi`.
+ */
+export async function moveFileEntriesForApi(input: {
+  ids: number[];
+  parentId?: number | null;
+  userId: number;
+}): Promise<MoveFileEntriesForApiResult> {
+  const uniqueIds = [...new Set(input.ids)];
+  const destination = await resolveParent(input.parentId, input.userId);
+
+  if (destination) await assertWritable(destination.relativePath, input.userId);
+
+  const failed: MoveFileFailure[] = [];
+  const rows: FileEntryRow[] = [];
+
+  for (const id of uniqueIds) {
+    try {
+      rows.push(await requireLiveEntry(id, input.userId));
+    } catch (err) {
+      failed.push({ id, path: String(id), message: moveFailureMessage(err) });
+    }
+  }
+
+  // A selected folder carries its selected descendants; moving those again
+  // would duplicate work (or fail after the parent already moved).
+  const sources = rows.filter(
+    (row) =>
+      !rows.some(
+        (other) =>
+          other.id !== row.id &&
+          row.relativePath.startsWith(`${other.relativePath}/`),
+      ),
+  );
+
+  if (
+    destination &&
+    sources.some(
+      (source) =>
+        source.kind === "folder" &&
+        (destination.relativePath === source.relativePath ||
+          destination.relativePath.startsWith(`${source.relativePath}/`)),
+    )
+  ) {
+    throw badInput("cannot move entries into one of the selected folders");
+  }
+
+  const moved: FileEntryRow[] = [];
+  const unchanged: FileEntryRow[] = [];
+
+  for (const source of sources) {
+    if (source.parentId === (destination?.id ?? null)) {
+      unchanged.push(source);
+      continue;
+    }
+
+    try {
+      moved.push(
+        await updateFileEntryForApi({
+          id: source.id,
+          parentId: destination?.id ?? null,
+          parentIdProvided: true,
+          privateProvided: false,
+          readOnlyProvided: false,
+          rootProvided: false,
+          userId: input.userId,
+        }),
+      );
+    } catch (err) {
+      failed.push({
+        id: source.id,
+        path: source.relativePath,
+        message: moveFailureMessage(err),
+      });
+    }
+  }
+
+  return { destination, moved, unchanged, failed };
 }
 
 export async function deleteFileEntryForApi(

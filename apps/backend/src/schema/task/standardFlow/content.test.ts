@@ -293,3 +293,61 @@ describe("materializeStandardDefinition", () => {
     expect(config.defaultTaskId).toBe(seededTaskIdForSource(6, 27));
   });
 });
+
+describe("portable key metadata", () => {
+  it("does not change the content hash", () => {
+    const base: FlowContent = {
+      key: "x",
+      name: "X",
+      definition: {
+        format: "rolodex-tasks",
+        version: 1,
+        tasks: [{ id: 1, name: "A", type: "tool" }],
+        decisions: [{ id: 1, name: "D" }],
+      },
+      inputMappings: [],
+      outputMappings: [],
+      maxDepth: 5,
+    };
+    const keyed: FlowContent = {
+      ...base,
+      definition: {
+        format: "rolodex-tasks",
+        version: 1,
+        tasks: [
+          { id: 1, name: "A", type: "tool", key: "a", slot: 1 },
+        ],
+        decisions: [{ id: 1, name: "D", key: "d", slot: 1 }],
+      },
+    };
+
+    expect(flowContentHash(keyed)).toBe(flowContentHash(base));
+  });
+
+  it("derives seeded decision ids from the slot, not array order", () => {
+    const result = materializeStandardDefinition(
+      {
+        tasks: [
+          { id: 5, name: "Decision", type: "decision", decisionId: 2 },
+        ],
+        decisions: [
+          { id: 2, slot: 2, name: "Second" },
+          { id: 1, slot: 1, name: "First" },
+        ],
+      },
+      3,
+      () => null,
+      { stableSourceIds: true },
+    );
+    const definition = result.definition as {
+      tasks: Array<Record<string, unknown>>;
+      decisions: Array<Record<string, unknown>>;
+    };
+
+    expect(definition.decisions[0]?.id).toBe(-(3 * 100_000 + 50_000 + 2));
+    expect(definition.decisions[1]?.id).toBe(-(3 * 100_000 + 50_000 + 1));
+    expect(definition.tasks[0]?.decisionId).toBe(
+      -(3 * 100_000 + 50_000 + 2),
+    );
+  });
+});

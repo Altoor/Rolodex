@@ -51,7 +51,7 @@ export const PATH_TOOL_HINTS: Record<string, string> = {
   end_flow:
     "Use these in `path` or `where`; the selected items become the API result and the landing block. `message` is returned as the result summary, and `includeState`/`includeToolState` add the full flow data.",
   prompt:
-    "Reference earlier outputs with `{{path}}` in any config string, for example `{{content}}` or `{{file.name}}`. Set `useToolState: true` to append the whole toolState. Add `fields` to publish named outputs downstream.",
+    "Reference earlier outputs with `{{path}}` in any config string, for example `{{content}}` or `{{file.name}}`. Set `useToolState: true` to append the whole toolState. Set `includeUsers: true` to add known users and caller identity to the system prompt. Add `fields` to publish named outputs downstream.",
   ...Object.fromEntries(
     FILE_PATH_AWARE_TOOLS.map((key) => [key, FILE_TOOL_HINT]),
   ),

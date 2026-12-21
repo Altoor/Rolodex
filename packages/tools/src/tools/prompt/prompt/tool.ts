@@ -8,6 +8,8 @@ import {
 import { ToolInputError, type Tool, type ToolExecution } from "../../../model";
 import { promptDefinition } from "./definition";
 import { withCurrentTime } from "./current-time";
+import { withUserDirectory } from "./user-directory";
+import { loadUserDirectory } from "../../user/services/user-directory";
 import { readFields } from "./fields";
 import { readFormat, readInvalidBehavior } from "./input";
 import { runPrompt } from "./runPrompt";
@@ -45,6 +47,7 @@ export const promptTool: Tool = {
     const system = readString(input, "system");
     const includeCurrentTime =
       readBoolean(input, "includeCurrentTime") ?? false;
+    const includeUsers = readBoolean(input, "includeUsers") ?? false;
     const timeZone = readString(input, "timeZone");
     const format = readFormat(input);
     const fields = readFields(input);
@@ -56,10 +59,24 @@ export const promptTool: Tool = {
       );
     }
 
+    let systemPrompt = includeCurrentTime
+      ? withCurrentTime(system, timeZone)
+      : system;
+
+    if (includeUsers) {
+      const directory = await loadUserDirectory(context.userId);
+      systemPrompt = withUserDirectory(
+        systemPrompt,
+        directory.users,
+        directory.caller,
+        { truncated: directory.truncated },
+      );
+    }
+
     const schema = fields ? buildResponseSchema(fields) : format;
     const result = await runPrompt({
       prompt,
-      system: includeCurrentTime ? withCurrentTime(system, timeZone) : system,
+      system: systemPrompt,
       model,
       format: schema,
     });

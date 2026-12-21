@@ -11,6 +11,7 @@ import { syncStandardFlows } from "./src/schema/task/standardFlow/service.ts";
 import { apiRuntime } from "./src/api/runtime.ts";
 import { handleFileUploadRequest } from "./src/schema/file/file-upload.ts";
 import { handleFileViewRequest } from "./src/schema/file/file-view-service.ts";
+import { startEvaluationScheduler } from "./src/schema/evaluation/evaluation-scheduler.ts";
 
 const yoga = createYoga({
   schema,
@@ -98,11 +99,7 @@ server.listen(4000, () => {
 
     triggerQueue();
     void warmConfiguredModels();
+    // Per-evaluation opt-in only; a fresh install has no due rows.
+    startEvaluationScheduler();
   })();
-  // Remove trial schemas/directories left behind by a crashed process.
-  void import("./src/assisted/application/cleanup-trials.ts")
-    .then(({ cleanUpOrphanTrialWorkspaces }) => cleanUpOrphanTrialWorkspaces())
-    .catch((err: unknown) => {
-      console.error("Orphan trial cleanup failed:", err);
-    });
 });

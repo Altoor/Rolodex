@@ -50,6 +50,27 @@ export const UPDATE_FILE_ENTRY = gql(/* GraphQL */ `
   }
 `);
 
+export const MOVE_FILE_ENTRIES = gql(/* GraphQL */ `
+  mutation MoveFileEntries($ids: [Int!]!, $parentId: Int) {
+    moveFileEntries(ids: $ids, parentId: $parentId) {
+      destination {
+        ...FileEntryFields
+      }
+      moved {
+        ...FileEntryFields
+      }
+      unchanged {
+        ...FileEntryFields
+      }
+      failed {
+        id
+        path
+        message
+      }
+    }
+  }
+`);
+
 export const DELETE_FILE_ENTRY = gql(/* GraphQL */ `
   mutation DeleteFileEntry($id: Int!, $recursive: Boolean = false) {
     deleteFileEntry(id: $id, recursive: $recursive)

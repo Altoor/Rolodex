@@ -1,9 +1,14 @@
 import { getDecisionModelForUser, getModelForUser } from "@repo/ai";
-import type { ToolExecution, ToolStateEntry } from "@repo/tools";
+import type {
+  ToolAsk,
+  ToolExecution,
+  ToolStateEntry,
+} from "@repo/tools";
 import { MAX_CHAIN_DEPTH } from "../constants";
 import { loadJoinBranches } from "../joins";
-import { enqueueSteps, finishStep } from "../step-store";
+import { awaitStep, enqueueSteps, finishStep } from "../step-store";
 import type { QueuedRow, TaskRow } from "../types";
+import type { PendingChoice, PendingChoiceOption } from "../user-choice";
 import { applyToolState } from "./tool-step/apply-tool-state";
 import { buildToolResult } from "./tool-step/build-tool-result";
 import {
@@ -21,6 +26,10 @@ export interface ToolAttemptOutcome {
   nextState: string;
   nextToolState: ToolStateEntry[];
   nextSteps: QueuedStepInsert[];
+  /** Resolved first target, set even when the step parks before planning. */
+  nextTaskId: number | null;
+  /** Set when the tool needs the user to confirm a decision. */
+  ask?: ToolAsk;
 }
 
 export type ToolAttemptExecution =
@@ -53,8 +62,7 @@ function subflowExitHandle(task: TaskRow, execution: ToolExecution): string {
 
 /**
  * Executes a tool and plans its next steps without completing the step or
- * inserting anything. Standard runs apply the plan immediately; assisted runs
- * keep it until the user accepts the attempt.
+ * inserting anything.
  */
 export async function executeToolAttempt(
   row: QueuedRow,
@@ -142,27 +150,125 @@ export async function executeToolAttempt(
           ];
         }
       }
+    } else if (execution.ask) {
+      // A parked foreach step has not produced its items yet. Keep the fork
+      // target so the answer can fan out, but do not plan (and discard) rows.
+      nextTaskId = resolved.nextTaskId;
     } else {
-      const foreach = planForeach({
-        row,
-        execution,
-        nextTaskId,
-        nextState,
-        nextToolState,
-        joinTaskId: task.joinTaskId,
-      });
+      const handle = subflowExitHandle(task, execution);
 
-      itemCount = foreach.itemCount;
-      nextSteps = foreach.nextSteps;
-      nextTaskId = foreach.nextTaskId;
-      forkGroupId = foreach.forkGroupId;
-      joinTaskId = foreach.joinTaskId;
+      if (endFlow) {
+        nextTaskId = null;
+      } else if (execution.foreach == null) {
+        // A foreach-configured tool may return a single result without a
+        // fan-out (for example refine_prompt refining or passing through one
+        // task). Continue once through the normal target instead of treating
+        // it as an empty foreach.
+        if (row.depth >= MAX_CHAIN_DEPTH) {
+          nextTaskId = null;
+          note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+        } else {
+          const target = await resolveNextTarget(
+            row,
+            task.id,
+            nextTaskId,
+            handle,
+          );
+          nextTaskId = target?.taskId ?? null;
 
-      if (foreach.failureNote) {
-        return { ok: false, toolKey, note: foreach.failureNote };
+          const foreach = planForeach({
+            row,
+            execution,
+            nextTaskId,
+            nextState,
+            nextToolState,
+            joinTaskId: task.joinTaskId,
+            subflowInstanceId: target?.subflowInstanceId ?? null,
+          });
+
+          itemCount = foreach.itemCount;
+          nextSteps = foreach.nextSteps;
+          nextTaskId = foreach.nextTaskId;
+          forkGroupId = foreach.forkGroupId;
+          joinTaskId = foreach.joinTaskId;
+
+          if (foreach.failureNote) {
+            return { ok: false, toolKey, note: foreach.failureNote };
+          }
+          if (foreach.note) note = foreach.note;
+        }
+      } else {
+        const rawForkTaskId = execution.foreach.nextTaskId ?? nextTaskId;
+        const rawJoinTaskId = task.joinTaskId ?? null;
+
+        const forkTarget =
+          rawForkTaskId == null
+            ? null
+            : await resolveNextTarget(row, task.id, rawForkTaskId, handle);
+        const joinTarget =
+          rawJoinTaskId == null
+            ? null
+            : await resolveNextTarget(row, task.id, rawJoinTaskId, handle);
+
+        const foreach = planForeach({
+          row,
+          execution,
+          nextTaskId: forkTarget?.taskId ?? null,
+          nextState,
+          nextToolState,
+          joinTaskId: joinTarget?.taskId ?? null,
+          subflowInstanceId: forkTarget?.subflowInstanceId ?? null,
+          joinSubflowInstanceId: joinTarget?.subflowInstanceId ?? null,
+        });
+
+        itemCount = foreach.itemCount;
+        nextSteps = foreach.nextSteps;
+        nextTaskId = foreach.nextTaskId;
+        forkGroupId = foreach.forkGroupId;
+        joinTaskId = foreach.joinTaskId;
+
+        if (foreach.failureNote) {
+          return { ok: false, toolKey, note: foreach.failureNote };
+        }
+
+        if (foreach.note) note = foreach.note;
+
+        // An empty foreach without a join barrier has no branch work, but at
+        // the end of a placed subflow it still has to leave through the exit
+        // so the parent flow can continue.
+        if (
+          foreach.itemCount === 0 &&
+          nextSteps.length === 0 &&
+          nextTaskId == null &&
+          joinTarget == null
+        ) {
+          if (row.depth >= MAX_CHAIN_DEPTH) {
+            note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+          } else {
+            const exitTarget = await resolveNextTarget(
+              row,
+              task.id,
+              null,
+              handle,
+            );
+            if (exitTarget) {
+              nextSteps = [
+                planNormalNext({
+                  row,
+                  execution,
+                  nextTaskId: exitTarget.taskId,
+                  subflowInstanceId: exitTarget.subflowInstanceId,
+                  nextState,
+                  nextToolState,
+                }),
+              ];
+              nextTaskId = exitTarget.taskId;
+            } else {
+              note = "foreach returned no items — run finished";
+            }
+          }
+        }
       }
-
-      if (foreach.note) note = foreach.note;
     }
 
     const result = buildToolResult({
@@ -189,12 +295,75 @@ export async function executeToolAttempt(
         nextState,
         nextToolState,
         nextSteps,
+        nextTaskId,
+        ...(execution.ask ? { ask: execution.ask } : {}),
       },
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, toolKey, note: `tool error: ${message}` };
   }
+}
+
+export interface AskResumeOptions {
+  /** Queue one child per `nextStates` entry (split confirmation). */
+  fanOut: boolean;
+  /** Barrier run after the fan-out, when the task has a join. */
+  joinTaskId: number | null;
+}
+
+/** Builds the parked choice for a tool-initiated question. */
+export function pendingChoiceForAsk(
+  task: Pick<TaskRow, "id">,
+  ask: ToolAsk,
+  resultTaskId: number | null,
+  resume: AskResumeOptions,
+): PendingChoice {
+  const options: PendingChoiceOption[] = ask.options.map((option, index) => {
+    // A foreach task with a join must enter through the fan-out path even for
+    // a single state, otherwise the barrier row is never created.
+    const nextStates =
+      resume.joinTaskId != null &&
+      resume.fanOut &&
+      option.nextStates === undefined &&
+      option.nextState !== undefined
+        ? [option.nextState]
+        : option.nextStates;
+
+    const value =
+      option.toolStateAppend ?? option.nextState ?? nextStates ?? null;
+
+    return {
+      id: option.id || `toolAsk:${index}`,
+      label: option.label,
+      ...(option.description ? { description: option.description } : {}),
+      value,
+      resultTaskId,
+      appendState: option.toolStateAppend !== undefined,
+      source: "dynamic",
+      sourceHandle: "fallback",
+      ...(nextStates !== undefined
+        ? { nextStates }
+        : option.nextState !== undefined
+          ? { nextState: option.nextState }
+          : {}),
+      ...(resume.joinTaskId != null ? { joinTaskId: resume.joinTaskId } : {}),
+      ...(option.toolStateAppend !== undefined
+        ? { toolStateAppend: option.toolStateAppend }
+        : {}),
+    };
+  });
+
+  return {
+    kind: "toolAsk",
+    taskId: task.id,
+    prompt: ask.prompt,
+    choiceType: ask.choiceType ?? "list",
+    acceptLabel: ask.acceptLabel ?? "Continue",
+    recommendedOptionId: ask.recommendedOptionId ?? null,
+    options,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 /** Executes a tool task and enqueues the resulting next step(s). */
@@ -212,7 +381,22 @@ export async function processToolStep(
     return;
   }
 
-  const { result, summary, nextSteps } = execution.outcome;
+  const { result, summary, nextSteps, ask, nextTaskId } = execution.outcome;
+
+  if (ask) {
+    const pendingChoice = pendingChoiceForAsk(task, ask, nextTaskId, {
+      fanOut: task.toolOutputType === "foreach",
+      joinTaskId:
+        task.toolOutputType === "foreach" ? (task.joinTaskId ?? null) : null,
+    });
+    await awaitStep(
+      row.id,
+      pendingChoice,
+      result,
+      summary ?? pendingChoice.prompt,
+    );
+    return;
+  }
 
   if (nextSteps.length > 0) {
     const ids = await enqueueSteps(nextSteps);

@@ -8,6 +8,7 @@ interface UseSaveEntityOptions<
   Values extends FieldValues,
   Variables,
   CreateData,
+  UpdateData = unknown,
 > {
   form: UseFormReturn<Values>;
   /** Existing entity id; when undefined the create action is used. */
@@ -15,8 +16,15 @@ interface UseSaveEntityOptions<
   /** Maps form values to mutation variables. May throw a validation error. */
   toVariables: (values: Values) => Variables;
   create: SaveAction<Variables, CreateData>;
-  update: SaveAction<Variables & { id: number }>;
-  onCreated?: (data: CreateData | null | undefined, values: Values) => void;
+  update: SaveAction<Variables & { id: number }, UpdateData>;
+  onCreated?: (
+    data: CreateData | null | undefined,
+    values: Values,
+  ) => void | Promise<void>;
+  onUpdated?: (
+    data: UpdateData | null | undefined,
+    values: Values,
+  ) => void | Promise<void>;
   onBuildError?: (error: unknown) => void;
 }
 
@@ -28,6 +36,7 @@ export function useSaveEntity<
   Values extends FieldValues,
   Variables,
   CreateData = unknown,
+  UpdateData = unknown,
 >({
   form,
   id,
@@ -35,8 +44,9 @@ export function useSaveEntity<
   create,
   update,
   onCreated,
+  onUpdated,
   onBuildError,
-}: UseSaveEntityOptions<Values, Variables, CreateData>) {
+}: UseSaveEntityOptions<Values, Variables, CreateData, UpdateData>) {
   return form.handleSubmit(async (values) => {
     let variables: Variables;
 
@@ -48,11 +58,12 @@ export function useSaveEntity<
     }
 
     if (id !== undefined) {
-      await update({ ...variables, id });
+      const { data } = await update({ ...variables, id });
+      await onUpdated?.(data, values);
       return;
     }
 
     const { data } = await create(variables);
-    onCreated?.(data, values);
+    await onCreated?.(data, values);
   });
 }
