@@ -155,26 +155,120 @@ export async function executeToolAttempt(
       // target so the answer can fan out, but do not plan (and discard) rows.
       nextTaskId = resolved.nextTaskId;
     } else {
-      const foreach = planForeach({
-        row,
-        execution,
-        nextTaskId,
-        nextState,
-        nextToolState,
-        joinTaskId: task.joinTaskId,
-      });
+      const handle = subflowExitHandle(task, execution);
 
-      itemCount = foreach.itemCount;
-      nextSteps = foreach.nextSteps;
-      nextTaskId = foreach.nextTaskId;
-      forkGroupId = foreach.forkGroupId;
-      joinTaskId = foreach.joinTaskId;
+      if (endFlow) {
+        nextTaskId = null;
+      } else if (execution.foreach == null) {
+        // A foreach-configured tool may return a single result without a
+        // fan-out (for example refine_prompt refining or passing through one
+        // task). Continue once through the normal target instead of treating
+        // it as an empty foreach.
+        if (row.depth >= MAX_CHAIN_DEPTH) {
+          nextTaskId = null;
+          note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+        } else {
+          const target = await resolveNextTarget(
+            row,
+            task.id,
+            nextTaskId,
+            handle,
+          );
+          nextTaskId = target?.taskId ?? null;
 
-      if (foreach.failureNote) {
-        return { ok: false, toolKey, note: foreach.failureNote };
+          const foreach = planForeach({
+            row,
+            execution,
+            nextTaskId,
+            nextState,
+            nextToolState,
+            joinTaskId: task.joinTaskId,
+            subflowInstanceId: target?.subflowInstanceId ?? null,
+          });
+
+          itemCount = foreach.itemCount;
+          nextSteps = foreach.nextSteps;
+          nextTaskId = foreach.nextTaskId;
+          forkGroupId = foreach.forkGroupId;
+          joinTaskId = foreach.joinTaskId;
+
+          if (foreach.failureNote) {
+            return { ok: false, toolKey, note: foreach.failureNote };
+          }
+          if (foreach.note) note = foreach.note;
+        }
+      } else {
+        const rawForkTaskId = execution.foreach.nextTaskId ?? nextTaskId;
+        const rawJoinTaskId = task.joinTaskId ?? null;
+
+        const forkTarget =
+          rawForkTaskId == null
+            ? null
+            : await resolveNextTarget(row, task.id, rawForkTaskId, handle);
+        const joinTarget =
+          rawJoinTaskId == null
+            ? null
+            : await resolveNextTarget(row, task.id, rawJoinTaskId, handle);
+
+        const foreach = planForeach({
+          row,
+          execution,
+          nextTaskId: forkTarget?.taskId ?? null,
+          nextState,
+          nextToolState,
+          joinTaskId: joinTarget?.taskId ?? null,
+          subflowInstanceId: forkTarget?.subflowInstanceId ?? null,
+          joinSubflowInstanceId: joinTarget?.subflowInstanceId ?? null,
+        });
+
+        itemCount = foreach.itemCount;
+        nextSteps = foreach.nextSteps;
+        nextTaskId = foreach.nextTaskId;
+        forkGroupId = foreach.forkGroupId;
+        joinTaskId = foreach.joinTaskId;
+
+        if (foreach.failureNote) {
+          return { ok: false, toolKey, note: foreach.failureNote };
+        }
+
+        if (foreach.note) note = foreach.note;
+
+        // An empty foreach without a join barrier has no branch work, but at
+        // the end of a placed subflow it still has to leave through the exit
+        // so the parent flow can continue.
+        if (
+          foreach.itemCount === 0 &&
+          nextSteps.length === 0 &&
+          nextTaskId == null &&
+          joinTarget == null
+        ) {
+          if (row.depth >= MAX_CHAIN_DEPTH) {
+            note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+          } else {
+            const exitTarget = await resolveNextTarget(
+              row,
+              task.id,
+              null,
+              handle,
+            );
+            if (exitTarget) {
+              nextSteps = [
+                planNormalNext({
+                  row,
+                  execution,
+                  nextTaskId: exitTarget.taskId,
+                  subflowInstanceId: exitTarget.subflowInstanceId,
+                  nextState,
+                  nextToolState,
+                }),
+              ];
+              nextTaskId = exitTarget.taskId;
+            } else {
+              note = "foreach returned no items — run finished";
+            }
+          }
+        }
       }
-
-      if (foreach.note) note = foreach.note;
     }
 
     const result = buildToolResult({

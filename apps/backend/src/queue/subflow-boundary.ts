@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { db, subflowInstances, subflows } from "@repo/db";
+import { db, subflowInstances, subflows, tasks } from "@repo/db";
+import { templateEntryTaskId } from "../schema/task/subflow/subflow-instances/definition";
 import type { QueuedRow } from "./types";
 
 type InstanceRow = typeof subflowInstances.$inferSelect;
@@ -52,6 +53,53 @@ export function exitTaskFor(
   return exact ?? null;
 }
 
+/**
+ * Chooses the task to run when a template task points outside its subflow.
+ * A wired exit boundary owns the parent continuation; when the exit has no
+ * continuation yet, keep the template's explicit external target instead of
+ * dropping the rest of the flow.
+ */
+export function pickExitContinuationTarget(
+  exitTaskId: number | null | undefined,
+  exitFallbackTaskId: number | null | undefined,
+  nextTaskId: number | null,
+): number | null {
+  if (exitTaskId != null && exitFallbackTaskId != null) return exitTaskId;
+  return nextTaskId ?? exitTaskId ?? null;
+}
+
+/**
+ * Returns the shared template task a placed instance should enter. Repairs an
+ * instance whose stored entry no longer matches the template (for example
+ * after a standard update shifted template task ids) before a run uses it.
+ */
+export async function resolveInstanceEntryTaskId(
+  instance: InstanceRow,
+): Promise<number | null> {
+  const [template] = await db
+    .select({ definition: subflows.definition })
+    .from(subflows)
+    .where(eq(subflows.id, instance.subflowId))
+    .limit(1);
+  const templateEntry = templateEntryTaskId(template?.definition);
+  const candidate = templateEntry ?? instance.entryTemplateTaskId;
+
+  const [entryTask] = await db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(eq(tasks.id, candidate))
+    .limit(1);
+  if (!entryTask) return null;
+
+  if (candidate !== instance.entryTemplateTaskId) {
+    await db
+      .update(subflowInstances)
+      .set({ entryTemplateTaskId: candidate, updatedAt: new Date() })
+      .where(eq(subflowInstances.id, instance.id));
+  }
+  return candidate;
+}
+
 /** True when `taskId` is one of the shared template's canonical tasks. */
 async function isTemplateTask(
   instanceId: number,
@@ -70,13 +118,13 @@ async function isTemplateTask(
     .where(eq(subflows.id, instance.subflowId))
     .limit(1);
   const definition = template?.definition;
-  const tasks =
+  const templateTasks =
     definition != null && typeof definition === "object"
       ? (definition as Record<string, unknown>).tasks
       : null;
-  if (!Array.isArray(tasks)) return false;
+  if (!Array.isArray(templateTasks)) return false;
 
-  return tasks.some(
+  return templateTasks.some(
     (task) =>
       task != null &&
       typeof task === "object" &&
@@ -114,7 +162,19 @@ export async function resolveNextTarget(
     }
     const exit = exitTaskFor(instance, taskId, sourceHandle);
     if (exit?.exitTaskId != null) {
-      return { taskId: exit.exitTaskId, subflowInstanceId: null };
+      const [exitRow] = await db
+        .select({ fallbackTaskId: tasks.fallbackTaskId })
+        .from(tasks)
+        .where(eq(tasks.id, exit.exitTaskId))
+        .limit(1);
+      const targetTaskId = pickExitContinuationTarget(
+        exit.exitTaskId,
+        exitRow?.fallbackTaskId ?? null,
+        nextTaskId,
+      );
+      if (targetTaskId != null) {
+        return { taskId: targetTaskId, subflowInstanceId: null };
+      }
     }
     return { taskId: nextTaskId, subflowInstanceId: null };
   }

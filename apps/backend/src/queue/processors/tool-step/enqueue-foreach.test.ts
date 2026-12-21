@@ -137,4 +137,69 @@ describe("planForeach", () => {
     expect(plan.nextSteps).toEqual([]);
     expect(plan.failureNote).toMatch(/cannot be nested/);
   });
+
+  it("continues once when a foreach-configured tool returns a plain result", () => {
+    const plan = planForeach({
+      row: row({ subflowInstanceId: null }),
+      execution: {
+        output: null,
+        summary: "",
+        nextState: "Refined single task",
+      },
+      nextTaskId: 20,
+      nextState: "Refined single task",
+      nextToolState: [{ refine_prompt: { ok: true } }],
+      subflowInstanceId: 9,
+    });
+
+    expect(plan.failureNote).toBeUndefined();
+    expect(plan.note).toBeUndefined();
+    expect(plan.itemCount).toBeUndefined();
+    expect(plan.forkGroupId).toBeUndefined();
+    expect(plan.nextTaskId).toBe(20);
+    expect(plan.nextSteps).toEqual([
+      expect.objectContaining({
+        taskId: 20,
+        subflowInstanceId: 9,
+        state: "Refined single task",
+        toolState: [{ refine_prompt: { ok: true } }],
+      }),
+    ]);
+    expect(plan.nextSteps[0]!.forkGroupId).toBeUndefined();
+  });
+
+  it("leaves an empty no-join foreach for the caller to exit or stop", () => {
+    const plan = planForeach({
+      row: row(),
+      execution: { output: null, summary: "", foreach: { items: [] } },
+      nextTaskId: 20,
+      nextState: "input",
+      nextToolState: [],
+    });
+
+    expect(plan.itemCount).toBe(0);
+    expect(plan.failureNote).toBeUndefined();
+    expect(plan.note).toBeUndefined();
+    expect(plan.nextTaskId).toBeNull();
+    expect(plan.nextSteps).toEqual([]);
+  });
+
+  it("uses resolved instance scopes for branches and the join", () => {
+    const plan = planForeach({
+      row: row({ subflowInstanceId: 1 }),
+      execution: { output: null, summary: "", foreach: { items: [{ a: 1 }] } },
+      nextTaskId: 20,
+      nextState: "input",
+      nextToolState: [],
+      joinTaskId: 30,
+      subflowInstanceId: 7,
+      joinSubflowInstanceId: 8,
+    });
+
+    expect(plan.nextSteps.map((step) => step.subflowInstanceId)).toEqual([
+      7,
+      8,
+    ]);
+    expect(plan.nextSteps.map((step) => step.taskId)).toEqual([20, 30]);
+  });
 });

@@ -3,13 +3,13 @@
   "version": 2,
   "name": "Find Context and Refine Prompt",
   "key": "find-context-and-refine-prompt",
-  "definitionVersion": 1,
+  "definitionVersion": 2,
   "tasks": [
     {
       "name": "Find Category",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "find-files",
+      "fallbackTaskId": "if-files-exist",
       "toolKey": "find_category",
       "toolConfig": {
         "allowEmpty": true
@@ -35,7 +35,7 @@
       "name": "Filter Tool State",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "filter-tool-state-5",
+      "fallbackTaskId": "filter-tool-state-3",
       "toolKey": "filter_tool_state",
       "toolConfig": {
         "mode": "blacklist",
@@ -67,7 +67,7 @@
       "name": "Filter Tool State",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "filter-tool-state-3",
+      "fallbackTaskId": "filter-tool-state",
       "toolKey": "filter_tool_state",
       "toolConfig": {
         "mode": "blacklist",
@@ -184,37 +184,6 @@
       "slot": 343
     },
     {
-      "name": "Filter Tool State",
-      "type": "tool",
-      "decisionId": null,
-      "fallbackTaskId": "filter-tool-state-2",
-      "toolKey": "filter_tool_state",
-      "toolConfig": {
-        "mode": "blacklist",
-        "where": {
-          "has": {
-            "path": "category"
-          }
-        }
-      },
-      "toolOutputType": "normal",
-      "onTrueTaskId": null,
-      "onFalseTaskId": null,
-      "joinTaskId": null,
-      "model": null,
-      "decisionModel": null,
-      "decisionStateConfig": null,
-      "forceUserDecideIfNoMatch": true,
-      "canRunInParallel": true,
-      "prioritize": false,
-      "userDecisionType": "list",
-      "userDecisionConfig": null,
-      "taskResults": [],
-      "userDecisionOptions": [],
-      "key": "filter-tool-state-5",
-      "slot": 361
-    },
-    {
       "name": "Find Todos",
       "type": "tool",
       "decisionId": null,
@@ -222,7 +191,8 @@
       "toolKey": "find_todos",
       "toolConfig": {
         "limit": 10,
-        "allowEmpty": true
+        "allowEmpty": true,
+        "includeDone": true
       },
       "toolOutputType": "normal",
       "onTrueTaskId": null,
@@ -245,10 +215,10 @@
       "name": "Refine prompt",
       "type": "tool",
       "decisionId": null,
-      "fallbackTaskId": "filter-tool-state",
+      "fallbackTaskId": "filter-tool-state-2",
       "toolKey": "refine_prompt",
       "toolConfig": null,
-      "toolOutputType": "normal",
+      "toolOutputType": "foreach",
       "onTrueTaskId": null,
       "onFalseTaskId": null,
       "joinTaskId": null,
@@ -291,6 +261,89 @@
       "userDecisionOptions": [],
       "key": "find-folders",
       "slot": 356
+    },
+    {
+      "name": "If files exist",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": null,
+      "toolKey": "if",
+      "toolConfig": {
+        "where": {
+          "has": {
+            "path": "files"
+          }
+        }
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": "find-folders-2",
+      "onFalseTaskId": "find-files",
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "if-files-exist",
+      "slot": 381
+    },
+    {
+      "name": "Find Folders",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "refine-prompt-2",
+      "toolKey": "find_folders",
+      "toolConfig": {
+        "limit": 10,
+        "allowEmpty": true
+      },
+      "toolOutputType": "normal",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": true,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "find-folders-2",
+      "slot": 382
+    },
+    {
+      "name": "Refine prompt",
+      "type": "tool",
+      "decisionId": null,
+      "fallbackTaskId": "filter-tool-state",
+      "toolKey": "refine_prompt",
+      "toolConfig": {
+        "maxTasks": 10
+      },
+      "toolOutputType": "foreach",
+      "onTrueTaskId": null,
+      "onFalseTaskId": null,
+      "joinTaskId": null,
+      "model": null,
+      "decisionModel": null,
+      "decisionStateConfig": null,
+      "forceUserDecideIfNoMatch": true,
+      "canRunInParallel": false,
+      "prioritize": false,
+      "userDecisionType": "list",
+      "userDecisionConfig": null,
+      "taskResults": [],
+      "userDecisionOptions": [],
+      "key": "refine-prompt-2",
+      "slot": 383
     }
   ],
   "decisions": [],
@@ -310,5 +363,5 @@
   "subflowRefs": [],
   "description": "",
   "kind": "subflow",
-  "notes": "Added Context and refine"
+  "notes": "Parallel flows to prepare for file uploads."
 }
