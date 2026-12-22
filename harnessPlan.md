@@ -180,6 +180,14 @@ interface CallableTool {
 Built-ins are adapted from `ToolDefinition`. Flows are adapted from the
 `flowTools` table. The agent loop does not care which kind it is.
 
+Subflows are first-class callable tools too. A `flowTools` row references any
+`subflows` row regardless of its `kind` (`flow` or `subflow`). A direct subflow
+call starts a child run at the marked entry task with no parent placement
+instance, and nested subflow references inside it are handled by the same
+nested runner through `processStep`. The model may decide *when* to call an
+allowlisted subflow; it cannot discover or invoke an unexposed or
+un-allowlisted subflow.
+
 ---
 
 ## 4. Part A: the LLM tool harness
@@ -557,9 +565,11 @@ Implementation notes:
   or treats them as a reason to block.
 - `runNestedRun` processes one step at a time. It still handles subflow entry/
   exit boundaries, foreach joins, and decisions because it calls the same
-  `processStep`. It must also call `settleStandardRunIfIdle` (or an equivalent
-  child-run settle) itself; the global queue loop's settlement hook never sees
-  these steps.
+  `processStep`. This includes direct model calls to a subflow template (start
+  at its marked entry task, no placement instance) and nested subflow
+  references inside it. It must also call `settleStandardRunIfIdle` (or an
+  equivalent child-run settle) itself; the global queue loop's settlement hook
+  never sees these steps.
 - On backend restart, child runs have no surviving nested runner. Startup
   cleanup must fail/cancel runs with `parentRunId != null` that are still
   `running`, and cancel their queued steps, so they do not linger forever or
@@ -647,6 +657,51 @@ A flow tool's risk must not be lower than the riskiest tool it can reach.
 - Show the inferred risk in the agent builder and in the input node inspector.
 - Recompute on flow save; if a later edit adds a destructive tool, raise the
   flow's risk and surface a warning in agents that reference it.
+
+### 5.7 Subflows as directly callable tools
+
+The model must be able to choose and run a subflow on its own, not only when a
+parent flow graph already places that subflow as a node. Use the same callable
+tool mechanism rather than a separate agent-subflow feature:
+
+- **Exposure:** any `subflows` row can expose one or more tools by marking an
+  input node (or the definition's declared entry task when it is an input node)
+  through `flowTools`. `kind` (`flow` vs. `subflow`) does not restrict
+  callability. `flowTools.subflowId` points at the subflow template row and
+  `entryTaskId` points at a task inside that subflow. Reject at save time if the
+  entry task is missing, not in the subflow, or is not an input/declared entry;
+  if a subflow has no input node, the user adds one to make it callable.
+- **Discovery and selection:** the agent builder's flow picker lists callable
+  subflows alongside flows with the same risk and schema preview. Runtime
+  resolves them by stable `flowTools.key` through `agentCapabilities`
+  (`kind: "flow"`, `ref: key`). The model chooses whether and when to call an
+  allowlisted subflow, but cannot call one that is disabled, unexposed, or not
+  allowlisted.
+- **Invocation:** the LLM function name is `flow_<sanitized key>` exactly as
+  for any flow tool. `runNestedRun` creates a child run with
+  `startTaskId = entryTaskId`, `parentRunId` set to the agent run, and
+  `state` / `toolState` seeded from the validated args. No `subflowInstances`
+  placement row or parent flow run is required; the child run walks the
+  subflow template's own task rows starting at the entry task.
+- **Nested subflows:** tasks inside the callable subflow that reference or place
+  another subflow execute through the existing `processStep` boundary handling.
+  `maxFlowCallDepth` counts both flow-tool calls and subflow expansion so a
+  subflow chain cannot recurse without bound. Cycle detection covers both
+  flow-tool calls and subflow keys.
+- **Result contract:** direct subflow calls use the same auto/`end_flow`
+  settlement, `outputs` mapping, `outputSchema` validation, and mapped-output
+  return as flows. When the child run reaches a terminal task or exit boundary,
+  it settles normally without needing a parent flow to continue. Internal
+  toolState, queued rows, and run history are never returned to the model.
+- **Risk and permissions:** risk inference recursively walks the subflow's
+  tasks and nested subflows. A directly called subflow runs as the parent run's
+  user and re-checks subflow visibility. User-decision tasks remain rejected at
+  save time / return `requires_user_input` at run time.
+- **Tests:** direct call to a subflow tool with no parent placement; nested
+  subflow boundary inside it executes; outputs are mapped and validated;
+  unexposed/un-allowlisted or disabled subflow denied; cycle and
+  `maxFlowCallDepth` enforced across subflow nesting; risk includes reachable
+  nested tools.
 
 ---
 
@@ -1287,10 +1342,16 @@ individual tools, so a newly added tool cannot bypass them.
 - Required output fields with no terminal result produce `contract_violation`.
 - Nested runner handles a tool step, a decision branch, a switch, and a
   foreach/join.
+- Direct subflow call: a subflow with a marked input/entry is callable as
+  `flow_<key>` without being placed in a parent flow; nested subflow
+  references inside it execute through the nested runner and settle normally.
+- Subflow entry validation rejects missing, foreign, or non-input entries;
+  unexposed, disabled, or un-allowlisted subflows are denied.
 - Child runs are excluded from the global queue.
 - Deadline and cancellation propagate.
 - Flow risk inference follows branches, subflows, and foreach children.
-- Cycle detection and `maxFlowCallDepth`.
+- Cycle detection and `maxFlowCallDepth`, including across direct subflow
+  calls and nested subflow expansion.
 - User-decision flow rejected at save time / `requires_user_input` at run time.
 
 ### Agents
@@ -1355,6 +1416,8 @@ individual tools, so a newly added tool cannot bypass them.
 3. Exclude child runs from `findNextQueuedStep`.
 4. Handle `requires_user_input`, contract violations, and step failures.
 5. Add flow nesting limits and cycle checks.
+6. Allow direct subflow calls (no placement instance) and verify nested subflow
+   boundaries execute through the same nested runner.
 
 ### Phase 4 — agents
 
@@ -1406,8 +1469,10 @@ Expose the same curated catalog to external clients with scopes and auth.
    inline "approve this tool/flow call" card.
 5. **Trial coverage:** run each write call in a trial, or run the entire flow
    call in a trial and commit at the end.
-6. **Flow interfaces:** one tool per input node, or one tool per flow with
-   multiple entry variants.
+6. **Flow interfaces:** one tool per marked input/entry node on a flow or
+   subflow, or one tool per flow with multiple entry variants. In either case,
+   a subflow is callable through the same `flowTools` mechanism with no
+   separate subflow-only path.
 7. **JSON-plan fallback:** support non-tool-capable models, or require a
    `tools` capability for agents?
 8. **MCP now or later:** only needed if external LLMs must drive Rolodex.
