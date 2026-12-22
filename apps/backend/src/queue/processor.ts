@@ -1,7 +1,6 @@
 import { db, getAppSettings } from "@repo/db";
-import { processAssistedStep } from "./assisted-step";
 import { warmQueuedRows } from "./model-warmup";
-import { getRun, setRunStatus, settleStandardRunIfIdle } from "./run-store";
+import { settleStandardRunIfIdle } from "./run-store";
 import { processDecisionStep } from "./processors/decision-step";
 import { processToolStep } from "./processors/tool-step";
 import { processUserDecisionStep } from "./processors/user-decision-step";
@@ -14,7 +13,11 @@ import {
   resetRunningSteps,
 } from "./step-store";
 import { inheritedForkFields } from "./joins";
-import { loadSubflowInstance, resolveNextTarget } from "./subflow-boundary";
+import {
+  loadSubflowInstance,
+  resolveInstanceEntryTaskId,
+  resolveNextTarget,
+} from "./subflow-boundary";
 import type { QueuedRow, TaskRow } from "./types";
 
 // A single in-process guard: only one queue loop runs at a time. A wake-up
@@ -22,6 +25,13 @@ import type { QueuedRow, TaskRow } from "./types";
 // after it drains, instead of exiting just before work becomes runnable.
 let processing = false;
 let rerunRequested = false;
+
+/** Delay before retrying the loop after a transient queue/bookkeeping error. */
+const QUEUE_RECOVERY_DELAY_MS = 1000;
+
+function waitForRecovery(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, QUEUE_RECOVERY_DELAY_MS));
+}
 
 /**
  * Kicks off the queue loop. If a loop is already running, it is asked to run
@@ -59,7 +69,15 @@ async function processQueue(): Promise<void> {
   try {
     do {
       rerunRequested = false;
-      await runQueueLoop();
+      try {
+        await runQueueLoop();
+      } catch (err) {
+        // A loop-level failure must not leave queued work abandoned with no
+        // future trigger. Log it and re-enter after a short delay.
+        console.error("Queue loop failed; retrying:", err);
+        rerunRequested = true;
+        await waitForRecovery();
+      }
     } while (rerunRequested);
   } finally {
     processing = false;
@@ -70,21 +88,6 @@ async function runQueueLoop(): Promise<void> {
   const running = new Map<number, Promise<void>>();
   let exclusiveRunning = false;
 
-  /**
-   * Assisted runs are sequential, so a step that cannot run means the run is
-   * over. Standard runs may fan out, so leave their history alone here.
-   */
-  const failAssistedRun = async (
-    row: QueuedRow,
-    note: string,
-  ): Promise<void> => {
-    const run = await getRun(row.runId).catch(() => undefined);
-    if (run?.mode === "assisted") {
-      await setRunStatus(run.id, "failed").catch(() => undefined);
-      console.error(`Queue: assisted run ${run.id} failed: ${note}`);
-    }
-  };
-
   /** Starts one step and keeps it in the in-flight map until it settles. */
   const launch = (row: QueuedRow, task: TaskRow): void => {
     const promise = (async () => {
@@ -94,13 +97,17 @@ async function runQueueLoop(): Promise<void> {
         const message = err instanceof Error ? err.message : String(err);
         await finishStep(row.id, "failed", {
           note: `queue error: ${message}`,
-        }).catch(() => undefined);
-        await failAssistedRun(row, `queue error: ${message}`);
+        }).catch((finishError) => {
+          console.error(
+            `Queue: could not mark step ${row.id} failed after "${message}":`,
+            finishError,
+          );
+        });
       } finally {
         running.delete(row.id);
         if (!task.canRunInParallel) exclusiveRunning = false;
         // Standard chains can fan out; this only ends the run once every
-        // branch has settled. Assisted runs keep their review statuses.
+        // branch has settled.
         await settleStandardRunIfIdle(row.runId).catch(() => undefined);
       }
     })();
@@ -109,76 +116,47 @@ async function runQueueLoop(): Promise<void> {
     if (!task.canRunInParallel) exclusiveRunning = true;
   };
 
-  /**
-   * Loads the task for a step and forces assisted-run steps to run alone, even
-   * when their task definition allows parallel execution.
-   */
+  /** Loads the task for a step. */
   const loadRunnableTask = async (
     row: QueuedRow,
   ): Promise<TaskRow | undefined> => {
-    const task = await db.query.tasks.findFirst({
+    return db.query.tasks.findFirst({
       where: { id: row.taskId },
     });
-    if (!task) return undefined;
-    const run = await getRun(row.runId);
-    return run?.mode === "assisted"
-      ? { ...task, canRunInParallel: false }
-      : task;
   };
 
   for (;;) {
-    // While steps are running, warm the model for whatever is next so the
-    // load overlaps the current work instead of delaying the next step.
-    if (running.size > 0) {
-      const upcoming = await findNextQueuedStep();
-      if (upcoming) void warmQueuedRows([upcoming]);
-    }
-
-    // Nothing is running: prioritized work goes first, then parallel-capable,
-    // then exclusive.
-    if (running.size === 0) {
-      const row = await findNextQueuedStep();
-      if (!row) break;
-
-      const task = await loadRunnableTask(row);
-      if (!task) {
-        await finishStep(row.id, "failed", {
-          note: "task no longer exists",
-        });
-        await failAssistedRun(row, "task no longer exists");
-        await settleStandardRunIfIdle(row.runId).catch(() => undefined);
-        continue;
+    try {
+      // While steps are running, warm the model for whatever is next so the
+      // load overlaps the current work instead of delaying the next step.
+      if (running.size > 0) {
+        const upcoming = await findNextQueuedStep();
+        if (upcoming) void warmQueuedRows([upcoming]);
       }
 
-      launch(row, task);
-      continue;
-    }
+      // Nothing is running: prioritized work goes first, then parallel-capable,
+      // then exclusive.
+      if (running.size === 0) {
+        const row = await findNextQueuedStep();
+        if (!row) {
+          // No in-process step owns a running row. If bookkeeping failed
+          // after claim, move the orphan back to queued instead of silently
+          // abandoning the rest of its chain.
+          const recovered = await resetRunningSteps();
+          if (recovered > 0) {
+            console.warn(
+              `Queue: recovered ${recovered} orphaned running task(s)`,
+            );
+            continue;
+          }
+          break;
+        }
 
-    // An exclusive step owns the queue until it finishes.
-    if (exclusiveRunning) {
-      if (running.size > 0) await Promise.race(running.values());
-      continue;
-    }
-
-    // A prioritized exclusive step must be next. Do not start more parallel
-    // work; let the in-flight steps drain so it can run alone.
-    if (await hasPrioritizedExclusiveStep()) {
-      if (running.size > 0) await Promise.race(running.values());
-      continue;
-    }
-
-    const settings = await getAppSettings();
-    const maxParallel = Math.max(1, settings.maxParallelTasks);
-
-    if (running.size < maxParallel) {
-      const row = await findNextQueuedStep({ onlyParallel: true });
-      if (row) {
         const task = await loadRunnableTask(row);
         if (!task) {
           await finishStep(row.id, "failed", {
             note: "task no longer exists",
           });
-          await failAssistedRun(row, "task no longer exists");
           await settleStandardRunIfIdle(row.runId).catch(() => undefined);
           continue;
         }
@@ -186,14 +164,54 @@ async function runQueueLoop(): Promise<void> {
         launch(row, task);
         continue;
       }
-    }
 
-    // No parallel work can start; wait for capacity or for all of it to
-    // drain so an exclusive step can finally run. The map can drain while
-    // `getAppSettings`/`findNextQueuedStep` above were in flight, and racing
-    // an empty iterator would wait forever.
-    if (running.size > 0) {
-      await Promise.race(running.values());
+      // An exclusive step owns the queue until it finishes.
+      if (exclusiveRunning) {
+        if (running.size > 0) await Promise.race(running.values());
+        continue;
+      }
+
+      // A prioritized exclusive step must be next. Do not start more parallel
+      // work; let the in-flight steps drain so it can run alone.
+      if (await hasPrioritizedExclusiveStep()) {
+        if (running.size > 0) await Promise.race(running.values());
+        continue;
+      }
+
+      const settings = await getAppSettings();
+      const maxParallel = Math.max(1, settings.maxParallelTasks);
+
+      if (running.size < maxParallel) {
+        const row = await findNextQueuedStep({ onlyParallel: true });
+        if (row) {
+          const task = await loadRunnableTask(row);
+          if (!task) {
+            await finishStep(row.id, "failed", {
+              note: "task no longer exists",
+            });
+            await settleStandardRunIfIdle(row.runId).catch(() => undefined);
+            continue;
+          }
+
+          launch(row, task);
+          continue;
+        }
+      }
+
+      // No parallel work can start; wait for capacity or for all of it to
+      // drain so an exclusive step can finally run. The map can drain while
+      // `getAppSettings`/`findNextQueuedStep` above were in flight, and racing
+      // an empty iterator would wait forever.
+      if (running.size > 0) {
+        await Promise.race(running.values());
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `Queue loop iteration failed (${message}); retrying:`,
+        err,
+      );
+      await waitForRecovery();
     }
   }
 
@@ -214,7 +232,13 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
       });
       return;
     }
-    const nextTaskId = instance.entryTemplateTaskId;
+    const nextTaskId = await resolveInstanceEntryTaskId(instance);
+    if (nextTaskId == null) {
+      await finishStep(row.id, "failed", {
+        note: "subflow instance entry task no longer exists",
+      });
+      return;
+    }
     await enqueueStep({
       taskId: nextTaskId,
       subflowInstanceId: instance.id,
@@ -311,14 +335,6 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
       },
       target != null ? "passed through input" : "input has no next task",
     );
-    return;
-  }
-
-  // Assisted runs execute one step at a time and stop for review instead of
-  // enqueueing their successor immediately.
-  const run = await getRun(row.runId);
-  if (run?.mode === "assisted") {
-    await processAssistedStep(row, task);
     return;
   }
 

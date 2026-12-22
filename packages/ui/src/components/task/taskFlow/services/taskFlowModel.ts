@@ -109,6 +109,7 @@ export function resolveRootSelection(
   rootTask: number | undefined,
   defaultTaskId: number | null | undefined,
   graphTasks: FlowTask[],
+  preferredTaskId?: number | null,
 ): {
   validRootTask: number | undefined;
   validDefaultTaskId: number | undefined;
@@ -123,12 +124,22 @@ export function resolveRootSelection(
     graphTasks.some((task) => task.id === defaultTaskId)
       ? defaultTaskId
       : undefined;
+  // While a subflow chart is open, its declared entry is the natural root.
+  // An explicit "First task" pick still wins through validRootTask.
+  const validPreferredTaskId =
+    preferredTaskId != null &&
+    graphTasks.some((task) => task.id === preferredTaskId)
+      ? preferredTaskId
+      : undefined;
 
   return {
     validRootTask,
     validDefaultTaskId,
     effectiveRootId:
-      validRootTask ?? validDefaultTaskId ?? graphTasks[0]?.id,
+      validRootTask ??
+      validPreferredTaskId ??
+      validDefaultTaskId ??
+      graphTasks[0]?.id,
   };
 }
 
@@ -179,15 +190,11 @@ export function resolveSubflowTargetTaskId(
 ): number | null {
   const instanceId = parseSubflowInstanceNodeId(nodeId);
   if (instanceId != null) {
-    const instance = instances.find(
-      (candidate) => candidate.id === instanceId,
-    );
+    const instance = instances.find((candidate) => candidate.id === instanceId);
     return instance?.entryTaskId ?? null;
   }
   const subflowId = parseSubflowNodeId(nodeId);
-  return subflowId == null
-    ? null
-    : entryTaskBySubflow.get(subflowId) ?? null;
+  return subflowId == null ? null : (entryTaskBySubflow.get(subflowId) ?? null);
 }
 
 /**
@@ -215,7 +222,10 @@ export function resolveSubflowExitTarget(
   const definition = subflows.find(
     (subflow) => subflow.id === subflowId,
   )?.definition;
-  const exit = findSubflowExit(definition, parseSubflowExitHandle(sourceHandle));
+  const exit = findSubflowExit(
+    definition,
+    parseSubflowExitHandle(sourceHandle),
+  );
   if (!exit || exit.sourceTaskId == null) return null;
   return { taskId: exit.sourceTaskId, sourceHandle: exit.sourceHandle ?? null };
 }
@@ -265,10 +275,7 @@ export function buildCanvasEdges({
     ];
   }
 
-  return buildInstanceEdges(
-    tasks,
-    taskToSubflow,
-    exitsBySubflow,
-    [...instances],
-  );
+  return buildInstanceEdges(tasks, taskToSubflow, exitsBySubflow, [
+    ...instances,
+  ]);
 }

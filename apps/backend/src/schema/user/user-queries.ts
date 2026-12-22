@@ -7,9 +7,13 @@ builder.queryType({
   fields: (t) => ({
     users: t.drizzleField({
       type: [SimpleUser],
+      description:
+        "Assignable accounts. The SimpleUser type exposes only id and display name.",
       resolve: (_query, _root, _args, ctx) => {
         requireUserId(ctx);
-        return db.query.users.findMany();
+        return db.query.users.findMany({
+          orderBy: (users, { asc }) => [asc(users.name), asc(users.id)],
+        });
       },
     }),
     adminUsers: t.drizzleField({

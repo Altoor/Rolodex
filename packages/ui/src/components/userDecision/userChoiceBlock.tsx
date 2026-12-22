@@ -27,7 +27,12 @@ export interface PendingChoiceOption {
 }
 
 export interface PendingChoice {
-  kind: "userDecision" | "decisionOutput" | "decisionTarget" | "nextStep";
+  kind:
+    | "userDecision"
+    | "decisionOutput"
+    | "decisionTarget"
+    | "toolAsk"
+    | "nextStep";
   taskId: number;
   prompt: string;
   choiceType: PendingChoiceType;

@@ -199,6 +199,12 @@ export async function syncStandardFlows(
               .returning();
             if (updated) bySourceKey.set(flow.key, updated);
           }
+          await reconcileSubflowInstances(
+            tx,
+            existing.id,
+            existing.definition,
+            existing.definition,
+          );
           result.skippedCustomized += 1;
           continue;
         }
@@ -289,6 +295,16 @@ export async function syncStandardFlows(
           authorId: seedOwnerId,
         });
       }
+
+      // Instance boundaries are derived from the template definition. Repair
+      // stale entry/exits even when the standard version itself is up to date
+      // (for example after an earlier seed changed template task ids).
+      await reconcileSubflowInstances(
+        tx,
+        existing.id,
+        existing.definition,
+        existing.definition,
+      );
 
       result.upToDate += 1;
     }

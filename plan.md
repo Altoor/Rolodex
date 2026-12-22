@@ -1,168 +1,244 @@
-# PR #31 fix plan — `feature/subflow-instances`
+# Plan: `refine_prompt` tool — intent refinement before acting
 
-Branch: `feature/subflow-instances` (PR #31 → `main`)
-Source: consolidated review (backend, data/migrations, UI, tests/CI/security).
+Branch: `feature/eval-task-improvement` (based on `98c023a`).
+Source: user request + `harnessPlan.md` (§3–§5: callable tools, result
+contract, policy, `requires_user_input`, confidence/score decisions).
+
+Goal: add one deterministic flow step, `refine_prompt`, that turns a raw user
+state into an explicit intent using the toolState gathered by earlier `find_*`
+steps. It rewrites the state only when that is safe, asks the user when it is
+not, and splits a state that contains several tasks into one state per task.
+
+Example:
+
+```text
+state:  "I've talked to kristian"
+toolState:
+  find_todos -> { todos: [{ name: "Check in with Kristian", ... }] }
+refine_prompt ->
+  "Mark the following todo (reminder) as done: 'Check in with Kristian'."
+```
+
+```text
+state:  "I've talked to kristian and Casper"
+refine_prompt (outputType: foreach, 2 items) ->
+  "Mark the following todo (reminder) as done: 'Check in with Kristian'."
+  "Mark the following todo (reminder) as done: 'Talk to Kasper'."
+```
 
 Rules for this pass:
 
-- Preserve existing public import paths and GraphQL contracts.
-- Every schema change gets a generated Drizzle migration.
-- Run `pnpm check-types`, targeted tests, and `pnpm --filter backend exec drizzle-kit generate` before committing.
-- Mark items `[x]` only after the code compiles and the relevant test exists/passes.
+- Preserve every existing public import path and GraphQL contract.
+- The tool is a normal registry tool; it must appear in the task builder with
+  schema-driven config controls.
+- No real-world side effects. `refine_prompt` only reads state/toolState and
+  calls models.
+- Every new behaviour gets a focused unit test; run `pnpm check-types`,
+  `pnpm lint`, and `pnpm test` before committing.
+- Mark items `[x]` only after the code compiles and the test exists/passes.
 
 ---
 
-## Blockers
+## 1. Product behaviour
 
-- [x] **B1. Multi-exit routing ignores the actual source handle.**
-      `queue/subflow-boundary.ts` (`exitTaskFor`), `processors/decision-step.ts`,
-      `answer-user-decision.ts`, `processors/tool-step.ts`.
-      Handle ids now flow from every call site (`String(result.id)`, `udo:<id>`,
-      `switch:case:<id>` / `switch:default`, `true`/`false`, `fallback`). A supplied
-      handle never falls back to `matches[0]`; only legacy choices without a handle
-      keep the old single-target behaviour. Covered by
-      `apps/backend/src/queue/subflow-boundary.test.ts`.
+### 1.1 One tool, three outcomes
 
-- [x] **B2. Positional seeded ids break existing instances after a standard update.**
-      `standardFlow/content.ts`, `standardFlow/materialize.ts`, `standardFlow/sync.ts`,
-      `standardFlow/review.ts`, `subflow/subflow-instance-service.ts`.
-      Catalog materialization now derives seeded ids from the stable source task id
-      (`seededTaskIdForSource`) instead of the array position, so reordering or
-      inserting tasks keeps existing ids. Every definition update (sync, reset,
-      template update) calls `reconcileSubflowInstances`, which realigns
-      `entryTemplateTaskId`, `exits[].sourceTaskId`, creates/removes exit boundary
-      rows, and fails in-flight queued steps that pointed at removed ids or exits.
+| Outcome        | When                                                                 | Result                                                                 |
+| -------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `clear`        | The state is already specific enough.                                | Pass the original state through unchanged.                             |
+| `refined`      | The LLM is confident, or a medium-confidence rewrite wins a score test. | Replace the state with one explicit instruction.                       |
+| `needs_input`  | Confidence is low, or several tasks are suspected but unconfirmed.    | Park the step with a choice block: "Did you mean …?" / "One or two tasks?" |
 
-- [x] **B3. `switch` targets are not remapped during materialization.**
-      `standardFlow/content.ts` reuses `remapSwitchConfig` for every task
-      `toolConfig`. Covered by `content.test.ts`.
+### 1.2 Confidence tiers (all configurable in `toolConfig`)
 
-- [x] **B4. Export/import/publish drop entry/exit metadata.**
-      `subflow-transfer/types.ts`, `export-import.ts`, `standardFlow/publish.ts`.
-      `entryTaskId`, `entryName`, and `exits` are in the file format, emitted on
-      export, remapped on import, and carried into the definition (and therefore
-      the content hash).
+- `certaintyScore` (default `0.7`): minimum LLM confidence to accept a rewrite
+  directly.
+- `askThreshold` (default `0.4`): below this confidence, ask without spending a
+  decision-model call.
+- `minimumScore` (default `0.6`): a medium-confidence rewrite must reach this
+  normalised improvement score on the decision model, otherwise ask.
+- Medium means `askThreshold <= confidence < certaintyScore`.
 
-- [x] **B5. Task picker opens empty with no expandable headers.**
-      `picker/organisms/picker-results.tsx`: empty state now keys off whether any
-      section has options, so collapsed groups still render their headers.
+### 1.3 Score test
 
-- [x] **B6. Foreach fork lineage is dropped at boundary/input hops.**
-      `queue/processor.ts` adds `...inheritedForkFields(row)` to entry, exit, and
-      input `enqueueStep` calls.
+For medium confidence, ask the System One decision model a `score` question:
 
-## Major
+```text
+Original: ...
+Proposed rewrite: ...
+Tool state: ...
 
-- [x] **M1. Boundary cleanup and integrity gaps.**
-      `clearBoundaryReferences` now clears `switch` JSON targets; `deleteTask`
-      rejects boundary rows; FKs added for `tasks.subflowInstanceId` and
-      `queuedTasks.subflowInstanceId` (cascade) with migration pre-cleanup.
+0 = less clear / less accurate
+1 = about the same
+2 = clearer but changes the meaning
+3 = clearly clearer and accurate, meaning preserved
+```
 
-- [x] **M2. Destructive subflow paths are not transactional.**
-      `deleteSubflow`, `dissolveSubflow`, `resetSubflowToStandard`, `forkSubflow`,
-      `deleteSubflowInstance`, and `deleteInstancesForTemplate` now share
-      transaction-scoped executors.
+Normalise `answer.score / 3`; accept when it is `>= minimumScore` **and** the
+answer confidence is not obviously low. Otherwise ask the user.
 
-- [x] **M3. Reset orphans user-added positive member tasks.**
-      `deleteOrphanedPositiveTasks` removes positive member rows in the old
-      definition that the standard no longer contains, including inbound links.
+### 1.4 Multiple tasks
 
-- [x] **M4. `createSubflow` skips membership validation and queue scope leaks.**
-      Create now validates task links like update; `resolveNextTarget` treats a
-      successor that is not a template member as a parent-flow target (through the
-      matching exit) instead of executing it in instance scope.
+The refiner returns up to `maxTasks` self-contained task states. Splitting is
+automatic only when:
 
-- [x] **M5. Container publish is lost on restart and then retired.**
-      `standardFlowsWritable()` defaults to read-only in production. A publish that
-      cannot write a file keeps `managedBy: "admin"` so startup does not retire it.
+- `allowSplit` is true,
+- `tasks.length > 1`,
+- `taskConfidence >= certaintyScore`,
+- the task output type is `foreach`.
 
-- [x] **M6. `applyToUsers: false` is defeated by the file write.**
-      The file write now only happens when applying to users.
+If there is any doubt (`taskConfidence < certaintyScore`), ask:
 
-- [x] **M7. UI unplaced subflows render self-loop edges.**
-      `subflowInstanceGraph.ts` skips member-to-member edges in the legacy branch.
+```text
+I found two possible tasks. Treat this as one task or split it?
+[ Treat as one ] [ Split into 2 tasks ]
+```
 
-- [x] **M8. UI every edge became non-reconnectable.**
-      Only edges actually re-pointed to a boundary/instance lose `reconnectable`.
+Split fan-out uses the normal foreach queue. Each child receives **only its own
+state** (new `foreach.itemStates` contract) and one `{ refine_task: ... }`
+toolState entry. If the task is not configured for `foreach`, fail early with a
+clear configuration error instead of silently collapsing the tasks.
 
-- [x] **M9. UI placing an instance drops legacy edges.**
-      Backend retargets inbound parent links to the new entry boundary on placement;
-      the UI re-attaches remaining legacy inbound/outbound edges to the (unique)
-      placement instead of dropping them.
+### 1.5 Asking the user
 
-## Medium
+Use the existing queue parking/answer path instead of adding a second
+interaction model:
 
-- [x] **D1. Standard lifecycle actions are not admin-gated.**
-      `syncStandardFlows`, reset, keep, restore, and seeded-standard delete/dissolve
-      require an administrator.
+- Extend `ToolExecution` with `ask`: prompt, options, optional recommended
+  option and choice type.
+- Extend `ToolAskOption` with `nextState` and `nextStates`.
+- `processToolStep` turns `execution.ask` into a persisted `PendingChoice`
+  (`kind: "toolAsk"`), stores the tool output on the parked step, and calls
+  `awaitStep`.
+- `answerUserDecision` resumes with `option.nextState` (or fans out one child
+  per `option.nextStates`) and appends the selected structured refinement to
+  toolState.
 
-- [x] **D2. Global suppression tombstone cascades on user deletion.**
-      `standardFlowSuppressions.ownerId` is nullable with `ON DELETE SET NULL`.
+The existing `UserChoiceBlock` already renders prompts/options, so no new
+interaction component is required.
 
-- [x] **D3. Subflow import does not remap `switch` config.**
-      Import remaps switch targets, result links, and option result links for both
-      the task rows and the stored definition.
+### 1.6 Output contract (forward-looking, harnessPlan §5.5)
 
-- [x] **D4. Startup races queue processing against standard sync.**
-      `server.ts` settles stale runs and syncs standards before `triggerQueue()`.
+Normal output:
 
-- [x] **D5. Publish can throw after the version committed.**
-      A failed post-commit apply is returned as `syncError` instead of throwing.
+```json
+{
+  "ok": true,
+  "status": "success" | "requires_user_input",
+  "original": "...",
+  "refined": "...",
+  "changed": true,
+  "confidence": 0.82,
+  "clarityScore": 0.67,
+  "reason": "...",
+  "tasks": [{ "state": "...", "summary": "..." }],
+  "question": { "prompt": "...", "options": [...] } | null
+}
+```
 
-- [x] **D6. Test/CI gaps.**
-      Added routing tests, stable-id/switch materialization tests, entry/exit file
-      tests, and a test that parses every committed `standard-flows/*.json`.
-      `ensureStandardCatalog` collects malformed-file conflicts per entry instead of
-      aborting the whole sync. DB-backed integration tests remain blocked by the
-      fact that CI has no Postgres service; the pure routing/reconciliation logic is
-      covered instead.
-
-- [x] **D7. UI fires the global sync on every Task Queue mount.**
-      Removed the mount-time sync mutation; seeding is an admin/startup concern.
-
-## Minor / nits
-
-- [x] **N1. Input rename input drags the node / Escape commits.**
-      Added `nodrag nopan` and a cancel flag.
-
-- [x] **N2. Instance “Remove” has no confirmation.**
-      Added a confirm prompt that explains the shared subflow is kept.
-
-- [x] **N3. “Add subflow” menu can overflow the viewport.**
-      Added `max-h-[80vh] overflow-y-auto`.
-
-- [x] **N4. Add-subflow failures are swallowed and double-clicks duplicate.**
-      Handler is awaited, guards against concurrent placement, and surfaces errors
-      and progress in the transfer status line.
-
-- [x] **N5. Export/import icons are swapped.**
-      Export uses the download icon; import uses the upload icon.
-
-- [x] **N6. Index nits.**
-      Added `standardFlowVersions.publishedBy` and
-      `standardFlowSuppressions.ownerId` indexes; dropped the redundant
-      `standard_flow_versions_flow_idx`.
-
-- [x] **N7. `deleteSubflow` is now destructive for existing API clients.**
-      Documented the delete vs. dissolve contracts in `README.md`.
-
-- [x] **N8. Fallback decisions report `branch: "none"` when an exit continues.**
-      Branch is computed after exit resolution.
-
-- [x] **N9. Task-level `subflowKey` does not persist to task rows.**
-      Verified this is intentional: `subflowKey`/`subflowVersion` are definition
-      metadata used by the catalog resolver. Task edits preserve them because
-      `refreshTemplateDefinitionForTask` merges the row snapshot over the existing
-      definition entry. No task column is needed; the README already describes the
-      field as a definition reference.
+Also append `{ refine_prompt: <same output> }` to toolState so downstream steps
+can inspect the decision without re-parsing state.
 
 ---
 
-## Verification
+## 2. Implementation
 
+### 2.1 Tool package
+
+- [x] `packages/tools/src/model/tool-execution.ts`: add `ToolAsk`,
+      `ToolAskOption`, and `ask`.
+- [x] `packages/tools/src/model/tool-execution.ts`: add
+      `foreach.itemStates?: (string | null)[]`.
+- [x] `packages/tools/src/model/tool.ts`: add harness metadata
+      `llmExposed?: boolean` and `risk?: "read" | "write" | "destructive" | "flow"`.
+- [x] `packages/tools/src/tools/refine/`:
+  - `refinePrompt.ts` — definition + `execute`.
+  - `context.ts` — bounded, readable toolState context.
+  - `prompt.ts` — system prompt + JSON schema + user prompt.
+  - `parse.ts` — strip fences, parse, clamp, validate.
+  - `decision.ts` — pure confidence-tier decision and split planning.
+  - `scoring.ts` — System One score call (injectable for tests).
+  - tests for parse/decision/context and the tool execution.
+- [x] Register the tool in `packages/tools/src/registry/registry.ts`.
+
+### 2.2 Queue
+
+- [x] `processors/tool-step.ts`: park on `execution.ask`; build
+      `PendingChoice` from the ask; keep the normal path unchanged.
+- [x] `processors/tool-step/enqueue-foreach.ts`: use `itemStates[index]` when
+      present.
+- [x] `user-choice.ts`: add `toolAsk` kind and `nextState` / `nextStates` on
+      options.
+- [x] `answer-user-decision.ts`: resume with `nextState`; fan out
+      `nextStates` as sibling steps. A confirmed fan-out also recreates the
+      foreach join barrier (`joinTaskId` on the option).
+
+### 2.3 UI (Atomic Design)
+
+- [x] Add a presentational `refine-block` organism/molecule:
+  - atom: `RefineStatusBadge` (clear / refined / needs input).
+  - molecule: `RefineChange` (original → refined + reason).
+  - organism: `RefinePromptBlock` (composes the above + optional task list +
+    confidence meter).
+- [x] Register it in `packages/ui/src/components/blocks/registry.tsx`, matched
+      by `toolKey === "refine_prompt"` or `output.block === "refine_prompt"`.
+- [x] Components receive data via props only; no fetching or mutations.
+
+### 2.4 Harness alignment
+
+- [x] Mark `refine_prompt` as `llmExposed: false`, `risk: "read"` (it only
+      reads context and calls models; its state edit is flow plumbing).
+- [x] Keep the result contract (`ok`, `status`, `question`) shaped like the
+      planned flow-tool result so agents can later consume it unchanged.
+- [x] Record the confidence/score decision in the output for future evaluation
+      metrics (precision of refinement, unnecessary-question rate).
+- [x] Evaluation runner: a tool-initiated question resolves to its recommended
+      option (or the first option) with a warning, so evaluations never park.
+
+---
+
+## 3. Tests
+
+- [x] Parser rejects non-JSON/empty output with a readable `ToolInputError`.
+- [x] `clear` state passes through unchanged and sets `changed: false`.
+- [x] High confidence rewrites state.
+- [x] Low confidence asks; options include refined + keep-original, and the
+      recommended option is the refined one.
+- [x] Medium confidence + passing score proceeds; failing score asks.
+- [x] Multiple tasks with high confidence returns foreach items and per-item
+      states.
+- [x] Multiple tasks with low confidence asks instead of splitting.
+- [x] Contradictory output (`multipleTasks: false` + several tasks) asks.
+- [x] `allowSplit: false` keeps one state.
+- [x] Split with normal output type fails with a configuration error.
+- [x] `enqueue-foreach` uses per-item states.
+- [x] Tool-step parks with `toolAsk` and resumes with `nextState` /
+      `nextStates`; a foreach resume keeps the join barrier.
+- [x] UI view-model handles refined, needs-input, and unrelated shapes.
+
+---
+
+## 4. Verification
+
+- [x] `pnpm --filter @repo/tools test`
+- [x] `pnpm --filter backend check-types`
 - [x] `pnpm check-types`
-- [x] `pnpm test` — 57 files / 340 tests passed
-- [x] `pnpm --filter backend exec tsc --noEmit`
-- [x] `pnpm --filter @repo/ui exec tsc --noEmit`
-- [x] `drizzle-kit generate` produces no drift (`20261207085116_little_havok`)
-- [ ] `git diff --check` (run before commit)
+- [x] `pnpm lint`
+- [x] `pnpm test` (488+ tests)
+- [x] Tool-level smoke (`apps/backend/src/scripts/refinePromptSmoke.ts`):
+      `"I've talked to kristian"` becomes the explicit “mark done” state, and
+      `"I've talked to kristian and Casper"` either splits or asks the user.
+- [ ] Full flow smoke inside the app UI (`find_todos → refine_prompt → prompt`)
+      and a user-confirmed split with a join barrier. The queue paths are
+      covered by unit tests, but this end-to-end run still needs a live task
+      graph.
+
+---
+
+## 5. Deferred (next passes)
+
+- Entity-binding confidence per matched todo/file (rather than one global
+  confidence).
+- Learning from accepted/rejected refinements to tune thresholds per user.
+- Agent exposure (`llmExposed`) after the harness policy layer lands.
+- Evaluation metrics for refinement quality and question rate.

@@ -7,13 +7,13 @@ import {
   getOllamaKeepAlive,
 } from "@repo/ai";
 import { setupQuestions } from "../../schema/ai/ai-service";
-import {
-  ASSISTED_CONFIDENCE_FLOOR,
-  normalizedConfidence,
-} from "../../assisted/domain/decision";
 import { MAX_CHAIN_DEPTH } from "../constants";
 import { inheritedForkFields } from "../joins";
-import { findMatchingResult, summarizeAnswer } from "../result-matcher";
+import {
+  findMatchingResult,
+  normalizedConfidence,
+  summarizeAnswer,
+} from "../result-matcher";
 import { awaitStep, enqueueSteps, finishStep } from "../step-store";
 import { resolveNextTarget } from "../subflow-boundary";
 import type { QueuedRow, TaskRow } from "../types";
@@ -28,7 +28,7 @@ import { buildDecisionModelState } from "./decision-state";
 export type QueuedStepInsert = typeof queuedTasks.$inferInsert;
 
 export interface DecisionAttemptOutcome {
-  status: "completed" | "awaiting_choice" | "awaiting_target";
+  status: "completed" | "awaiting_choice";
   result: Record<string, unknown>;
   summary: string;
   nextSteps: QueuedStepInsert[];
@@ -38,40 +38,22 @@ export interface DecisionAttemptOutcome {
 export type DecisionExecution =
   { ok: true; outcome: DecisionAttemptOutcome } | { ok: false; note: string };
 
-export interface DecisionExecutionOptions {
-  /**
-   * Assisted runs recognize a matching option even when it has no target yet,
-   * so the user can wire a next task instead of seeing a false "no match".
-   * Standard runs keep the previous fallback behaviour.
-   */
-  allowUnwiredMatch?: boolean;
-}
-
-export interface DecisionSnapshot {
-  decision: typeof import("@repo/db").decisions.$inferSelect | null;
-  results: (typeof import("@repo/db").taskResults.$inferSelect)[];
-}
-
 /** Runs a decision and plans its next step without completing the row. */
 export async function executeDecisionAttempt(
   row: QueuedRow,
   task: TaskRow,
-  snapshot?: DecisionSnapshot,
-  options?: DecisionExecutionOptions,
 ): Promise<DecisionExecution> {
   const decisionId = task.decisionId;
-  if (decisionId == null && !snapshot?.decision) {
+  if (decisionId == null) {
     return {
       ok: false,
       note: `Task "${task.name}" is a decision task but has no decision attached. Choose or create a decision in the task builder, then run it again.`,
     };
   }
 
-  const decision = snapshot?.decision
-    ? snapshot.decision
-    : await db.query.decisions.findFirst({
-        where: { id: decisionId! },
-      });
+  const decision = await db.query.decisions.findFirst({
+    where: { id: decisionId },
+  });
   if (!decision) {
     return { ok: false, note: `decision ${decisionId} not found` };
   }
@@ -133,85 +115,22 @@ export async function executeDecisionAttempt(
 
   const effectiveAnswer = answer;
 
-  const results = snapshot?.results
-    ? [...snapshot.results].sort((a, b) => a.id - b.id)
-    : (
-        await db.query.taskResults.findMany({ where: { taskId: task.id } })
-      ).sort((a, b) => a.id - b.id);
+  const results = (
+    await db.query.taskResults.findMany({ where: { taskId: task.id } })
+  ).sort((a, b) => a.id - b.id);
 
-  // The fallback list offers every option that can actually continue. Assisted
-  // runs include unwired options so the user can wire one, while standard runs
-  // keep the old behaviour of only offering wired results.
-  const candidates = options?.allowUnwiredMatch
-    ? results
-    : results.filter((result) => result.resultTaskId != null);
+  // Only results that can actually continue are offered as a user choice.
+  const candidates = results.filter((result) => result.resultTaskId != null);
 
   const match = effectiveAnswer
-    ? findMatchingResult(results, effectiveAnswer, {
-        allowUnwired: options?.allowUnwiredMatch,
-      })
+    ? findMatchingResult(results, effectiveAnswer)
     : undefined;
 
   const confidence = effectiveAnswer
     ? normalizedConfidence(effectiveAnswer)
     : null;
 
-  const assisted = options?.allowUnwiredMatch === true;
-  const confident =
-    confidence == null || confidence >= ASSISTED_CONFIDENCE_FLOOR;
-
-  // Assisted decisions never accept a low-confidence match silently. It is
-  // shown to the user as a choice, and accepting requires an explicit override.
-  if (match && effectiveAnswer && (!assisted || confident)) {
-    if (match.resultTaskId == null) {
-      const index = results.indexOf(match);
-      const label =
-        match.option ?? decisionResultLabel(match, index, decision.type);
-      const optionIndex =
-        match.option != null && decision.options
-          ? decision.options.indexOf(match.option)
-          : -1;
-      const optionDescription =
-        optionIndex >= 0
-          ? (decision.optionDescriptions?.[optionIndex] ?? null)
-          : null;
-      const summary = `Decision "${task.name}": "${label}" needs a next task`;
-
-      return {
-        ok: true,
-        outcome: {
-          status: "awaiting_target",
-          pendingChoice: {
-            kind: "decisionTarget",
-            taskId: task.id,
-            prompt: `Where should "${label}" go?`,
-            choiceType: "list",
-            acceptLabel: "Continue",
-            recommendedOptionId: null,
-            options: [],
-            createdAt: new Date().toISOString(),
-          },
-          result: {
-            answer: answer ?? null,
-            effectiveAnswer,
-            normalizedConfidence: confidence,
-            matchedResultId: match.id,
-            usage: response?.usage ?? null,
-            model,
-            branch: "unwired",
-            nextTaskId: null,
-            unwiredResultId: match.id,
-            unwiredOption: label,
-            unwiredOptionDescription: optionDescription,
-            summary,
-            note: "This option has no next task yet. Choose an existing task or create a new one.",
-          },
-          summary,
-          nextSteps: [],
-        },
-      };
-    }
-
+  if (match && effectiveAnswer) {
     const summary = summarizeAnswer(task.name, effectiveAnswer);
     let nextTaskId: number | null = match.resultTaskId;
     let note: string | undefined;
@@ -270,15 +189,13 @@ export async function executeDecisionAttempt(
     };
   }
 
-  if (assisted || task.forceUserDecideIfNoMatch) {
+  if (task.forceUserDecideIfNoMatch) {
     if (candidates.length === 0) {
       return {
         ok: false,
         note:
           modelError ??
-          (confidence != null && confidence < ASSISTED_CONFIDENCE_FLOOR
-            ? `the model's confidence (${confidence.toFixed(2)}) is below 0.8 and no result output has a target task`
-            : "no matching result and no result output has a target task"),
+          "no matching result and no result output has a target task",
       };
     }
 
@@ -310,16 +227,8 @@ export async function executeDecisionAttempt(
       createdAt: new Date().toISOString(),
     };
 
-    const lowConfidence =
-      assisted && confidence != null && confidence < ASSISTED_CONFIDENCE_FLOOR;
-    const summary = lowConfidence
-      ? `Decision "${task.name}": confidence ${confidence.toFixed(2)} is below 0.8 — waiting for user choice`
-      : `Decision "${task.name}": no match — waiting for user choice`;
-    const note =
-      modelError ??
-      (lowConfidence
-        ? `The model's confidence (${confidence.toFixed(2)}) is below 0.8. Pick the option that should have won.`
-        : undefined);
+    const summary = `Decision "${task.name}": no match — waiting for user choice`;
+    const note = modelError ?? undefined;
 
     return {
       ok: true,
@@ -330,7 +239,6 @@ export async function executeDecisionAttempt(
           answer: answer ?? null,
           effectiveAnswer: effectiveAnswer ?? null,
           normalizedConfidence: confidence,
-          lowConfidence,
           matchedResultId: null,
           usage: response?.usage ?? null,
           model,
@@ -428,16 +336,6 @@ export async function processDecisionStep(
   }
 
   const { outcome } = execution;
-
-  if (outcome.status === "awaiting_target" && outcome.pendingChoice) {
-    await awaitStep(
-      row.id,
-      outcome.pendingChoice,
-      outcome.result,
-      outcome.summary,
-    );
-    return;
-  }
 
   if (outcome.status === "awaiting_choice" && outcome.pendingChoice) {
     await awaitStep(

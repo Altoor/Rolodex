@@ -8,39 +8,50 @@ import {
 } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "#components/ui/collapsible";
+import { Collapsible, CollapsibleContent } from "#components/ui/collapsible";
 
 interface FileTreeContextValue {
-  selectedValue?: string;
-  onSelect?: (value: string) => void;
+  selectedValues: ReadonlySet<string>;
+  onSelect?: (value: string, event: React.MouseEvent<HTMLElement>) => void;
 }
 
-const FileTreeContext = createContext<FileTreeContextValue>({});
+const FileTreeContext = createContext<FileTreeContextValue>({
+  selectedValues: new Set<string>(),
+});
 
 interface FileTreeProps extends Omit<
   ComponentProps<"div">,
   "onSelect" | "children"
 > {
+  /** Single-selection shorthand; kept for simple consumers. */
   selectedValue?: string;
-  onSelect?: (value: string) => void;
+  /** All selected row values. Takes precedence over `selectedValue`. */
+  selectedValues?: ReadonlySet<string>;
+  onSelect?: (value: string, event: React.MouseEvent<HTMLElement>) => void;
   children?: ReactNode;
 }
 
 function FileTree({
   selectedValue,
+  selectedValues,
   onSelect,
   className,
   children,
   ...props
 }: FileTreeProps) {
+  const resolvedSelection =
+    selectedValues ??
+    (selectedValue === undefined
+      ? new Set<string>()
+      : new Set<string>([selectedValue]));
+
   return (
-    <FileTreeContext.Provider value={{ selectedValue, onSelect }}>
+    <FileTreeContext.Provider
+      value={{ selectedValues: resolvedSelection, onSelect }}
+    >
       <div
         role="tree"
+        aria-multiselectable="true"
         data-slot="file-tree"
         className={cn("flex w-full flex-col gap-0.5 text-sm", className)}
         {...props}
@@ -73,6 +84,11 @@ interface FileTreeFolderProps {
   onDragOver?: ComponentProps<"div">["onDragOver"];
   onDragLeave?: ComponentProps<"div">["onDragLeave"];
   onDrop?: ComponentProps<"div">["onDrop"];
+  /** Drag source handlers for moving the row (or the selected rows). */
+  draggable?: boolean;
+  onDragStart?: ComponentProps<"button">["onDragStart"];
+  onDragEnd?: ComponentProps<"button">["onDragEnd"];
+  onKeyDown?: ComponentProps<"button">["onKeyDown"];
 }
 
 function FileTreeFolder({
@@ -89,9 +105,13 @@ function FileTreeFolder({
   onDragOver,
   onDragLeave,
   onDrop,
+  draggable,
+  onDragStart,
+  onDragEnd,
+  onKeyDown,
 }: FileTreeFolderProps) {
-  const { selectedValue, onSelect } = useContext(FileTreeContext);
-  const selected = selectedValue === value;
+  const { selectedValues, onSelect } = useContext(FileTreeContext);
+  const selected = selectedValues.has(value);
 
   return (
     <Collapsible
@@ -106,20 +126,40 @@ function FileTreeFolder({
             dropTarget && "bg-primary/10 ring-1 ring-primary/40",
           )}
         >
-          <CollapsibleTrigger
+          <button
+            type="button"
+            aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
+            aria-expanded={open}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+            onClick={() => onOpenChange?.(!open)}
+          >
+            <ChevronRight
+              className={cn(
+                "size-3.5 transition-transform",
+                open && "rotate-90",
+              )}
+            />
+          </button>
+          <button
+            type="button"
             role="treeitem"
             aria-selected={selected}
+            aria-expanded={open}
+            data-file-tree-value={value}
+            draggable={draggable}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            onKeyDown={onKeyDown}
             className={cn(
               rowClassName,
               selected && selectedRowClassName,
               className,
             )}
-            onClick={() => onSelect?.(value)}
+            onClick={(event) => onSelect?.(value, event)}
           >
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]/file-tree-row:rotate-90" />
             <FileTreeIcon>{icon}</FileTreeIcon>
             <FileTreeName>{name}</FileTreeName>
-          </CollapsibleTrigger>
+          </button>
           {actions ? <FileTreeActions>{actions}</FileTreeActions> : null}
         </div>
         <CollapsibleContent>
@@ -140,6 +180,13 @@ interface FileTreeFileProps {
   icon?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  draggable?: boolean;
+  onDragStart?: ComponentProps<"button">["onDragStart"];
+  onDragEnd?: ComponentProps<"button">["onDragEnd"];
+  onKeyDown?: ComponentProps<"button">["onKeyDown"];
+  onDragOver?: ComponentProps<"div">["onDragOver"];
+  onDragLeave?: ComponentProps<"div">["onDragLeave"];
+  onDrop?: ComponentProps<"div">["onDrop"];
 }
 
 function FileTreeFile({
@@ -148,22 +195,39 @@ function FileTreeFile({
   icon,
   actions,
   className,
+  draggable,
+  onDragStart,
+  onDragEnd,
+  onKeyDown,
+  onDragOver,
+  onDragLeave,
+  onDrop,
 }: FileTreeFileProps) {
-  const { selectedValue, onSelect } = useContext(FileTreeContext);
-  const selected = selectedValue === value;
+  const { selectedValues, onSelect } = useContext(FileTreeContext);
+  const selected = selectedValues.has(value);
 
   return (
-    <div className="flex items-center gap-1">
+    <div
+      className="flex items-center gap-1"
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <button
         type="button"
         role="treeitem"
         aria-selected={selected}
+        data-file-tree-value={value}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onKeyDown={onKeyDown}
         className={cn(
           rowClassName,
           selected && selectedRowClassName,
           className,
         )}
-        onClick={() => onSelect?.(value)}
+        onClick={(event) => onSelect?.(value, event)}
       >
         <span className="size-3.5 shrink-0" aria-hidden="true" />
         <FileTreeIcon>{icon}</FileTreeIcon>

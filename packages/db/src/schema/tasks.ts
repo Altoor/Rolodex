@@ -124,7 +124,7 @@ export const tasks = pgTable("tasks", {
   // Prioritized steps jump to the top of the queue, even when they must run
   // exclusively.
   prioritize: boolean("prioritize").default(false).notNull(),
-  // Draft tasks belong to an assisted task-builder run. They are hidden from
+  // Draft tasks are private to their owner. They are hidden from
   // normal task lists/export and promoted or deleted when the run ends.
   isDraft: boolean("isDraft").default(false).notNull(),
   draftOwnerId: integer("draftOwnerId"),

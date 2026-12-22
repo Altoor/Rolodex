@@ -41,6 +41,15 @@ work, subject to the private-folder check.
 destination. With a root they create inside it; with no root they use the
 files-tree root.
 
+### Read-only entries
+
+An owner can mark a file or folder **Read-only** from the metadata editor. The
+nearest read-only ancestor governs, so a lock on a folder also protects every
+descendant. Only the lock owner can rename, edit, move, delete, upload into, or
+change settings on the locked entry and its subtree. Admins have no override.
+The rule is enforced by GraphQL mutations, uploads, file tools (including
+`move_files`), and the UI's pre-drop validation.
+
 ### Indexing
 
 Run a manual sync at any time:
@@ -63,6 +72,25 @@ operation still succeeds; repair missing vectors later with:
 ```sh
 pnpm files:backfill-embeddings
 ```
+
+### Selecting, moving, and deleting files
+
+Click a row to select it. **Shift+click** selects the contiguous range of
+visible rows (collapsed folders do not contribute hidden descendants), and
+**Cmd/Ctrl+click** toggles one entry without moving the anchor. Arrow keys move
+the selection; Shift+Arrow extends the range and Cmd/Ctrl+Space toggles a row.
+
+Drag one or more selected rows onto a folder or the tree root to move them, or
+use **Move…** in the preview/multi-selection panel for a keyboard-accessible
+folder picker. Internal moves use a private `dataTransfer` type, so dropping files
+from your computer still uploads copies. Drops are rejected up front for
+self/descendant targets, name collisions, same-parent no-ops, and destinations
+that are read-only or inside the selection. The API repeats every permission
+check before touching the filesystem.
+
+Bulk deletes and moves are best-effort: the tree refreshes once and reports any
+entries that failed while keeping the successful changes. Metadata editing and
+the file preview are available when exactly one entry is selected.
 
 ### Live updates
 
@@ -90,7 +118,11 @@ subscription drops.
   checks reject symlink escapes. Unexpected errors are logged server-side and
   returned without absolute paths.
 - Browser auth tokens expire after 7 days by default
-  (`AUTH_TOKEN_TTL_SECONDS`).
+  (`AUTH_TOKEN_TTL_SECONDS`). Tokens carry only the account id and purpose;
+  they never embed the user row, email, or password hashes.
+- Password hashes are never exposed by any GraphQL field. The assignable-user
+  query (`users`) exposes only id and display name; the tool user directory and
+  todo assignment paths use the same two fields.
 - Private folders and their descendants are filtered from GraphQL, search,
   scans, downloads, uploads, and live updates for every other user.
 
@@ -158,6 +190,72 @@ run history**.
 Assisted runs execute one step at a time, including `foreach` children, even
 when the task allows parallelism. Standard runs keep their normal parallel and
 auto-commit behaviour.
+
+## Offline evaluation harness
+
+`packages/evaluation` scores prompts, decisions, and standard flows against
+golden datasets. It is a separate, offline path: the task queue and runtime
+prompt/flow execution never import it.
+
+- **Datasets** live in `evaluation/datasets/*.json` and describe a target plus
+  cases with `expected` assertions. Prompt cases can assert an exact output,
+  required substrings, or facts. Decision cases assert the chosen option. Flow
+  cases assert the expected tool-call sequence and a natural-language goal.
+- **Metrics**: the native provider implements RAGAS-style scoring in
+  TypeScript — exact match, factual correctness, decision accuracy, tool-call
+  accuracy, tool-call F1, and goal accuracy. `MetricProvider` is pluggable, so
+  faithfulness and context precision/recall (or an official Python RAGAS
+  adapter) can be added later without changing the runner or storage.
+- **Judge model**: grading uses a dedicated Ollama model, not the generation
+  model. Configure it with `EVAL_JUDGE_MODEL` (or `--judge`). Generation and
+  decision models used in the run are configured with
+  `EVAL_GENERATION_MODEL`/`--model` and `EVAL_DECISION_MODEL`.
+- **Storage**: runs, per-case metrics, and per-version aggregates are stored in
+  the `evalRuns`, `evalCaseResults`, and `evalVersionScores` tables. The
+  `standardFlowEvaluations` GraphQL query exposes the newest score per catalog
+  version so a publisher can compare a candidate with the current standard.
+
+Run everything on demand:
+
+```bash
+# Deterministic fixture smoke run (no model calls)
+pnpm --filter backend eval -- --dataset evaluation/datasets --offline
+
+# Live judge and generation models for one flow
+pnpm --filter backend eval -- --dataset evaluation/datasets \
+  --kind flow --key standard-quick-summary \
+  --judge llama3.1:8b --model gemma4:e4b
+
+# Do not write rows; exit non-zero unless the candidate beats the standard
+pnpm --filter backend eval -- --no-record --fail-on-regression
+```
+
+`.github/workflows/eval-nightly.yml` runs the offline smoke path manually and
+is intentionally non-blocking. Set `EVAL_ENABLE_LIVE=true` as a repository
+variable to run the live judge path when an Ollama endpoint is reachable.
+Evaluations are never scheduled by default; the Advanced > Evaluations page has
+a per-evaluation **Auto-run** opt-in instead.
+
+### Evaluations page
+
+Advanced > Evaluations lists saved checks and creates new ones from **existing**
+prompt tasks, decisions, or standard flows. A saved evaluation stores:
+
+- the target key (and flow version, when relevant),
+- an input state, optional tool-config overrides, selected files, and a todo
+  override,
+- drag-and-drop text files stored with the evaluation (not in the shared Files
+  tree) and removed with it,
+- the expected output/option/tool calls/goal,
+- generation, decision, and dedicated judge models,
+- an optional pass threshold.
+
+**Verify live** runs the isolated simulator against the configured models;
+**Dry run** uses deterministic fixtures and the heuristic judge. The page also
+shows run statistics and recent results. Auto-run is opt-in per evaluation and
+defaults to off, so no machine starts a nightly model workload on its own. Files
+are exposed to templates as `{{files.0.text}}` and `{{files.0.name}}`. Todos are
+exposed as `{{todos}}` and `{{todos.0.name}}`.
 
 ## Parallel task execution
 

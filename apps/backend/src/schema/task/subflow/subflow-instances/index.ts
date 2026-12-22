@@ -14,9 +14,20 @@
  */
 export type { SubflowInstanceExit } from "./types";
 export type { InstanceRow as SubflowInstanceRow } from "./types";
-export { templateEntryTaskId, templateExits } from "./definition";
+export {
+  definitionTaskIds,
+  templateEntryTaskId,
+  templateExits,
+} from "./definition";
 export { createSubflowInstance } from "./create";
 export { reconcileSubflowInstances } from "./reconcile";
+export {
+  pickInboundEntryTarget,
+  planEntryRetarget,
+  retargetInboundLinksToEntry,
+  retargetSubflowEntryLinks,
+  retargetSwitchConfig,
+} from "./boundaries";
 export {
   updateSubflowInstance,
   deleteSubflowInstance,

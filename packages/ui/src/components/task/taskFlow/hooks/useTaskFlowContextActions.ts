@@ -28,6 +28,11 @@ interface UseTaskFlowContextActionsArgs {
   closeContextMenu: () => void;
   onEdgesDelete: (edges: Edge[]) => void;
   addCreatedTaskToSubflow: (created: SubflowNestedTask | null) => void;
+  /**
+   * Where the toolbar's "New Task" button should place the node. Without it,
+   * a task with no links falls into the off-flow grid below the chart.
+   */
+  getDefaultTaskPosition?: () => XYPosition | undefined;
 }
 
 /**
@@ -49,6 +54,7 @@ export function useTaskFlowContextActions({
   closeContextMenu,
   onEdgesDelete,
   addCreatedTaskToSubflow,
+  getDefaultTaskPosition,
 }: UseTaskFlowContextActionsArgs) {
   const addingSubflow = useRef(false);
   const [addingSubflowState, setAddingSubflowState] = useState(false);
@@ -98,9 +104,18 @@ export function useTaskFlowContextActions({
   );
 
   const handleCreateTaskInContext = useCallback(async () => {
-    const created = await handleCreateTask();
+    const position = getDefaultTaskPosition?.();
+    const created =
+      position != null
+        ? await addTaskAtPosition(position)
+        : await handleCreateTask();
     addCreatedTaskToSubflow(created);
-  }, [addCreatedTaskToSubflow, handleCreateTask]);
+  }, [
+    addCreatedTaskToSubflow,
+    addTaskAtPosition,
+    getDefaultTaskPosition,
+    handleCreateTask,
+  ]);
 
   const handleCopyTasks = useCallback(
     (taskIds: number[]) => {

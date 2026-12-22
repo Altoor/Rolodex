@@ -2,6 +2,7 @@
 
 import { useQuery } from "@apollo/client/react";
 import { GET_CATEGORIES, GET_TODOS } from "@repo/queries/todos/todo-queries";
+import { GET_USERS } from "@repo/queries/user/users-queries";
 import { useMemo, useState } from "react";
 import { AuthGate } from "../components/auth/auth-gate";
 import { useAuth } from "../components/auth/auth-provider";
@@ -16,6 +17,7 @@ import {
   toTodoItem,
   type TodoCategory,
   type TodoItemData,
+  type TodoUser,
 } from "../components/todo/types";
 import { useTodoActions } from "../components/todo/use-todo-actions";
 import {
@@ -46,6 +48,7 @@ function TodosPageContent() {
     variables: { includeArchived: showArchived },
   });
   const { data: categoryData } = useQuery(GET_CATEGORIES);
+  const { data: userData } = useQuery(GET_USERS);
   const [createFormKey, setCreateFormKey] = useState(0);
 
   const todos = useMemo<TodoItemData[]>(() => {
@@ -79,6 +82,20 @@ function TodosPageContent() {
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
   }, [categoryData]);
+
+  const users = useMemo<TodoUser[]>(() => {
+    const byId = new Map<number, TodoUser>();
+
+    for (const user of userData?.users ?? []) {
+      if (typeof user.id === "number" && user.name) {
+        byId.set(user.id, { id: user.id, name: user.name });
+      }
+    }
+
+    return [...byId.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+  }, [userData]);
 
   const {
     createCategory,
@@ -123,6 +140,7 @@ function TodosPageContent() {
             <TodoList
               todos={todos}
               categories={categories}
+              users={users}
               editable
               viewerId={user?.id ?? null}
               pendingIds={pendingIds}
@@ -154,6 +172,8 @@ function TodosPageContent() {
               <TodoForm
                 key={createFormKey}
                 categories={categories}
+                users={users}
+                viewerId={user?.id ?? null}
                 onSubmit={async (draft) => {
                   const created = await createTodo(draft);
                   if (created) setCreateFormKey((current) => current + 1);

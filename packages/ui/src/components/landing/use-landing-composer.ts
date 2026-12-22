@@ -12,7 +12,6 @@ import {
 import { useForm, type SubmitHandler } from "react-hook-form";
 import { useApiOrigin } from "#lib/apiOriginContext";
 import { FileUploadError, uploadFilesToServer } from "../files/file-actions";
-import { START_ASSISTED_RUN } from "../assisted";
 import {
   stateFromAttachments,
   toStep,
@@ -27,11 +26,9 @@ interface UseLandingComposerArgs {
   tasks: LandingTask[];
   tasksLoading: boolean;
   defaultTaskId: number | null;
-  autoImprovement: boolean;
   resetRef: MutableRefObject<() => void>;
   onTrackedStep: (step: QueuedTaskStep) => void;
   onOpenRun: (runId: string) => void;
-  onAssistedStarted: (runId: string) => void;
 }
 
 /**
@@ -43,15 +40,12 @@ export function useLandingComposer({
   tasks,
   tasksLoading,
   defaultTaskId,
-  autoImprovement,
   resetRef,
   onTrackedStep,
   onOpenRun,
-  onAssistedStarted,
 }: UseLandingComposerArgs) {
   const apiOrigin = useApiOrigin();
   const [createQueuedTask] = useMutation(CREATE_QUEUED_TASK);
-  const [startAssistedRun] = useMutation(START_ASSISTED_RUN);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachError, setAttachError] = useState<unknown>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
@@ -144,19 +138,6 @@ export function useLandingComposer({
 
       const state = inputs.state.trim() || stateFromAttachments(attachments);
       const fileIds = uploaded.map((entry) => entry.id);
-
-      if (autoImprovement) {
-        const { data } = await startAssistedRun({
-          variables: { input: { taskId, state, fileIds } },
-        });
-        const runId = (
-          data as { startAssistedRun?: { id?: string } } | undefined
-        )?.startAssistedRun?.id;
-        if (runId) onAssistedStarted(runId);
-        setAttachments([]);
-        reset({ state: "", taskId: inputs.taskId });
-        return;
-      }
 
       const { data } = await createQueuedTask({
         variables: { taskId, state, fileIds },

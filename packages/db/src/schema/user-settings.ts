@@ -1,5 +1,4 @@
 import {
-  boolean,
   index,
   integer,
   pgTable,
@@ -25,8 +24,6 @@ export const userSettings = pgTable(
     defaultTaskId: integer("defaultTaskId").references(() => tasks.id, {
       onDelete: "set null",
     }),
-    /** Opt in to assisted runs from the landing page and task builder. */
-    autoImprovement: boolean("autoImprovement").default(false).notNull(),
     defaultModelName: text("defaultModelName").references(() => models.name, {
       onDelete: "set null",
     }),

@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
  * Filesystem workspace configuration and path safety.
@@ -24,25 +23,17 @@ export const FILES_ROOT: string = path.resolve(
 );
 
 /**
- * Assisted attempts redirect the file workspace to a trial directory. The
- * production root stays untouched until the attempt is accepted.
+ * Root used by file operations. A single process-wide root keeps tools,
+ * uploads, and API reads on the same shared tree.
  */
-const filesRootScope = new AsyncLocalStorage<string>();
-
-/** Root used by the current async context (trial when scoped). */
 export function currentFilesRoot(): string {
-  return filesRootScope.getStore() ?? FILES_ROOT;
-}
-
-/** Runs `fn` with all file operations rooted at `root`. */
-export function runWithFilesRoot<T>(root: string, fn: () => Promise<T>) {
-  return filesRootScope.run(path.resolve(root), fn);
+  return FILES_ROOT;
 }
 
 /** Name of the upload staging directory inside the root. */
 export const TEMP_DIR_NAME = ".tmp";
 
-/** Internal directory that holds assisted trial workspaces. */
+/** Internal directory that held assisted trial workspaces. */
 export const TRIALS_DIR_NAME = ".trials";
 
 /** Directories that are implementation details, never user-visible files. */
@@ -285,7 +276,7 @@ export function isIgnoredPath(relativePath: string): boolean {
 
 /**
  * True when a path is inside an internal workspace directory (uploads or
- * assisted trials). Internal paths are never treated as user-visible files.
+ * legacy trial dirs). Internal paths are never treated as user-visible files.
  */
 export function isInternalPath(relativePath: string): boolean {
   const normalized = normalizeRelativePath(relativePath, { allowRoot: true });

@@ -1,8 +1,15 @@
 "use client";
 
+import { useQuery } from "@apollo/client/react";
+import { GET_USERS } from "@repo/queries/user/users-queries";
 import { TodoList } from "#components/todo/todo-list";
 import { useAuth } from "../auth/auth-provider";
-import { toTodoItem, type TodoInput, type TodoItemData } from "../todo/types";
+import {
+  toTodoItem,
+  type TodoInput,
+  type TodoItemData,
+  type TodoUser,
+} from "../todo/types";
 import { useTodoActions } from "../todo/use-todo-actions";
 import { useMemo, useState } from "react";
 import type { BlockComponentProps, BlockDefinition } from "./types";
@@ -100,8 +107,23 @@ function hasTodoShape(output: unknown): boolean {
 
 export function TodoBlock({ output }: BlockComponentProps) {
   const { user } = useAuth();
+  const { data: userData } = useQuery(GET_USERS);
   const extracted = useMemo(() => extractBlockTodos(output), [output]);
   const [todos, setTodos] = useState(extracted);
+
+  const users = useMemo<TodoUser[]>(() => {
+    const byId = new Map<number, TodoUser>();
+
+    for (const item of userData?.users ?? []) {
+      if (typeof item.id === "number" && item.name) {
+        byId.set(item.id, { id: item.id, name: item.name });
+      }
+    }
+
+    return [...byId.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+  }, [userData]);
 
   const { markDone, updateTodo, archiveTodo, deleteTodo, pendingIds, error } =
     useTodoActions({
@@ -124,6 +146,7 @@ export function TodoBlock({ output }: BlockComponentProps) {
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <TodoList
         todos={todos}
+        users={users}
         editable
         viewerId={user?.id ?? null}
         showEmpty={false}

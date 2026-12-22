@@ -12,7 +12,6 @@ export interface CreateRunInput {
   mode: RunMode;
   state: string;
   startTaskId: number | null;
-  startTaskSnapshot?: unknown;
   parentRunId?: string | null;
 }
 
@@ -26,7 +25,6 @@ export async function createRun(input: CreateRunInput): Promise<RunRow> {
       status: "running",
       state: input.state,
       startTaskId: input.startTaskId,
-      startTaskSnapshot: input.startTaskSnapshot ?? null,
       parentRunId: input.parentRunId ?? null,
     })
     .returning();
@@ -83,9 +81,8 @@ export async function completeRunIfIdle(runId: string): Promise<boolean> {
 }
 
 /**
- * Settles a standard run once every step has reached a terminal state. A
- * failed step that was not retried marks the run failed; otherwise it
- * completed. Assisted runs keep their review statuses and are ignored.
+ * Settles a run once every step has reached a terminal state. A failed step
+ * that was not retried marks the run failed; otherwise it completed.
  */
 export async function settleStandardRunIfIdle(
   runId: string,

@@ -31,7 +31,9 @@ describe("validateSubflowDefinition", () => {
     expect(result).toEqual([]);
   });
 
-  it("warns about missing task references", () => {
+  it("allows links to tasks outside the definition", () => {
+    // Inline subflows continue into the parent flow, so a member may link to
+    // a task that is not part of the subflow's own membership.
     const result = validateSubflowDefinition({
       format: "rolodex-tasks",
       tasks: [
@@ -44,8 +46,24 @@ describe("validateSubflowDefinition", () => {
         },
       ],
     });
+    expect(result).toEqual([]);
+  });
+
+  it("warns about references that are not task ids", () => {
+    const result = validateSubflowDefinition({
+      format: "rolodex-tasks",
+      tasks: [
+        {
+          id: 1,
+          name: "Task A",
+          type: "decision",
+          decisionId: null,
+          fallbackTaskId: "task-a-next",
+        },
+      ],
+    });
     expect(result).toContain(
-      'Task "Task A" references unknown task id 99.',
+      'Task "Task A" has an invalid task id task-a-next.',
     );
   });
 });

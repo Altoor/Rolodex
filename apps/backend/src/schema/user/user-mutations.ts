@@ -20,6 +20,17 @@ function assertOwnAccount(
   }
 }
 
+/**
+ * Creates a browser auth token. The token is base64-decoded by any client, so
+ * it must never contain the user row: that would leak email and the password
+ * hash. `extractUser` reloads the account from the database using `aud`.
+ */
+export function signAuthToken(userId: number): string {
+  return jwt.sign({ aud: userId, purpose: "auth" }, TOKEN_SECRET, {
+    expiresIn: AUTH_TOKEN_TTL_SECONDS,
+  });
+}
+
 builder.mutationType({
   fields: (t) => ({
     createUser: t.field({
@@ -32,11 +43,7 @@ builder.mutationType({
       resolve: async (_root, { name, email, password }, _ctx) => {
         const user = await createUser(email, name, password);
 
-        return jwt.sign(
-          { aud: user.id, user: user, purpose: "auth" },
-          TOKEN_SECRET,
-          { expiresIn: AUTH_TOKEN_TTL_SECONDS },
-        );
+        return signAuthToken(user.id);
       },
     }),
 
@@ -93,11 +100,7 @@ builder.mutationType({
         const user = await getUserByEmail(email);
 
         if (bcrypt.compareSync(password, user.hashedPassword!)) {
-          return jwt.sign(
-            { aud: user.id, user: user, purpose: "auth" },
-            TOKEN_SECRET,
-            { expiresIn: AUTH_TOKEN_TTL_SECONDS },
-          );
+          return signAuthToken(user.id);
         } else {
           throw new GraphQLError("Incorrect password", {
             extensions: {

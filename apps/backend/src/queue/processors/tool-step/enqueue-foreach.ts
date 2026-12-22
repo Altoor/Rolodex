@@ -3,6 +3,7 @@ import type { ToolExecution, ToolStateEntry } from "@repo/tools";
 import type { queuedTasks } from "@repo/db";
 import { MAX_CHAIN_DEPTH, MAX_FOREACH_ITEMS } from "../../constants";
 import type { QueuedRow } from "../../types";
+import { planNormalNext } from "./enqueue-normal";
 
 function newForkGroupId(): string {
   return randomUUID();
@@ -18,10 +19,15 @@ export interface PlanForeachArgs {
   nextToolState: ToolStateEntry[];
   /** The foreach task's optional post-fan-out barrier task. */
   joinTaskId?: number | null;
+  /** Resolved instance scope for per-item (or single) steps. */
+  subflowInstanceId?: number | null;
+  /** Resolved instance scope for the join barrier step. */
+  joinSubflowInstanceId?: number | null;
 }
 
 export interface ForeachPlan {
-  itemCount: number;
+  /** Only set when the tool actually produced a foreach result. */
+  itemCount?: number;
   nextTaskId: number | null;
   nextSteps: QueuedStepInsert[];
   /** Set when this fan-out created a join barrier row. */
@@ -34,8 +40,12 @@ export interface ForeachPlan {
 
 /**
  * Plans the fan-out rows for a foreach tool. Planning is separated from
- * insertion so the standard queue can enqueue immediately while an assisted
- * step can wait for acceptance.
+ * insertion so the caller can validate the whole fan-out first.
+ *
+ * A foreach-configured tool may still return a plain single result (for
+ * example refine_prompt passing through or refining one task). In that case
+ * the execution carries no `foreach` payload, and the flow continues once to
+ * the resolved next task instead of treating the result as an empty fan-out.
  */
 export function planForeach({
   row,
@@ -44,8 +54,34 @@ export function planForeach({
   nextState,
   nextToolState,
   joinTaskId,
+  subflowInstanceId,
+  joinSubflowInstanceId,
 }: PlanForeachArgs): ForeachPlan {
-  const items = execution.foreach?.items ?? [];
+  const itemScope =
+    subflowInstanceId !== undefined
+      ? subflowInstanceId
+      : (row.subflowInstanceId ?? null);
+
+  if (execution.foreach == null) {
+    if (nextTaskId == null) {
+      return { nextTaskId: null, nextSteps: [] };
+    }
+    return {
+      nextTaskId,
+      nextSteps: [
+        planNormalNext({
+          row,
+          execution,
+          nextTaskId,
+          subflowInstanceId: itemScope,
+          nextState,
+          nextToolState,
+        }),
+      ],
+    };
+  }
+
+  const items = execution.foreach.items ?? [];
   const itemCount = items.length;
 
   if (row.forkGroupId != null) {
@@ -67,7 +103,7 @@ export function planForeach({
     };
   }
 
-  const forkTaskId = execution.foreach?.nextTaskId ?? nextTaskId;
+  const forkTaskId = execution.foreach.nextTaskId ?? nextTaskId;
 
   if (items.length > 0 && forkTaskId == null) {
     return {
@@ -87,15 +123,19 @@ export function planForeach({
     };
   }
 
+  const joinScope =
+    joinSubflowInstanceId !== undefined ? joinSubflowInstanceId : itemScope;
+
   // A barrier without per-item work still has to run so the rest of the flow
   // continues with an empty result set.
   if (items.length === 0) {
     if (joinTaskId == null) {
+      // Leave the continuation decision to the caller: an empty foreach at a
+      // subflow boundary can still leave through its exit task.
       return {
         itemCount,
         nextTaskId: null,
         nextSteps: [],
-        note: "foreach returned no items — no next tasks enqueued",
       };
     }
 
@@ -108,7 +148,7 @@ export function planForeach({
       nextSteps: [
         {
           taskId: joinTaskId,
-          subflowInstanceId: row.subflowInstanceId ?? null,
+          subflowInstanceId: joinScope,
           state: nextState,
           toolState: nextToolState,
           depth: row.depth + 1,
@@ -126,22 +166,13 @@ export function planForeach({
     };
   }
 
-  if (forkTaskId == null) {
-    return {
-      itemCount,
-      nextTaskId: null,
-      nextSteps: [],
-      note: "foreach returned no items — no next tasks enqueued",
-    };
-  }
-
   // Without a join barrier the fan-out behaves exactly as before; only a
   // barrier needs the shared fork lineage.
   const forkGroupId = joinTaskId != null ? newForkGroupId() : undefined;
   const nextSteps: QueuedStepInsert[] = items.map((item, index) => ({
-    taskId: forkTaskId,
-    subflowInstanceId: row.subflowInstanceId ?? null,
-    state: nextState,
+    taskId: forkTaskId!,
+    subflowInstanceId: itemScope,
+    state: execution.foreach?.itemStates?.[index] ?? nextState,
     toolState: [...nextToolState, item],
     depth: row.depth + 1,
     parentQueuedTaskId: row.id,
@@ -156,7 +187,7 @@ export function planForeach({
   if (joinTaskId != null) {
     nextSteps.push({
       taskId: joinTaskId,
-      subflowInstanceId: row.subflowInstanceId ?? null,
+      subflowInstanceId: joinScope,
       state: nextState,
       toolState: nextToolState,
       depth: row.depth + 1,
