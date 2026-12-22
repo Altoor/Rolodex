@@ -60,6 +60,11 @@ const definition: ToolDefinition = {
         description: "Include archived todos. Defaults to false.",
         default: false,
       },
+      includeDone: {
+        type: "boolean",
+        description: "Include todos marked as 'Done'. Defaults to false.",
+        default: false,
+      },
       allowEmpty: {
         type: "boolean",
         description:

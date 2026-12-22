@@ -1,0 +1,1 @@
+ALTER TABLE "fileEntries" ADD COLUMN "isReadOnly" boolean DEFAULT false NOT NULL;

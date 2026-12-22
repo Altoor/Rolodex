@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { exitTaskFor, type BoundaryExit } from "./subflow-boundary";
+import {
+  exitTaskFor,
+  pickExitContinuationTarget,
+  type BoundaryExit,
+} from "./subflow-boundary";
 
 type InstanceLike = Parameters<typeof exitTaskFor>[0];
 
@@ -42,5 +46,19 @@ describe("exitTaskFor", () => {
     ]);
 
     expect(exitTaskFor(instance, 10, null)?.exitTaskId).toBe(100);
+  });
+});
+
+describe("pickExitContinuationTarget", () => {
+  it("uses a wired exit boundary for the parent continuation", () => {
+    expect(pickExitContinuationTarget(100, 200, 300)).toBe(100);
+  });
+
+  it("keeps the template external target when the exit is unwired", () => {
+    expect(pickExitContinuationTarget(100, null, 300)).toBe(300);
+  });
+
+  it("still leaves through the exit when the template has no target", () => {
+    expect(pickExitContinuationTarget(100, null, null)).toBe(100);
   });
 });

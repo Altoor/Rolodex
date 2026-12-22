@@ -274,6 +274,16 @@ describe("refinePromptTool", () => {
     expect(execution.nextState).toBe(rewritten);
   });
 
+  it("returns a plain single result under foreach output when not splitting", async () => {
+    const execution = await refinePromptTool.execute(
+      context({}, { outputType: "foreach", state: "I've talked to kristian" }),
+    );
+
+    expect(execution.foreach).toBeUndefined();
+    expect(execution.nextState).toBe(rewritten);
+    expect(execution.output).toMatchObject({ method: "refined" });
+  });
+
   it("rejects an invalid threshold range", async () => {
     await expect(
       refinePromptTool.execute(context({ certaintyScore: 1.4 })),
