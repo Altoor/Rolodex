@@ -7,7 +7,6 @@ import {
   getOllamaKeepAlive,
 } from "@repo/ai";
 import { setupQuestions } from "../../schema/ai/ai-service";
-import { MAX_CHAIN_DEPTH } from "../constants";
 import { inheritedForkFields } from "../joins";
 import {
   findMatchingResult,
@@ -42,6 +41,7 @@ export type DecisionExecution =
 export async function executeDecisionAttempt(
   row: QueuedRow,
   task: TaskRow,
+  maxChainDepth: number,
 ): Promise<DecisionExecution> {
   const decisionId = task.decisionId;
   if (decisionId == null) {
@@ -139,8 +139,8 @@ export async function executeDecisionAttempt(
       : row.toolState;
 
     let nextSteps: QueuedStepInsert[] = [];
-    if (row.depth >= MAX_CHAIN_DEPTH) {
-      note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+    if (row.depth >= maxChainDepth) {
+      note = `max chain depth (${maxChainDepth}) reached — run stopped`;
     } else {
       const target = await resolveNextTarget(
         row,
@@ -270,8 +270,8 @@ export async function executeDecisionAttempt(
       : undefined;
 
   let nextSteps: QueuedStepInsert[] = [];
-  if (row.depth >= MAX_CHAIN_DEPTH) {
-    const maxNote = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+  if (row.depth >= maxChainDepth) {
+    const maxNote = `max chain depth (${maxChainDepth}) reached — run stopped`;
     note = note ? `${note}; ${maxNote}` : maxNote;
   } else {
     const target = await resolveNextTarget(
@@ -327,8 +327,9 @@ export async function executeDecisionAttempt(
 export async function processDecisionStep(
   row: QueuedRow,
   task: TaskRow,
+  maxChainDepth: number,
 ): Promise<void> {
-  const execution = await executeDecisionAttempt(row, task);
+  const execution = await executeDecisionAttempt(row, task, maxChainDepth);
 
   if (!execution.ok) {
     await finishStep(row.id, "failed", { note: execution.note });

@@ -10,6 +10,8 @@ export interface AppSettingsValues {
   whisperApiUrl: string;
   whisperModel: string | null;
   maxParallelTasks: number;
+  /** Maximum number of chained steps a run may execute before it is stopped. */
+  maxChainDepth: number;
   /** Null means "use the Ollama server's own OLLAMA_KEEP_ALIVE". */
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
@@ -30,6 +32,7 @@ export interface UpdateAppSettingsInput {
   whisperApiUrl?: string;
   whisperModel?: string | null;
   maxParallelTasks?: number;
+  maxChainDepth?: number;
   ollamaKeepAlive?: string | null;
   preloadModels?: boolean;
   warmModelsOnStartup?: boolean;
@@ -41,6 +44,7 @@ export interface UpdateAppSettingsInput {
 }
 
 export const DEFAULT_MAX_PARALLEL_TASKS = 5;
+export const DEFAULT_MAX_CHAIN_DEPTH = 50;
 
 const DEFAULT_OLLAMA_BASE_URL =
   process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434";
@@ -63,6 +67,7 @@ function defaults(): AppSettingsValues {
     whisperApiUrl: DEFAULT_WHISPER_API_URL,
     whisperModel: DEFAULT_WHISPER_MODEL,
     maxParallelTasks: DEFAULT_MAX_PARALLEL_TASKS,
+    maxChainDepth: DEFAULT_MAX_CHAIN_DEPTH,
     ollamaKeepAlive: null,
     preloadModels: true,
     warmModelsOnStartup: false,
@@ -95,6 +100,8 @@ export async function getAppSettings(): Promise<AppSettingsValues> {
       row.maxParallelTasks > 0
         ? row.maxParallelTasks
         : fallback.maxParallelTasks,
+    maxChainDepth:
+      row.maxChainDepth > 0 ? row.maxChainDepth : fallback.maxChainDepth,
     ollamaKeepAlive: row.ollamaKeepAlive?.trim() || null,
     preloadModels: row.preloadModels ?? fallback.preloadModels,
     warmModelsOnStartup:
@@ -135,6 +142,10 @@ export async function updateAppSettings(
       input.maxParallelTasks === undefined
         ? current.maxParallelTasks
         : input.maxParallelTasks,
+    maxChainDepth:
+      input.maxChainDepth === undefined
+        ? current.maxChainDepth
+        : input.maxChainDepth,
     ollamaKeepAlive:
       input.ollamaKeepAlive === undefined
         ? current.ollamaKeepAlive
@@ -192,6 +203,10 @@ export async function updateAppSettings(
       row.maxParallelTasks > 0
         ? row.maxParallelTasks
         : defaults().maxParallelTasks,
+    maxChainDepth:
+      row.maxChainDepth > 0
+        ? row.maxChainDepth
+        : defaults().maxChainDepth,
     ollamaKeepAlive: row.ollamaKeepAlive?.trim() || null,
     preloadModels: row.preloadModels ?? defaults().preloadModels,
     warmModelsOnStartup:

@@ -7,6 +7,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
     $whisperApiUrl: String
     $whisperModel: String
     $maxParallelTasks: Int
+    $maxChainDepth: Int
     $ollamaKeepAlive: String
     $preloadModels: Boolean
     $warmModelsOnStartup: Boolean
@@ -22,6 +23,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       whisperApiUrl: $whisperApiUrl
       whisperModel: $whisperModel
       maxParallelTasks: $maxParallelTasks
+      maxChainDepth: $maxChainDepth
       ollamaKeepAlive: $ollamaKeepAlive
       preloadModels: $preloadModels
       warmModelsOnStartup: $warmModelsOnStartup
@@ -36,6 +38,7 @@ export const UPDATE_APP_SETTINGS = gql(/* GraphQL */ `
       whisperApiUrl
       whisperModel
       maxParallelTasks
+      maxChainDepth
       ollamaKeepAlive
       preloadModels
       warmModelsOnStartup

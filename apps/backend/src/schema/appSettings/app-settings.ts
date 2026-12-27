@@ -20,6 +20,7 @@ export const AppSettings = builder
       whisperApiUrl: t.exposeString("whisperApiUrl"),
       whisperModel: t.exposeString("whisperModel", { nullable: true }),
       maxParallelTasks: t.exposeInt("maxParallelTasks"),
+      maxChainDepth: t.exposeInt("maxChainDepth"),
       ollamaKeepAlive: t.exposeString("ollamaKeepAlive", { nullable: true }),
       preloadModels: t.exposeBoolean("preloadModels"),
       warmModelsOnStartup: t.exposeBoolean("warmModelsOnStartup"),

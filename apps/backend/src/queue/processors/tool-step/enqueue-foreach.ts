@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolExecution, ToolStateEntry } from "@repo/tools";
 import type { queuedTasks } from "@repo/db";
-import { MAX_CHAIN_DEPTH, MAX_FOREACH_ITEMS } from "../../constants";
+import { MAX_FOREACH_ITEMS } from "../../constants";
 import type { QueuedRow } from "../../types";
 import { planNormalNext } from "./enqueue-normal";
 
@@ -23,6 +23,8 @@ export interface PlanForeachArgs {
   subflowInstanceId?: number | null;
   /** Resolved instance scope for the join barrier step. */
   joinSubflowInstanceId?: number | null;
+  /** Configured maximum chain depth for the run. */
+  maxChainDepth: number;
 }
 
 export interface ForeachPlan {
@@ -56,6 +58,7 @@ export function planForeach({
   joinTaskId,
   subflowInstanceId,
   joinSubflowInstanceId,
+  maxChainDepth,
 }: PlanForeachArgs): ForeachPlan {
   const itemScope =
     subflowInstanceId !== undefined
@@ -114,12 +117,12 @@ export function planForeach({
     };
   }
 
-  if (items.length > 0 && row.depth >= MAX_CHAIN_DEPTH) {
+  if (items.length > 0 && row.depth >= maxChainDepth) {
     return {
       itemCount,
       nextTaskId: null,
       nextSteps: [],
-      note: `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`,
+      note: `max chain depth (${maxChainDepth}) reached — run stopped`,
     };
   }
 

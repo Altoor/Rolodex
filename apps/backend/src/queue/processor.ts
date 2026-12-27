@@ -339,7 +339,8 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
   }
 
   if (task.type === "tool") {
-    await processToolStep(row, task);
+    const settings = await getAppSettings();
+    await processToolStep(row, task, settings.maxChainDepth);
     return;
   }
 
@@ -363,5 +364,6 @@ async function processStep(row: QueuedRow, task: TaskRow): Promise<void> {
     return; // chain stops here; the queue keeps moving
   }
 
-  await processDecisionStep(row, task);
+  const settings = await getAppSettings();
+  await processDecisionStep(row, task, settings.maxChainDepth);
 }

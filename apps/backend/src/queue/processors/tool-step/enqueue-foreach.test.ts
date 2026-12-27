@@ -29,6 +29,7 @@ function row(overrides: Partial<QueuedRow> = {}): QueuedRow {
 describe("planForeach", () => {
   it("creates per-item branches plus one waiting join row", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row(),
       execution: {
         output: null,
@@ -67,6 +68,7 @@ describe("planForeach", () => {
 
   it("queues the join immediately when the foreach has no items", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row(),
       execution: { output: null, summary: "", foreach: { items: [] } },
       nextTaskId: 20,
@@ -86,6 +88,7 @@ describe("planForeach", () => {
 
   it("uses per-item states when the tool supplies them", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row(),
       execution: {
         output: null,
@@ -112,6 +115,7 @@ describe("planForeach", () => {
 
   it("keeps the old no-join fan-out free of fork lineage", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row(),
       execution: { output: null, summary: "", foreach: { items: [{ a: 1 }] } },
       nextTaskId: 20,
@@ -126,6 +130,7 @@ describe("planForeach", () => {
 
   it("rejects nested fan-outs inside an active barrier", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row({ forkGroupId: "00000000-0000-0000-0000-000000000002" }),
       execution: { output: null, summary: "", foreach: { items: [{ a: 1 }] } },
       nextTaskId: 20,
@@ -140,6 +145,7 @@ describe("planForeach", () => {
 
   it("continues once when a foreach-configured tool returns a plain result", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row({ subflowInstanceId: null }),
       execution: {
         output: null,
@@ -170,6 +176,7 @@ describe("planForeach", () => {
 
   it("leaves an empty no-join foreach for the caller to exit or stop", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row(),
       execution: { output: null, summary: "", foreach: { items: [] } },
       nextTaskId: 20,
@@ -184,8 +191,40 @@ describe("planForeach", () => {
     expect(plan.nextSteps).toEqual([]);
   });
 
+  it("uses the configured max chain depth for the depth guard", () => {
+    const execution = {
+      output: null,
+      summary: "",
+      foreach: { items: [{ a: 1 }] },
+    };
+
+    const allowed = planForeach({
+      row: row({ depth: 25 }),
+      execution,
+      nextTaskId: 20,
+      nextState: "input",
+      nextToolState: [],
+      maxChainDepth: 50,
+    });
+    expect(allowed.note).toBeUndefined();
+    expect(allowed.nextSteps).toHaveLength(1);
+
+    const stopped = planForeach({
+      row: row({ depth: 10 }),
+      execution,
+      nextTaskId: 20,
+      nextState: "input",
+      nextToolState: [],
+      maxChainDepth: 10,
+    });
+    expect(stopped.note).toBe("max chain depth (10) reached — run stopped");
+    expect(stopped.nextTaskId).toBeNull();
+    expect(stopped.nextSteps).toEqual([]);
+  });
+
   it("uses resolved instance scopes for branches and the join", () => {
     const plan = planForeach({
+      maxChainDepth: 50,
       row: row({ subflowInstanceId: 1 }),
       execution: { output: null, summary: "", foreach: { items: [{ a: 1 }] } },
       nextTaskId: 20,

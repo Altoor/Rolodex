@@ -81,6 +81,7 @@ export function AppSettingsContainer() {
           whisperApiUrl: settings.whisperApiUrl ?? "",
           whisperModel: settings.whisperModel,
           maxParallelTasks: settings.maxParallelTasks ?? 5,
+          maxChainDepth: settings.maxChainDepth ?? 50,
           ollamaKeepAlive: settings.ollamaKeepAlive ?? null,
           preloadModels: settings.preloadModels ?? true,
           warmModelsOnStartup: settings.warmModelsOnStartup ?? false,

@@ -29,6 +29,8 @@ export const appSettings = pgTable("appSettings", {
   whisperModel: text("whisperModel"),
   // Upper bound for steps the queue may execute at the same time.
   maxParallelTasks: integer("maxParallelTasks").default(5).notNull(),
+  // Maximum number of chained steps a run may execute before it is stopped.
+  maxChainDepth: integer("maxChainDepth").default(50).notNull(),
   // Optional per-request Ollama keep_alive. Null means "do not send one", so
   // the Ollama server's own OLLAMA_KEEP_ALIVE setting applies (the compose
   // files set 30m). This avoids the app overriding deployment configuration.
