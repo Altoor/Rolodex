@@ -86,6 +86,18 @@ export async function updateAppSettingsForApi(input: UpdateAppSettingsInput) {
     }
   }
 
+  if (input.maxChainDepth !== undefined) {
+    if (
+      !Number.isInteger(input.maxChainDepth) ||
+      input.maxChainDepth < 1 ||
+      input.maxChainDepth > 1000
+    ) {
+      throw new GraphQLError("maxChainDepth must be between 1 and 1000", {
+        extensions: { code: "BAD_USER_INPUT" },
+      });
+    }
+  }
+
   if (input.defaultTaskId !== undefined && input.defaultTaskId !== null) {
     const [task] = await db
       .select({ id: tasks.id, isDraft: tasks.isDraft })

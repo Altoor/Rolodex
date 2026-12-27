@@ -1,8 +1,7 @@
 import { GraphQLError } from "graphql";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { db, queuedTasks } from "@repo/db";
-import { MAX_CHAIN_DEPTH } from "./constants";
+import { db, getAppSettings, queuedTasks } from "@repo/db";
 import { inheritedForkFields } from "./joins";
 import { resolveNextTarget } from "./subflow-boundary";
 import { settleStandardRunIfIdle } from "./run-store";
@@ -102,9 +101,10 @@ export async function answerUserDecision(
   }
 
   let enqueueNext = nextTaskId != null;
-  if (enqueueNext && queued.depth >= MAX_CHAIN_DEPTH) {
+  const { maxChainDepth } = await getAppSettings();
+  if (enqueueNext && queued.depth >= maxChainDepth) {
     enqueueNext = false;
-    const maxNote = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+    const maxNote = `max chain depth (${maxChainDepth}) reached — run stopped`;
     note = note ? `${note}; ${maxNote}` : maxNote;
   }
 

@@ -38,6 +38,7 @@ export interface AppSettingsValues {
   whisperApiUrl: string;
   whisperModel: string | null;
   maxParallelTasks: number;
+  maxChainDepth: number;
   ollamaKeepAlive: string | null;
   preloadModels: boolean;
   warmModelsOnStartup: boolean;
@@ -88,6 +89,9 @@ export function AppSettingsForm({
   const [maxParallelTasks, setMaxParallelTasks] = useState(
     String(initial.maxParallelTasks),
   );
+  const [maxChainDepth, setMaxChainDepth] = useState(
+    String(initial.maxChainDepth),
+  );
   const [ollamaKeepAlive, setOllamaKeepAlive] = useState(
     initial.ollamaKeepAlive ?? "",
   );
@@ -118,6 +122,7 @@ export function AppSettingsForm({
       whisperApiUrl,
       whisperModel: whisperModel.trim() || null,
       maxParallelTasks: Number(maxParallelTasks),
+      maxChainDepth: Number(maxChainDepth),
       ollamaKeepAlive: ollamaKeepAlive.trim() || null,
       preloadModels,
       warmModelsOnStartup,
@@ -393,6 +398,27 @@ export function AppSettingsForm({
             How many parallel-capable queue steps may run at the same time.
             Defaults to 5. Steps marked not parallel always run alone, after the
             available parallel work drains.
+          </FieldDescription>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="max-chain-depth">Maximum chain depth</FieldLabel>
+          <Input
+            id="max-chain-depth"
+            type="number"
+            min={1}
+            max={1000}
+            value={maxChainDepth}
+            onChange={(event) => {
+              setMaxChainDepth(event.target.value);
+              onDirty?.();
+            }}
+            disabled={saving}
+          />
+          <FieldDescription>
+            Maximum number of chained steps a run may execute before it is
+            stopped. Defaults to 50. Increase this for flows with long chains
+            of sequential steps or looping subflows.
           </FieldDescription>
         </Field>
 

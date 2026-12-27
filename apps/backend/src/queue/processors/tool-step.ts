@@ -4,7 +4,6 @@ import type {
   ToolExecution,
   ToolStateEntry,
 } from "@repo/tools";
-import { MAX_CHAIN_DEPTH } from "../constants";
 import { loadJoinBranches } from "../joins";
 import { awaitStep, enqueueSteps, finishStep } from "../step-store";
 import type { QueuedRow, TaskRow } from "../types";
@@ -67,6 +66,7 @@ function subflowExitHandle(task: TaskRow, execution: ToolExecution): string {
 export async function executeToolAttempt(
   row: QueuedRow,
   task: TaskRow,
+  maxChainDepth: number,
 ): Promise<ToolAttemptExecution> {
   const validation = validateToolStep(task);
   if (!validation.ok) {
@@ -124,9 +124,9 @@ export async function executeToolAttempt(
     if (outputType === "normal") {
       if (endFlow) {
         nextTaskId = null;
-      } else if (row.depth >= MAX_CHAIN_DEPTH) {
+      } else if (row.depth >= maxChainDepth) {
         nextTaskId = null;
-        note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+        note = `max chain depth (${maxChainDepth}) reached — run stopped`;
       } else {
         // A task with no internal successor may leave through an instance
         // exit; otherwise it simply ends the chain.
@@ -164,9 +164,9 @@ export async function executeToolAttempt(
         // fan-out (for example refine_prompt refining or passing through one
         // task). Continue once through the normal target instead of treating
         // it as an empty foreach.
-        if (row.depth >= MAX_CHAIN_DEPTH) {
+        if (row.depth >= maxChainDepth) {
           nextTaskId = null;
-          note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+          note = `max chain depth (${maxChainDepth}) reached — run stopped`;
         } else {
           const target = await resolveNextTarget(
             row,
@@ -184,6 +184,7 @@ export async function executeToolAttempt(
             nextToolState,
             joinTaskId: task.joinTaskId,
             subflowInstanceId: target?.subflowInstanceId ?? null,
+            maxChainDepth,
           });
 
           itemCount = foreach.itemCount;
@@ -218,6 +219,7 @@ export async function executeToolAttempt(
           nextToolState,
           joinTaskId: joinTarget?.taskId ?? null,
           subflowInstanceId: forkTarget?.subflowInstanceId ?? null,
+          maxChainDepth,
           joinSubflowInstanceId: joinTarget?.subflowInstanceId ?? null,
         });
 
@@ -242,8 +244,8 @@ export async function executeToolAttempt(
           nextTaskId == null &&
           joinTarget == null
         ) {
-          if (row.depth >= MAX_CHAIN_DEPTH) {
-            note = `max chain depth (${MAX_CHAIN_DEPTH}) reached — run stopped`;
+          if (row.depth >= maxChainDepth) {
+            note = `max chain depth (${maxChainDepth}) reached — run stopped`;
           } else {
             const exitTarget = await resolveNextTarget(
               row,
@@ -370,8 +372,9 @@ export function pendingChoiceForAsk(
 export async function processToolStep(
   row: QueuedRow,
   task: TaskRow,
+  maxChainDepth: number,
 ): Promise<void> {
-  const execution = await executeToolAttempt(row, task);
+  const execution = await executeToolAttempt(row, task, maxChainDepth);
 
   if (!execution.ok) {
     await finishStep(row.id, "failed", {

@@ -1,0 +1,1 @@
+ALTER TABLE "appSettings" ADD COLUMN "maxChainDepth" integer DEFAULT 50 NOT NULL;

@@ -8,6 +8,7 @@ export const APP_SETTINGS = gql(/* GraphQL */ `
       whisperApiUrl
       whisperModel
       maxParallelTasks
+      maxChainDepth
       ollamaKeepAlive
       preloadModels
       warmModelsOnStartup
